@@ -284,7 +284,14 @@ func Stepper(id, label string, value, min, max, step float64, change func(float6
 			}
 		}
 	}
-	return Field(id, label, Row(id+"/control", Button(id+"/decrease", "-", update(value-step)).Disabled(value <= min).Variant(Outline), Text(id+"/value", strconv.FormatFloat(value, 'f', -1, 64)).Grow(1), Button(id+"/increase", "+", update(value+step)).Disabled(value >= max).Variant(Outline)), "", "")
+	const size = 32
+	display := Text(id+"/value", strconv.FormatFloat(value, 'f', -1, 64)).Grow(1).Height(size)
+	display.centerText = true
+	return Field(id, label, Row(id+"/control",
+		Button(id+"/decrease", "−", update(value-step)).Width(size).Height(size).Variant(Outline).Disabled(value <= min),
+		display,
+		Button(id+"/increase", "+", update(value+step)).Width(size).Height(size).Variant(Outline).Disabled(value >= max),
+	).Gap(4), "", "")
 }
 
 // CodeBlock preserves source bytes, blank lines and tabs in CopyText. Syntax

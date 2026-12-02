@@ -85,6 +85,8 @@ func NewTheme(dark bool) Theme {
 // Element is a build description. Mount snapshots it before handling input,
 // so changes to caller-owned builders cannot alter the displayed frame.
 type Element struct {
+	surfacePainter                        SurfacePainter
+	surfacePainterDescendants             bool
 	decorationOutside                     bool
 	paddingExplicit, gapExplicit          bool
 	inlineLink                            bool
@@ -102,6 +104,7 @@ type Element struct {
 	iconOptions                           IconOptions
 	measureContent                        func(float64) (float64, float64)
 	inputGroup, groupedInput, centerItems bool
+	centerText, removeMark                bool
 	paddingX                              float64
 	onHover                               func(PointerEvent, Rect)
 	detail                                string

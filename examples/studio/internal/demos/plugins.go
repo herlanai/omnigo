@@ -5,14 +5,10 @@ import (
 	ui "github.com/herlanai/omnigo/omniui/baseui"
 	"github.com/herlanai/omnigo/omniui/plugins/borderbeam"
 	dshgo "github.com/herlanai/omnigo/omniui/plugins/dsh-go"
-	"github.com/herlanai/omnigo/omniui/plugins/game"
 	"github.com/herlanai/omnigo/omniui/plugins/glass"
-	"github.com/herlanai/omnigo/omniui/plugins/scene3d"
 	"github.com/herlanai/omnigo/omniui/plugins/terminal"
 	"image/color"
-	"math"
 	"strings"
-	"time"
 )
 
 type pluginState struct {
@@ -26,9 +22,7 @@ type pluginState struct {
 	beamSpeed, beamStrength, beamGlow float64
 	preset                            borderbeam.Preset
 	paused, opaque                    bool
-	loop                              game.Loop
-	position                          float64
-	angle                             float64
+	arcade                            *catchGame
 }
 
 func (d *Demo) pluginContent() *ui.Element {
@@ -67,24 +61,12 @@ func (d *Demo) pluginContent() *ui.Element {
 				p.Fill(ui.Rect{X: r.X + float64(i)*r.W/12, Y: r.Y, W: r.W / 12, H: r.H}, color.NRGBA{uint8(40 + i*14), uint8(140 - i*7), 180, 255}, 0)
 			}
 		}))
-	case "plugin/scene3d":
-		return ui.Column("plugin", ui.Button("rotate", "Rotate scene", func() { s.angle += math.Pi / 8 }).Variant(ui.Outline), ui.Canvas("scene", "Depth-tested 3D triangles", func(p *ui.Painter, r ui.Rect) {
-			rotate := func(v scene3d.Vec3) scene3d.Vec3 {
-				return scene3d.Vec3{X: v.X*math.Cos(s.angle) + v.Z*math.Sin(s.angle), Y: v.Y, Z: -v.X*math.Sin(s.angle) + v.Z*math.Cos(s.angle)}
-			}
-			triangles := []scene3d.Triangle{{A: rotate(scene3d.Vec3{X: -1, Y: -.8}), B: rotate(scene3d.Vec3{X: 1, Y: -.8}), C: rotate(scene3d.Vec3{Y: 1}), Color: p.Theme().Accent}, {A: rotate(scene3d.Vec3{X: -.7, Y: -.6, Z: .5}), B: rotate(scene3d.Vec3{X: .7, Y: -.6, Z: .5}), C: rotate(scene3d.Vec3{Y: .6, Z: .5}), Color: color.NRGBA{60, 170, 220, 255}}}
-			img, _, err := scene3d.Render(scene3d.Scene{Triangles: triangles, Background: p.Theme().Surface}, scene3d.DefaultCamera(), max(1, min(960, int(r.W))), max(1, min(960, int(r.H))))
-			if err == nil {
-				p.Image(r, img, 12)
-			}
-		}).Height(280))
-	case "plugin/game":
-		return ui.Column("plugin", ui.Button("pause", "Pause / resume", func() { s.paused = !s.paused }).Variant(ui.Outline), ui.Canvas("game", "Fixed-step moving ball", func(p *ui.Painter, r ui.Rect) {
-			s.loop.Advance(p.Now(), s.paused || p.Theme().ReduceMotion, func(dt time.Duration) { s.position = math.Mod(s.position+dt.Seconds()*100, 10000) })
-			p.Fill(r, p.Theme().Surface, 12)
-			x := r.X + 16 + math.Mod(s.position, max(1, r.W-32))
-			p.Fill(ui.Rect{X: x - 8, Y: r.Y + r.H/2 - 8, W: 16, H: 16}, p.Theme().Accent, 8)
-		}).Height(160).Animate(!s.paused))
+	case "plugin/scene3d", "plugin/game":
+		if s.arcade == nil {
+			s.arcade = newCatchGame()
+		}
+		return s.arcade.view(d.ID == "plugin/scene3d")
+
 	}
 	return nil
 }

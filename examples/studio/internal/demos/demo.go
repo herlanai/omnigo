@@ -3,6 +3,7 @@ package demos
 
 import (
 	"fmt"
+	"github.com/herlanai/omnigo/examples/studio/games"
 	"github.com/herlanai/omnigo/i18n"
 	ui "github.com/herlanai/omnigo/omniui/baseui"
 	"github.com/herlanai/omnigo/omniui/baseui/loading"
@@ -10,7 +11,13 @@ import (
 	"time"
 )
 
-var IDs = append([]string{"shortcuts", "text-storage", "i18n", "date-picker", "data-table"}, append(append(advancedIDs, uiControlIDs...), []string{"tooltip", "hover-card", "context-menu", "input-otp", "file-tree", "aspect-ratio", "combobox", "command", "direction", "dropdown-menu", "popover", "resizable", "scroll-area", "sheet", "skeleton", "accordion", "alert", "alert-dialog", "badge", "button", "button-group", "calendar", "card", "carousel", "checkbox", "code-block", "collapsible", "dialog", "empty", "field", "form", "native-select", "input", "input-group", "kbd", "label", "pagination", "progress", "radio-group", "select", "separator", "slider", "spinner", "switch", "table", "tabs", "textarea", "toggle", "toggle-group", "typography", "markdown", "icon", "loading", "plugin/borderbeam", "plugin/glass", "plugin/scene3d", "plugin/game", "plugin/terminal", "plugin/omnibrowser", "plugin/sqlite", "plugin/dsh-go"}...)...)
+var IDs = append([]string{glassControlsID, "shortcuts", "text-storage", "i18n", "date-picker", "data-table"}, append(append(advancedIDs, uiControlIDs...), []string{"tooltip", "hover-card", "context-menu", "input-otp", "file-tree", "aspect-ratio", "combobox", "command", "direction", "dropdown-menu", "popover", "resizable", "scroll-area", "sheet", "skeleton", "accordion", "alert", "alert-dialog", "badge", "button", "button-group", "calendar", "card", "carousel", "checkbox", "code-block", "collapsible", "dialog", "empty", "field", "form", "native-select", "input", "input-group", "kbd", "label", "pagination", "progress", "radio-group", "select", "separator", "slider", "spinner", "switch", "table", "tabs", "textarea", "toggle", "toggle-group", "typography", "markdown", "icon", "loading", "plugin/borderbeam", "plugin/glass", "plugin/scene3d", "plugin/game", "plugin/terminal", "plugin/omnibrowser", "plugin/sqlite", "plugin/dsh-go"}...)...)
+
+func init() {
+	for _, entry := range games.Library {
+		IDs = append(IDs, entry.ID)
+	}
+}
 
 func Supported(id string) bool {
 	for _, v := range IDs {
@@ -22,6 +29,7 @@ func Supported(id string) bool {
 }
 
 type Demo struct {
+	play              games.Session
 	shortcuts         *shortcutDemo
 	textStorage       *textStorageDemo
 	language          *i18n.Translator
@@ -44,6 +52,7 @@ type Demo struct {
 	icons          *iconDemo
 	uiControls     *uiControlDemo
 	plugins        *pluginState
+	glass          *glassDemo
 	WriteClipboard func(string) bool
 	advanced       *advancedState
 	OTP            *ui.TextBuffer
@@ -82,6 +91,7 @@ func (d *Demo) choice(v string)  { d.Choice = v; d.Message = "Selected: " + v }
 func (d *Demo) enabled(v bool)   { d.Enabled = v; d.Message = fmt.Sprintf("Enabled: %t", v) }
 func (d *Demo) number(v float64) { d.Value = v; d.Message = fmt.Sprintf("Value: %.2f", v) }
 func (d *Demo) content() *ui.Element {
+
 	for _, id := range uiControlIDs {
 		if d.ID == id {
 			return d.uiControlContent()
@@ -256,6 +266,18 @@ func (d *Demo) content() *ui.Element {
 	return ui.Empty("missing", "Not implemented", "This capability remains in the migration audit.")
 }
 func (d *Demo) View() *ui.Element {
+	if strings.HasPrefix(d.ID, "game/") {
+		for _, entry := range games.Library {
+			if entry.ID != d.ID {
+				continue
+			}
+			if d.play == nil {
+				d.play = entry.New()
+			}
+			return ui.Column("root", d.windowHeader(ui.Heading("heading", entry.Title, 1)),
+				ui.ScrollArea("game/scroll", &d.PreviewScroll, ui.Column("game/body", ui.Text("rules", entry.Rules).Wrap(true), d.play(), ui.Button("restart", "重新开始", func() { d.play = entry.New() }).Variant(ui.Outline).Width(128)).Gap(18)).Grow(1)).Padding(24).Gap(16)
+		}
+	}
 	if d.ID == "plugin/dsh-go" {
 		return d.panelContent()
 	}
@@ -265,6 +287,9 @@ func (d *Demo) View() *ui.Element {
 	name := strings.ReplaceAll(strings.TrimPrefix(d.ID, "plugin/"), "-", " ")
 	if len(name) > 0 {
 		name = strings.ToUpper(name[:1]) + name[1:]
+	}
+	if d.ID == glassControlsID {
+		return d.glassContent()
 	}
 	header := ui.Row("header", ui.Text("heading", "OmniUI").FontSize(26).FontWeight(600).Grow(1), ui.Button("appearance/style", d.Style.String(), func() { d.Style = (d.Style + 1) % 3; d.AppearanceDirty = true }).Variant(ui.Outline).Size(ui.ControlSmall),
 		ui.Button("appearance/accent", []string{"Neutral", "Blue", "Violet"}[d.Palette], func() { d.Palette = (d.Palette + 1) % 3; d.AppearanceDirty = true }).Variant(ui.Outline).Size(ui.ControlSmall),

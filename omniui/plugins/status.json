@@ -122,13 +122,16 @@
       "symbol": "Loop.Advance",
       "implemented": [
         "Bounded fixed-step explicit clock, pause and interpolation",
-        "Camera coordinate transforms and integer pixel fit"
+        "Camera coordinate transforms and integer pixel fit",
+        "Digital action mapping with multiple bindings and latched input edges",
+        "Scene tree with fixed-step behaviors, composed positions and 2D overlap queries"
       ],
       "remaining": [
-        "Input edge accumulation, gamepad backends and complete native game View lifecycle"
+        "Gamepad backends and complete native game View lifecycle"
       ],
       "evidence": [
-        "omniui/plugins/game/game_test.go"
+        "omniui/plugins/game/game_test.go",
+        "omniui/plugins/game/tree_test.go"
       ],
       "reference": {
         "directory": "/Users/bittime/dev/golet/backend/plugins/game",
@@ -202,13 +205,15 @@
       "symbol": "Render",
       "implemented": [
         "Perspective CPU triangles, six frustum clipping planes and depth test",
-        "Camera validation and pixel/triangle budgets"
+        "Camera validation and pixel/triangle budgets",
+        "Indexed mesh instances, affine transforms, transformed collision bounds and reusable render targets"
       ],
       "remaining": [
-        "Indexed immutable meshes, instances/transforms, lighting, OBJ, orbit input, reusable render buffers and full reference View"
+        "Lighting, OBJ, orbit input and full reference View"
       ],
       "evidence": [
-        "omniui/plugins/scene3d/scene_test.go"
+        "omniui/plugins/scene3d/scene_test.go",
+        "omniui/plugins/scene3d/model_test.go"
       ],
       "reference": {
         "directory": "/Users/bittime/dev/golet/backend/plugins/scene3d",

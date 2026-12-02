@@ -2,6 +2,7 @@ package catalog
 
 import (
 	"encoding/json"
+	"github.com/herlanai/omnigo/examples/studio/games"
 	"github.com/herlanai/omnigo/examples/studio/internal/demos"
 	"os"
 	"testing"
@@ -91,5 +92,21 @@ func TestAdvancedControlsRetainTheirOwnAudit(t *testing.T) {
 		if control.Status == "pending" && entry.Demo != "" {
 			t.Errorf("pending control borrows a demo: %s", control.ID)
 		}
+	}
+}
+
+func TestGameCategoryLaunches(t *testing.T) {
+	count := 0
+	for _, e := range Entries() {
+		if e.Group != "games" {
+			continue
+		}
+		if e.Genre == "" || e.Title == "" || e.Demo != e.ID || !HasDemo(e.ID) {
+			t.Fatal(e)
+		}
+		count++
+	}
+	if count != len(games.Library)+2 {
+		t.Fatalf("game entries: %d", count)
 	}
 }

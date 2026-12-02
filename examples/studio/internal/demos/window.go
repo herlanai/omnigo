@@ -2,6 +2,7 @@ package demos
 
 import (
 	"fmt"
+	"github.com/herlanai/omnigo/examples/studio/games"
 	ui "github.com/herlanai/omnigo/omniui/baseui"
 	"github.com/herlanai/omnigo/omniwindow/host"
 )
@@ -16,8 +17,21 @@ func Window(key string, dark bool, services host.WindowServices) (host.ContentWi
 	d.RunTask = services.RunTask
 	d.WriteClipboard = services.WriteClipboard
 	content := host.ContentWindowOptions{Title: "Omni Studio — " + key, Width: 1040, Height: 840, View: d.View, Close: d.Close, DragRegion: "heading", TitleBarHidden: func() bool { return d.TitleBarHidden }}
+	for _, entry := range games.Library {
+		if key == entry.ID {
+			content.Title = "Omni Studio — " + entry.Title
+			content.Width = 720
+			content.Height = 580
+			break
+		}
+	}
 	if key == "plugin/dsh-go" {
 		content.DragRegion = "assistant/title"
+	}
+	if key == glassControlsID {
+		d.Palette, d.AppearanceDirty = ui.AccentBlue, true
+		content.Title = "Omni Studio — Glass Controls"
+		content.MinWidth, content.MinHeight = 760, 560
 	}
 	if key == "plugin/borderbeam" {
 		content.Width, content.Height = 960, 820

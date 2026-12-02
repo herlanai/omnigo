@@ -150,6 +150,7 @@ omnigo/                 Application entry points, windows, services, registratio
 - [Architecture and naming](docs/architecture.md) · Responsibilities, dependency boundaries, and API migration.
 - [Repository tools](tools/README.md) · Development commands, audits, and validation probes.
 - [Go controls](omniui/baseui/README.md) · Usage and current limitations.
+- [Glass controls](omniui/baseui/glass/README.md) · Opt-in, translucent Go controls.
 - [Plugin directory](omniui/plugins/README.md) · Optional plugins and implementation status.
 - [Performance](docs/performance.md) · Measurement methodology and benchmark evidence.
 - [Studio](examples/studio/README.md) · Running, packaging, and exploring demos.

@@ -1829,16 +1829,20 @@
     "symbol": "New"
   },
   {
-    "description": "已实现：Bounded fixed-step explicit clock, pause and interpolation；Camera coordinate transforms and integer pixel fit。尚缺：Input edge accumulation, gamepad backends and complete native game View lifecycle",
+    "description": "沿三条轨道接住水晶，在落点偏远时扩展接球板。",
     "evidence": [
-      "omniui/plugins/game/game_test.go"
+      "omniui/plugins/game/game_test.go",
+      "omniui/plugins/game/tree_test.go"
     ],
-    "group": "plugins",
+    "genre": "动作街机",
+    "group": "games",
     "id": "plugin/game",
     "implementation": "omniui/plugins/game",
     "implemented": [
       "Bounded fixed-step explicit clock, pause and interpolation",
-      "Camera coordinate transforms and integer pixel fit"
+      "Camera coordinate transforms and integer pixel fit",
+      "Digital action mapping with multiple bindings and latched input edges",
+      "Scene tree with fixed-step behaviors, composed positions and 2D overlap queries"
     ],
     "kind": "plugin",
     "reference": {
@@ -1846,10 +1850,11 @@
       "goFiles": 11
     },
     "remaining": [
-      "Input edge accumulation, gamepad backends and complete native game View lifecycle"
+      "Gamepad backends and complete native game View lifecycle"
     ],
     "status": "partial",
-    "symbol": "Loop.Advance"
+    "symbol": "Loop.Advance",
+    "title": "接水晶 · 2D"
   },
   {
     "description": "已实现：CPU backdrop snapshot, premultiplied blur, edge refraction and tint；Opaque fallback and child interaction。尚缺：Pane merging, scroll-edge/masked blur, native macOS material, GPU effects and theme material slots",
@@ -1921,16 +1926,19 @@
     "symbol": "Check"
   },
   {
-    "description": "已实现：Perspective CPU triangles, six frustum clipping planes and depth test；Camera validation and pixel/triangle budgets。尚缺：Indexed immutable meshes, instances/transforms, lighting, OBJ, orbit input, reusable render buffers and full reference View",
+    "description": "沿三条轨道接住水晶，在落点偏远时扩展接球板。",
     "evidence": [
-      "omniui/plugins/scene3d/scene_test.go"
+      "omniui/plugins/scene3d/scene_test.go",
+      "omniui/plugins/scene3d/model_test.go"
     ],
-    "group": "plugins",
+    "genre": "透视动作",
+    "group": "games",
     "id": "plugin/scene3d",
     "implementation": "omniui/plugins/scene3d",
     "implemented": [
       "Perspective CPU triangles, six frustum clipping planes and depth test",
-      "Camera validation and pixel/triangle budgets"
+      "Camera validation and pixel/triangle budgets",
+      "Indexed mesh instances, affine transforms, transformed collision bounds and reusable render targets"
     ],
     "kind": "plugin",
     "reference": {
@@ -1938,10 +1946,11 @@
       "goFiles": 8
     },
     "remaining": [
-      "Indexed immutable meshes, instances/transforms, lighting, OBJ, orbit input, reusable render buffers and full reference View"
+      "Lighting, OBJ, orbit input and full reference View"
     ],
     "status": "partial",
-    "symbol": "Render"
+    "symbol": "Render",
+    "title": "接水晶 · 3D"
   },
   {
     "description": "已实现：macOS system symbol rasterization with point size/weight；Owned image output, main-thread enforcement and bounded decoding。尚缺：Tint, rendering modes, symbol variants and full native UI composition; real AppKit render acceptance",
@@ -2089,6 +2098,155 @@
     ],
     "status": "partial",
     "symbol": "Dial"
+  },
+  {
+    "description": "在石廊中找到 (5, 5) 的金色出口。点击前进和转向，或聚焦画面后用方向键探索。",
+    "genre": "3D 第一人称探索",
+    "group": "games",
+    "id": "game/maze",
+    "implementation": "examples/studio/games",
+    "kind": "game",
+    "status": "playable",
+    "title": "地下信标"
+  },
+  {
+    "description": "根据风力选择球杆，六杆内让球恰好停在第 18 格。",
+    "genre": "体育",
+    "group": "games",
+    "id": "game/golf",
+    "implementation": "examples/studio/games",
+    "kind": "game",
+    "status": "playable",
+    "title": "海风果岭"
+  },
+  {
+    "description": "修墙、建塔并抵挡五波攻势。每座箭塔抵消两点兵力。",
+    "genre": "塔防策略",
+    "group": "games",
+    "id": "game/defense",
+    "implementation": "examples/studio/games",
+    "kind": "game",
+    "status": "playable",
+    "title": "五波围城"
+  },
+  {
+    "description": "逐个选择英文字母，六次猜错之前破解太空词汇。",
+    "genre": "文字猜谜",
+    "group": "games",
+    "id": "game/letters",
+    "implementation": "examples/studio/games",
+    "kind": "game",
+    "status": "playable",
+    "title": "深空密电"
+  },
+  {
+    "description": "点击相邻地格移动，把所有货箱推到标记处。",
+    "genre": "推箱解谜",
+    "group": "games",
+    "id": "game/warehouse",
+    "implementation": "examples/studio/games",
+    "kind": "game",
+    "status": "playable",
+    "title": "月港货仓"
+  },
+  {
+    "description": "点击空位旁的数字，按 1 到 8 排列。",
+    "genre": "滑块拼图",
+    "group": "games",
+    "id": "game/slider",
+    "implementation": "examples/studio/games",
+    "kind": "game",
+    "status": "playable",
+    "title": "八格拼图"
+  },
+  {
+    "description": "每次切换一个灯及其上下左右邻灯，将灯全部熄灭。",
+    "genre": "逻辑解谜",
+    "group": "games",
+    "id": "game/lights",
+    "implementation": "examples/studio/games",
+    "kind": "game",
+    "status": "playable",
+    "title": "熄灯时刻"
+  },
+  {
+    "description": "翻开两张卡，找出全部六对星图。",
+    "genre": "记忆配对",
+    "group": "games",
+    "id": "game/pairs",
+    "implementation": "examples/studio/games",
+    "kind": "game",
+    "status": "playable",
+    "title": "星图档案"
+  },
+  {
+    "description": "执 X 与电脑轮流落子，先连成三子获胜。",
+    "genre": "棋盘对弈",
+    "group": "games",
+    "id": "game/line",
+    "implementation": "examples/studio/games",
+    "kind": "game",
+    "status": "playable",
+    "title": "三子连线"
+  },
+  {
+    "description": "要牌或停牌。尽量接近 21 点，并胜过庄家。",
+    "genre": "纸牌",
+    "group": "games",
+    "id": "game/cards",
+    "implementation": "examples/studio/games",
+    "kind": "game",
+    "status": "playable",
+    "title": "二十一点"
+  },
+  {
+    "description": "观察对手的攻击预告，选择出击、格挡或治疗。",
+    "genre": "回合制战斗",
+    "group": "games",
+    "id": "game/duel",
+    "implementation": "examples/studio/games",
+    "kind": "game",
+    "status": "playable",
+    "title": "哨塔守卫"
+  },
+  {
+    "description": "随每日价格买卖货物，七天内让资产达到 24 金币。",
+    "genre": "模拟经营",
+    "group": "games",
+    "id": "game/market",
+    "implementation": "examples/studio/games",
+    "kind": "game",
+    "status": "playable",
+    "title": "七日集市"
+  },
+  {
+    "description": "探索灯塔，找到信号灯需要的零件并呼叫救援。",
+    "genre": "文字冒险",
+    "group": "games",
+    "id": "game/signal",
+    "implementation": "examples/studio/games",
+    "kind": "game",
+    "status": "playable",
+    "title": "失联灯塔"
+  },
+  {
+    "description": "移动炮台击落六个目标，三个目标突破防线即结束。",
+    "genre": "街机射击",
+    "group": "games",
+    "id": "game/orbit",
+    "implementation": "examples/studio/games",
+    "kind": "game",
+    "status": "playable",
+    "title": "轨道截击"
+  },
+  {
+    "description": "试用 34 个纯 Go 玻璃风格控件，切换彩色与纯色背景，并与默认 BaseUI 按钮比较。",
+    "group": "glass",
+    "id": "glass-controls",
+    "implementation": "omniui/baseui/glass",
+    "kind": "control",
+    "status": "partial",
+    "title": "Glass 控件"
   },
   {
     "description": "纯 Go 文档引擎：HTTP/Cookie、DOM/JS、CSS 子集与中文字体回退、SVG/PNG/PDF、Go Locator、MCP 与 CDP 网络事件。完整网页渲染和 Puppeteer/Playwright locator 仍未对齐。",

@@ -295,14 +295,27 @@ func (s *Surface) drawElement(p *Painter, item entry) {
 	}
 	radius := controlRadius(t, e)
 	focusRect, focusRadius := r, radius
-	frame := func(fill color.NRGBA) { p.Fill(r, fill, radius); p.Stroke(r, border, radius, 1) }
+	shape := func(part SurfacePart, bounds Rect, radius float64, fill, border color.NRGBA) {
+		if e.surfacePainter != nil && e.surfacePainter(p, SurfaceAppearance{
+			Part: part, Kind: e.kind, Bounds: bounds, Radius: radius, Fill: fill, Border: border,
+			Variant: e.variant, Hovered: !item.disabled && s.hover == e.id,
+			Pressed: !item.disabled && !e.readOnly && s.pressed == e.id,
+			Focused: s.focus == e.id, Disabled: item.disabled, ReadOnly: e.readOnly,
+			Checked: e.checked || e.mixed, Selected: e.selected, Invalid: e.invalid,
+		}) {
+			return
+		}
+		p.Fill(bounds, fill, radius)
+		p.Stroke(bounds, border, radius, 1)
+	}
+	frame := func(fill color.NRGBA) { shape(SurfaceBody, r, radius, fill, border) }
 	label := func(text string, x float64) {
 		p.Text(x, r.Y+(r.H-float64(s.face.Metrics().Height.Ceil()))/2+float64(s.face.Metrics().Ascent.Ceil()), text, fg)
 	}
 	switch e.kind {
 	case RowKind:
 		if e.role == "tablist" {
-			p.Fill(r, t.Muted, controlRadius(t, &Element{kind: ButtonKind}))
+			shape(SurfaceBody, r, controlRadius(t, &Element{kind: ButtonKind}), t.Muted, color.NRGBA{})
 		}
 		if e.role == "row" && e.selected {
 			p.Fill(r, t.Selection, 4)
@@ -361,7 +374,11 @@ func (s *Surface) drawElement(p *Painter, item entry) {
 			if !e.wrap {
 				line = fitLabel(line, max(0, r.W-e.textIndent), s.textWidth)
 			}
-			p.Text(r.X+e.textIndent, top+float64(s.face.Metrics().Ascent.Ceil())+float64(i)*s.lineHeight(), line, fg)
+			x := r.X + e.textIndent
+			if e.centerText {
+				x += max(0, (r.W-e.textIndent-s.textWidth(line))/2)
+			}
+			p.Text(x, top+float64(s.face.Metrics().Ascent.Ceil())+float64(i)*s.lineHeight(), line, fg)
 		}
 	case SeparatorKind:
 		p.Fill(r, t.Border, 0)
@@ -485,6 +502,12 @@ func (s *Surface) drawElement(p *Painter, item entry) {
 			p.Line(cx-4, cy, cx-1, cy+3, 1.5, fg)
 			p.Line(cx-1, cy+3, cx+5, cy-4, 1.5, fg)
 		}
+		if e.removeMark {
+			cx, cy := r.X+r.W/2, r.Y+r.H/2
+			const half = 3.25
+			p.Line(cx-half, cy-half, cx+half, cy+half, 1.4, fg)
+			p.Line(cx-half, cy+half, cx+half, cy-half, 1.4, fg)
+		}
 		if e.branch {
 			cx := r.X + 12 + e.textIndent - 10
 			if item.rtl {
@@ -553,10 +576,10 @@ func (s *Surface) drawElement(p *Painter, item entry) {
 			border = blend(border, t.Background, .5)
 			mark = blend(mark, t.Background, .5)
 		}
-		p.Fill(box, fill, corner)
-		if e.kind != SwitchKind || e.invalid {
-			p.Stroke(box, border, corner, 1)
+		if e.kind == SwitchKind && !e.invalid {
+			border = color.NRGBA{}
 		}
+		shape(SurfaceBody, box, corner, fill, border)
 		switch e.kind {
 		case SwitchKind:
 			x := box.X + 1.2
@@ -572,7 +595,7 @@ func (s *Surface) drawElement(p *Painter, item entry) {
 			if item.disabled {
 				thumb = blend(thumb, t.Background, .5)
 			}
-			p.Fill(Rect{x, box.Y + 1.2, 16, 16}, thumb, 8)
+			shape(SurfaceThumb, Rect{x, box.Y + 1.2, 16, 16}, 8, thumb, color.NRGBA{})
 		case RadioKind:
 			if e.checked {
 				dot := t.Accent
@@ -687,7 +710,7 @@ func (s *Surface) drawElement(p *Painter, item entry) {
 			trackRadius, thumbRadius = 0, 0
 		}
 		track := Rect{r.X + 10, r.Y + r.H/2 - trackHeight/2, max(0, r.W-20), trackHeight}
-		p.Fill(track, t.Muted, trackRadius)
+		shape(SurfaceTrack, track, trackRadius, t.Muted, color.NRGBA{})
 		fraction := 0.
 		if e.max > e.min {
 			fraction = (e.value - e.min) / (e.max - e.min)
@@ -697,14 +720,13 @@ func (s *Surface) drawElement(p *Painter, item entry) {
 		if item.disabled {
 			accent = blend(accent, t.Background, .5)
 		}
-		p.Fill(Rect{track.X, track.Y, track.W * fraction, trackHeight}, accent, trackRadius)
+		shape(SurfaceValue, Rect{track.X, track.Y, track.W * fraction, trackHeight}, trackRadius, accent, color.NRGBA{})
 		thumb := Rect{track.X + track.W*fraction - thumbSize/2, r.Y + r.H/2 - thumbSize/2, thumbSize, thumbSize}
-		p.Fill(thumb, color.NRGBA{255, 255, 255, 255}, thumbRadius)
-		p.Stroke(thumb, accent, thumbRadius, 1)
+		shape(SurfaceThumb, thumb, thumbRadius, color.NRGBA{255, 255, 255, 255}, accent)
 		focusRect, focusRadius = thumb, thumbRadius
 	case ProgressKind:
-		p.Fill(r, blend(t.Muted, t.Border, .45), r.H/2)
-		p.Fill(Rect{r.X, r.Y, r.W * e.value, r.H}, t.Accent, r.H/2)
+		shape(SurfaceTrack, r, r.H/2, blend(t.Muted, t.Border, .45), color.NRGBA{})
+		shape(SurfaceValue, Rect{r.X, r.Y, r.W * e.value, r.H}, r.H/2, t.Accent, color.NRGBA{})
 	case SpinnerKind:
 		phase := 0.
 		if !t.ReduceMotion {

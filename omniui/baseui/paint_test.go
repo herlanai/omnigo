@@ -122,3 +122,28 @@ func TestEmptyInputPlaceholderDoesNotChangeValue(t *testing.T) {
 		t.Fatal("placeholder became input value")
 	}
 }
+
+func TestBitmapBlitMatchesScalarClipAndSubimage(t *testing.T) {
+	type generic struct{ image.Image }
+	src := image.NewNRGBA(image.Rect(2, 3, 114, 99))
+	for y := 3; y < 99; y++ {
+		for x := 2; x < 114; x++ {
+			src.SetNRGBA(x, y, color.NRGBA{R: uint8(x), G: uint8(y), A: 255})
+		}
+	}
+	region := src.SubImage(image.Rect(7, 9, 103, 87)).(*image.NRGBA)
+	for _, a := range []uint8{255, 85} {
+		region.SetNRGBA(13, 27, color.NRGBA{G: 190, A: a})
+		for _, scale := range []float64{1, 1.25, 2} {
+			render := func(src image.Image) []byte {
+				img := image.NewRGBA(image.Rect(0, 0, 230, 220))
+				p := Painter{image: img, scale: scale, clip: Rect{X: 5.3, Y: 7.75, W: 82.4, H: 67.8}}
+				p.Image(Rect{X: 3, Y: 4, W: 96, H: 78}, src, 12)
+				return img.Pix
+			}
+			if !bytes.Equal(render(region), render(generic{region})) {
+				t.Fatalf("bitmap mismatch at alpha %d scale %g", a, scale)
+			}
+		}
+	}
+}

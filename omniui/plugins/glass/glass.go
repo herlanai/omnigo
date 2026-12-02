@@ -3,10 +3,11 @@
 package glass
 
 import (
+	ui "github.com/herlanai/omnigo/omniui/baseui"
 	"image"
 	"image/color"
+	"image/draw"
 	"math"
-	ui "github.com/herlanai/omnigo/omniui/baseui"
 )
 
 type Options struct {
@@ -77,11 +78,7 @@ func Blur(src image.Image, radius int) *image.NRGBA {
 	a := image.NewRGBA(image.Rect(0, 0, w, h))
 	tmp := image.NewRGBA(a.Bounds())
 	out := image.NewNRGBA(a.Bounds())
-	for y := 0; y < h; y++ {
-		for x := 0; x < w; x++ {
-			a.Set(x, y, src.At(b.Min.X+x, b.Min.Y+y))
-		}
-	}
+	draw.Draw(a, a.Bounds(), src, b.Min, draw.Src)
 	pass := func(from, to *image.RGBA, horizontal bool) {
 		outer, inner := h, w
 		if !horizontal {
@@ -126,7 +123,12 @@ func Blur(src image.Image, radius int) *image.NRGBA {
 	pass(tmp, a, false)
 	for y := 0; y < h; y++ {
 		for x := 0; x < w; x++ {
-			out.Set(x, y, a.At(x, y))
+			pixel := a.RGBAAt(x, y)
+			if pixel.A == 255 {
+				out.SetNRGBA(x, y, color.NRGBA(pixel))
+			} else if pixel.A != 0 {
+				out.Set(x, y, pixel)
+			}
 		}
 	}
 	return out

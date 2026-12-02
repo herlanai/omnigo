@@ -12,6 +12,7 @@ import (
 var data []byte
 
 type Entry struct {
+	Genre          string  `json:"genre,omitempty"`
 	ID             string  `json:"id"`
 	Title          string  `json:"title"`
 	Description    string  `json:"description"`

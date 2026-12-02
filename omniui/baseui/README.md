@@ -45,6 +45,8 @@ image, err := surface.Render()
 
 ## 统一样式
 
+[Glass](glass/README.md) 是可独立导入的 Go 控件包，提供半透明材质和亮边，能与默认控件共用同一布局。
+
 InputGroup 共用外框及 focus-within，内部输入不重复绘制边框，并保留错误和文本域高度。`Separator(id, true)` 提供竖向分隔线；`Button(...).Variant(Link)` 提供透明链接样式和悬停下划线，保留按钮交互与禁用语义。此次全目录复查记录见 [审计](../../docs/compatibility/controls/README.md)。
 
 `theme/tokens.json` 仅保存设计数据，由 Go 读取：14 DIP 正文、36 DIP 基础控件高度、16 DIP 基础圆角（按钮/单行输入为胶囊，文本域为 12 DIP）、4 DIP 间距单位，以及参照 golet Forma 的中性明暗语义颜色。错误文字使用更深的浅色主题红色以维持对比度。控件共用边框、焦点、禁用、选中、危险和表单错误表现。没有逐组件独立 CSS。

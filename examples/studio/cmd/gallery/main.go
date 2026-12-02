@@ -10,9 +10,9 @@ import (
 	"strings"
 	"time"
 
-	ui "github.com/herlanai/omnigo/omniui/baseui"
 	"github.com/herlanai/omnigo/examples/studio/internal/catalog"
 	"github.com/herlanai/omnigo/examples/studio/internal/demos"
+	ui "github.com/herlanai/omnigo/omniui/baseui"
 )
 
 func main() {
@@ -23,6 +23,7 @@ func main() {
 	style := flag.Int("style", 0, "style: 0 Maia, 1 Nova, 2 Lyra")
 	accent := flag.Int("accent", 0, "accent: 0 Neutral, 1 Blue, 2 Violet")
 	boldMenus := flag.Bool("bold-menus", false, "use accent for selected menu rows")
+	glassPage := flag.String("glass-page", "workspace", "Glass page: workspace, inputs, navigation")
 	beamPreset := flag.Int("beam-preset", 0, "Borderbeam preset: 0 Medium, 1 Small, 2 Line, 3 Pulse Inner, 4 Pulse Outside")
 	exclude := flag.String("exclude", "", "comma-separated demo IDs to omit")
 	scale := flag.Float64("scale", 1, "physical pixels per logical pixel")
@@ -82,6 +83,13 @@ func main() {
 				panic(err)
 			}
 			switch id {
+			case "glass-controls":
+				if *glassPage != "workspace" {
+					if !s.Focus("pages/" + *glassPage) {
+						panic("unknown glass page: " + *glassPage)
+					}
+					err = s.Key(ui.KeyEvent{Key: "Enter"})
+				}
 			case "date-picker":
 				s.Focus("demo/date/trigger")
 				err = s.Key(ui.KeyEvent{Key: "Enter"})
@@ -160,6 +168,9 @@ func main() {
 			suffix := "light"
 			if dark {
 				suffix = "dark"
+			}
+			if id == "glass-controls" && *glassPage != "workspace" {
+				suffix = *glassPage + "-" + suffix
 			}
 			path := filepath.Join(*out, strings.ReplaceAll(id, "/", "-")+"-"+suffix+".png")
 			f, err := os.Create(path)

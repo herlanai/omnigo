@@ -15,7 +15,7 @@ pnpm install --frozen-lockfile
 pnpm dev          # 构建并直接打开 Mac 客户端；不启动独立 Vite 或浏览器
 pnpm build        # 类型检查、构建前端、嵌入资源、编译 Go 和生成 .app
 pnpm start        # 直接运行已经构建的 Studio Mac 客户端
-pnpm package      # 重新构建并生成当前平台归档
+pnpm package      # 重新构建，macOS 生成可拖拽安装的 DMG 和 ZIP
 pnpm check:studio # Go 演示/目录检查与前端类型检查（先 build 生成路由）
 ```
 
@@ -23,14 +23,15 @@ pnpm check:studio # Go 演示/目录检查与前端类型检查（先 build 生�
 
 生产运行只需要 `.app`，不需要 Node/pnpm、源码目录或网络下载。`examples/studio/assets.go` 将构建产物嵌入 Go 二进制；WKWebView 从同进程管理的随机 loopback 端口读取资源并调用 OmniWeb。该端口不是单独运行的服务，没有固定 7331/5173 端口依赖。导航限制在该应用来源。关闭 Studio 主窗口、菜单退出或 Cmd+Q 会取消后台服务并关闭演示窗口；终端运行也可 Ctrl+C。
 
-macOS 输出 `build/studio/Omni Studio.app`，归档 `build/studio/omnigo-studio-darwin-arm64.zip`。应用为本地未签名版本，不包含签名、公证或自动更新。当前客户端在 macOS arm64 有运行验证，macOS amd64 已接入同一原生宿主但仅编译验证；Windows 和 Linux 明确返回不支持，不会静默退回浏览器。六目标跨编译不代表已验证这些平台上的原生运行。
+macOS arm64 输出 `build/studio/Omni Studio.app`、`build/studio/omnigo-studio-darwin-arm64.dmg` 和同名 ZIP。打开 DMG 后可将应用拖入 Applications。应用使用 ad-hoc 签名供本地验证，尚未配置 Developer ID 签名、公证或自动更新。当前客户端在 macOS arm64 有运行验证，macOS amd64 已接入同一原生宿主但仅编译验证；Windows 和 Linux 明确返回不支持，不会静默退回浏览器。六目标跨编译不代表已验证这些平台上的原生运行。
 
 ## 目录与演示
 
 - 86 个参考控件目录项、16 个插件，以及 8 项框架能力说明。
 - 当前 86 个局部实现控件均有 Go 演示，另有 loading 插件的 Ring/Dots/Bars。待重写项完整保留，不显示虚假的启动按钮。
+- **Glass 控件** 分类提供一套独立的原生演示。可以切换彩色或纯色背景，比较 Glass 与 BaseUI 按钮，并试用 34 个控件。
 - 名称/API 搜索、类别筛选、仅看可演示、明暗主题、实现路径、迁移状态与连接错误重试。
-- 选择控件后打开独立 Go 原生演示；同一控件与主题复用窗口，关闭后重开重置状态。不设 12 个窗口的硬上限；不同控件与主题可同时打开，关闭时释放 Surface 并取消定时器。
+- 选择控件后打开独立 Go 原生演示；同一控件与主题复用窗口，关闭后重开重置状态。不设 34 个窗口的硬上限；不同控件与主题可同时打开，关闭时释放 Surface 并取消定时器。
 - 目录数据来自现有迁移审计；`pnpm studio:catalog` 重新生成。测试检查参考目录、插件与状态没有漏项。
 
 ## 实际平台边界

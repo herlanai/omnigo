@@ -149,6 +149,7 @@ omnigo/                 应用入口、窗口配置、服务与注册
 
 - [架构与命名](docs/architecture.md) · 模块职责、依赖边界与 API 迁移说明。
 - [Go 控件](omniui/baseui/README.md) · 控件使用方式与当前限制。
+- [Glass 控件](omniui/baseui/glass/README.md) · 可独立选用的纯 Go 半透明控件。
 - [插件目录](omniui/plugins/README.md) · 可选插件及实现状态。
 - [性能说明](docs/performance.md) · 测量口径与基准证据。
 - [Studio](examples/studio/README.md) · 运行、打包和演示操作。

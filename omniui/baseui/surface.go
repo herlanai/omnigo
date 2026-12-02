@@ -187,8 +187,8 @@ func (s *Surface) Mount(root *Element) error {
 	}
 	seen := make(map[string]bool)
 	count := 0
-	var copyTree func(*Element, int, bool) (*Element, error)
-	copyTree = func(e *Element, depth int, readOnly bool) (*Element, error) {
+	var copyTree func(*Element, int, bool, SurfacePainter) (*Element, error)
+	copyTree = func(e *Element, depth int, readOnly bool, paint SurfacePainter) (*Element, error) {
 		count++
 		if depth > 128 || count > 100000 {
 			return nil, errors.New("baseui: tree budget exceeded")
@@ -264,6 +264,12 @@ func (s *Surface) Mount(root *Element) error {
 			return nil, errors.New("baseui: progress must be in [0,1]")
 		}
 		out := *e
+		if out.surfacePainter == nil {
+			out.surfacePainter = paint
+		}
+		if e.surfacePainterDescendants {
+			paint = e.surfacePainter
+		}
 		out.applyStyle(s.theme)
 		if e.hoverOptions != nil {
 			h := *e.hoverOptions
@@ -272,7 +278,7 @@ func (s *Surface) Mount(root *Element) error {
 		out.readOnly = e.readOnly || readOnly
 		out.children = make([]*Element, len(e.children))
 		for i, c := range e.children {
-			child, err := copyTree(c, depth+1, out.readOnly)
+			child, err := copyTree(c, depth+1, out.readOnly, paint)
 			if err != nil {
 				return nil, err
 			}
@@ -280,7 +286,7 @@ func (s *Surface) Mount(root *Element) error {
 		}
 		return &out, nil
 	}
-	cloned, err := copyTree(root, 0, false)
+	cloned, err := copyTree(root, 0, false, nil)
 	if err != nil {
 		return err
 	}

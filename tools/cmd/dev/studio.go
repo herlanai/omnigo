@@ -103,6 +103,11 @@ func studio(ctx context.Context, root, mode string) error {
 		}
 		archive := filepath.Join(output, "omnigo-studio-"+platform+"-"+arch)
 		if mac {
+			image := archive + ".dmg"
+			if err := studioDiskImage(ctx, bundle, image); err != nil {
+				return err
+			}
+			fmt.Printf("Disk image: %s\n", image)
 			archive += ".zip"
 			if err := run(ctx, "ditto", "-c", "-k", "--keepParent", bundle, archive); err != nil {
 				return err
@@ -113,9 +118,35 @@ func studio(ctx context.Context, root, mode string) error {
 				return err
 			}
 		}
-		fmt.Printf("Package: %s\nLocal unsigned build; signing and notarization are not configured.\n", archive)
+		fmt.Printf("Package: %s\n", archive)
+		if mac {
+			fmt.Println("Ad-hoc signed for local validation. Developer ID signing and notarization are not configured.")
+		}
 	}
 	return nil
+}
+
+func studioDiskImage(ctx context.Context, bundle, output string) error {
+	staging, err := os.MkdirTemp(filepath.Dir(output), ".studio-dmg-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(staging)
+	volume := filepath.Join(staging, "volume")
+	if err := os.Mkdir(volume, 0755); err != nil {
+		return err
+	}
+	if err := run(ctx, "ditto", bundle, filepath.Join(volume, filepath.Base(bundle))); err != nil {
+		return err
+	}
+	if err := os.Symlink("/Applications", filepath.Join(volume, "Applications")); err != nil {
+		return err
+	}
+	image := filepath.Join(staging, filepath.Base(output))
+	if err := run(ctx, "hdiutil", "create", "-volname", "Omni Studio", "-srcfolder", volume, "-format", "UDZO", image); err != nil {
+		return err
+	}
+	return os.Rename(image, output)
 }
 
 const studioPlist = `<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"><plist version="1.0"><dict><key>CFBundleExecutable</key><string>omnigo-studio</string><key>CFBundleIdentifier</key><string>dev.omnigo.studio</string><key>CFBundleName</key><string>Omni Studio</string><key>CFBundleDisplayName</key><string>Omni Studio</string><key>CFBundleVersion</key><string>2</string><key>CFBundleShortVersionString</key><string>0.1.0</string><key>CFBundleIconFile</key><string>AppIcon.icns</string><key>CFBundlePackageType</key><string>APPL</string><key>NSHighResolutionCapable</key><true/></dict></plist>`

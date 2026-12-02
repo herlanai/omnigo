@@ -189,7 +189,21 @@ func TokenField(id, label string, state *TokenFieldState, o TokenFieldOptions) *
 	children := []*Element{}
 	for i, token := range append([]string(nil), state.Tokens...) {
 		i := i
-		children = append(children, Row(fmt.Sprintf("%s/token/%d", id, i), Badge(fmt.Sprintf("%s/value/%d", id, i), token), Button(fmt.Sprintf("%s/remove/%d", id, i), "Remove", func() { remove(i) }).Variant(Ghost).Label("Remove "+token)))
+		value := Text(fmt.Sprintf("%s/value/%d", id, i), token).FontSize(13).FontWeight(500).Height(24)
+		removeButton := Button(fmt.Sprintf("%s/remove/%d", id, i), "", func() { remove(i) }).
+			Label("Remove " + token).Variant(Ghost).Width(24).Height(24).CornerRadius(12)
+		removeButton.removeMark = true
+		chipID := fmt.Sprintf("%s/token/%d", id, i)
+		chip := Row(chipID, Column(chipID+"/inset").Width(6), value, removeButton).Gap(2).Padding(2)
+		chip.centerItems = true
+		chip.PaintSurface(func(p *Painter, r Rect) {
+			fill := p.Theme().Accent
+			fill.A = 28
+			p.Fill(r, fill, r.H/2)
+			fill.A = 70
+			p.Stroke(r, fill, r.H/2, 1)
+		})
+		children = append(children, Row(chipID+"/row", chip))
 	}
 	children = append(children, input)
 	if query != "" {

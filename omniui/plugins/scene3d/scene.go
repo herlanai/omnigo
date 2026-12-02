@@ -49,6 +49,17 @@ type Scene struct {
 type Stats struct{ InputTriangles, ClippedTriangles, Pixels int }
 
 func Render(scene Scene, c Camera, width, height int) (*image.NRGBA, Stats, error) {
+	return new(Renderer).Render(scene, c, width, height)
+}
+
+// Renderer reuses its color and depth buffers. The returned image is valid until
+// the next render. Use a separate Renderer for each concurrently drawn view.
+type Renderer struct {
+	target *image.NRGBA
+	depth  []float64
+}
+
+func (r *Renderer) Render(scene Scene, c Camera, width, height int) (*image.NRGBA, Stats, error) {
 	var stats Stats
 	if width < 1 || height < 1 || width > 2048 || height > 2048 || len(scene.Triangles) > 1000000 {
 		return nil, stats, errors.New("scene3d: render budget exceeded")
@@ -64,14 +75,22 @@ func Render(scene Scene, c Camera, width, height int) (*image.NRGBA, Stats, erro
 	}
 	tangent := math.Tan(c.FOV / 2)
 	aspect := float64(width) / float64(height)
-	out := image.NewNRGBA(image.Rect(0, 0, width, height))
-	depth := make([]float64, width*height)
-	for y := 0; y < height; y++ {
-		for x := 0; x < width; x++ {
-			out.SetNRGBA(x, y, scene.Background)
-		}
+	bounds := image.Rect(0, 0, width, height)
+	if r.target == nil || r.target.Rect != bounds {
+		r.target = image.NewNRGBA(bounds)
+		r.depth = make([]float64, width*height)
+	} else {
+		clear(r.depth)
 	}
-	planes := []func(Vec3) float64{func(v Vec3) float64 { return v.Z - c.Near }, func(v Vec3) float64 { return c.Far - v.Z }, func(v Vec3) float64 { return v.Z*tangent*aspect + v.X }, func(v Vec3) float64 { return v.Z*tangent*aspect - v.X }, func(v Vec3) float64 { return v.Z*tangent + v.Y }, func(v Vec3) float64 { return v.Z*tangent - v.Y }}
+	out, depth := r.target, r.depth
+	// Repeat one four-byte NRGBA pixel using bulk copies.
+	pixels := out.Pix
+	bg := scene.Background
+	pixels[0], pixels[1], pixels[2], pixels[3] = bg.R, bg.G, bg.B, bg.A
+	for filled := 4; filled < len(pixels); filled *= 2 {
+		copy(pixels[filled:], pixels[:filled])
+	}
+	frustum := clipVolume{near: c.Near, far: c.Far, tangent: tangent, aspect: aspect}
 	view := func(v Vec3) Vec3 { v = v.Sub(c.Position); return Vec3{v.Dot(right), v.Dot(up), v.Dot(forward)} }
 	project := func(v Vec3) Vec3 {
 		return Vec3{(v.X/(v.Z*tangent*aspect) + 1) * float64(width) / 2, (1 - v.Y/(v.Z*tangent)) * float64(height) / 2, 1 / v.Z}
@@ -81,25 +100,22 @@ func Render(scene Scene, c Camera, width, height int) (*image.NRGBA, Stats, erro
 			return nil, stats, errors.New("scene3d: nonfinite vertex")
 		}
 		stats.InputTriangles++
-		polygon := []Vec3{view(triangle.A), view(triangle.B), view(triangle.C)}
-		for _, distance := range planes {
-			if len(polygon) == 0 {
-				break
-			}
-			var clipped []Vec3
-			previous := polygon[len(polygon)-1]
-			pd := distance(previous)
-			for _, current := range polygon {
-				cd := distance(current)
-				if (pd >= 0) != (cd >= 0) {
-					clipped = append(clipped, previous.Add(current.Sub(previous).Scale(pd/(pd-cd))))
+		var storage [2][9]Vec3 // A convex triangle gains at most one vertex per plane.
+		polygon := storage[0][:3]
+		polygon[0], polygon[1], polygon[2] = view(triangle.A), view(triangle.B), view(triangle.C)
+		aMask, bMask, cMask := frustum.outside(polygon[0]), frustum.outside(polygon[1]), frustum.outside(polygon[2])
+		if aMask&bMask&cMask != 0 {
+			continue
+		}
+		if planes := aMask | bMask | cMask; planes != 0 {
+			scratch := storage[1][:0]
+			for plane := 0; plane < 6 && len(polygon) > 0; plane++ {
+				if planes&(1<<plane) == 0 {
+					continue
 				}
-				if cd >= 0 {
-					clipped = append(clipped, current)
-				}
-				previous, pd = current, cd
+				clipped := frustum.clip(polygon, scratch, plane)
+				scratch, polygon = polygon[:0], clipped
 			}
-			polygon = clipped
 		}
 		for i := 1; i+1 < len(polygon); i++ {
 			a, b, c := project(polygon[0]), project(polygon[i]), project(polygon[i+1])
@@ -112,7 +128,13 @@ func Render(scene Scene, c Camera, width, height int) (*image.NRGBA, Stats, erro
 			x0, x1 := max(0, int(math.Floor(min(a.X, b.X, c.X)))), min(width-1, int(math.Ceil(max(a.X, b.X, c.X))))
 			y0, y1 := max(0, int(math.Floor(min(a.Y, b.Y, c.Y)))), min(height-1, int(math.Ceil(max(a.Y, b.Y, c.Y))))
 			for y := y0; y <= y1; y++ {
-				for x := x0; x <= x1; x++ {
+				lo, hi := x0, x1
+				// For wide triangles restrict testing to the intersection with this
+				// scanline. Keep an extra pixel at each end for rounding at edges.
+				if x1-x0 >= 48 {
+					lo, hi = scanSpan(a, b, c, float64(y)+.5, x0, x1)
+				}
+				for x := lo; x <= hi; x++ {
 					px, py := float64(x)+.5, float64(y)+.5
 					wa, wb, wc := edge(b, c, px, py)/area, edge(c, a, px, py)/area, edge(a, b, px, py)/area
 					if wa < 0 || wb < 0 || wc < 0 {
@@ -130,4 +152,83 @@ func Render(scene Scene, c Camera, width, height int) (*image.NRGBA, Stats, erro
 		}
 	}
 	return out, stats, nil
+}
+
+type clipVolume struct{ near, far, tangent, aspect float64 }
+
+// Bit positions follow the clipping order: near, far, left, right, bottom, top.
+func (f clipVolume) outside(p Vec3) uint8 {
+	y := p.Z * f.tangent
+	x := y * f.aspect
+	var mask uint8
+	if p.Z < f.near {
+		mask |= 1
+	}
+	if p.Z > f.far {
+		mask |= 2
+	}
+	if p.X < -x {
+		mask |= 4
+	}
+	if p.X > x {
+		mask |= 8
+	}
+	if p.Y < -y {
+		mask |= 16
+	}
+	if p.Y > y {
+		mask |= 32
+	}
+	return mask
+}
+
+func (f clipVolume) distance(p Vec3, plane int) float64 {
+	switch plane {
+	case 0:
+		return p.Z - f.near
+	case 1:
+		return f.far - p.Z
+	case 2:
+		return p.Z*f.tangent*f.aspect + p.X
+	case 3:
+		return p.Z*f.tangent*f.aspect - p.X
+	case 4:
+		return p.Z*f.tangent + p.Y
+	default:
+		return p.Z*f.tangent - p.Y
+	}
+}
+
+func (f clipVolume) clip(polygon, dst []Vec3, plane int) []Vec3 {
+	prev := polygon[len(polygon)-1]
+	pd := f.distance(prev, plane)
+	for _, current := range polygon {
+		cd := f.distance(current, plane)
+		if (pd >= 0) != (cd >= 0) {
+			dst = append(dst, prev.Add(current.Sub(prev).Scale(pd/(pd-cd))))
+		}
+		if cd >= 0 {
+			dst = append(dst, current)
+		}
+		prev, pd = current, cd
+	}
+	return dst
+}
+
+func scanSpan(a, b, c Vec3, y float64, lo, hi int) (int, int) {
+	left, right := float64(hi+1), float64(lo-1)
+	for _, v := range [3]Vec3{b, c, a} {
+		if y >= min(a.Y, v.Y) && y <= max(a.Y, v.Y) {
+			if a.Y == v.Y {
+				left = min(left, a.X, v.X)
+				right = max(right, a.X, v.X)
+			} else {
+				x := a.X + (y-a.Y)*(v.X-a.X)/(v.Y-a.Y)
+				left = min(left, x)
+				right = max(right, x)
+			}
+		}
+		a = v
+	}
+	return max(lo, int(math.Floor(left))-1), min(hi, int(math.Ceil(right))+1)
 }

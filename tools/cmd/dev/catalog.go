@@ -4,6 +4,7 @@ import (
 	_ "embed"
 	"encoding/json"
 	"fmt"
+	"github.com/herlanai/omnigo/examples/studio/games"
 	"strings"
 )
 
@@ -69,7 +70,20 @@ func catalog() error {
 		plugin["group"] = "plugins"
 		plugin["kind"] = "plugin"
 		plugin["description"] = "已实现：" + joinItems(plugin["implemented"]) + "。尚缺：" + joinItems(plugin["remaining"])
+		if id == "game" || id == "scene3d" {
+			plugin["group"] = "games"
+			plugin["title"] = "接水晶 · 2D"
+			plugin["genre"] = "动作街机"
+			if id == "scene3d" {
+				plugin["title"] = "接水晶 · 3D"
+				plugin["genre"] = "透视动作"
+			}
+			plugin["description"] = "沿三条轨道接住水晶，在落点偏远时扩展接球板。"
+		}
 		entries = append(entries, plugin)
+	}
+	for _, g := range games.Library {
+		entries = append(entries, record{"id": g.ID, "title": g.Title, "group": "games", "genre": g.Genre, "description": g.Rules, "kind": "game", "status": "playable", "implementation": "examples/studio/games"})
 	}
 	var extra []record
 	if err := json.Unmarshal(catalogExtra, &extra); err != nil {
