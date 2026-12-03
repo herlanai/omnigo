@@ -2100,6 +2100,26 @@
     "symbol": "Dial"
   },
   {
+    "description": "黑先白后，点击交叉点落子。双方连续停着后共同标记死子，按面积计分，白贴 7.5 点。",
+    "genre": "围棋 · 本地双人",
+    "group": "games",
+    "id": "game/weiqi",
+    "implementation": "examples/studio/games",
+    "kind": "game",
+    "status": "playable",
+    "title": "十九路围棋"
+  },
+  {
+    "description": "填满一行卸下货箱，回收五枚金色信标。聚焦货舱后用 ← → 移动，↑ 旋转，↓ 加速，空格速降，回车暂停。",
+    "genre": "落块消除",
+    "group": "games",
+    "id": "game/tidal-dock",
+    "implementation": "examples/studio/games",
+    "kind": "game",
+    "status": "playable",
+    "title": "潮汐码头"
+  },
+  {
     "description": "在石廊中找到 (5, 5) 的金色出口。点击前进和转向，或聚焦画面后用方向键探索。",
     "genre": "3D 第一人称探索",
     "group": "games",

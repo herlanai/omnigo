@@ -19,7 +19,11 @@ import (
 func capture(id string) error {
 	d := demos.New(id)
 	defer d.Close()
-	s, err := ui.NewSurface(560, 740, ui.NewTheme(true))
+	width, height := 560, 740
+	if id == "game/weiqi" {
+		width, height = 760, 890
+	}
+	s, err := ui.NewSurface(width, height, ui.NewTheme(true))
 	if err != nil {
 		return err
 	}
@@ -28,7 +32,7 @@ func capture(id string) error {
 		return err
 	}
 	// Show representative positions, using the same actions as a player.
-	actions := map[string][]string{"game/line": {"cell/0"}, "game/pairs": {"cell/1", "cell/2"}, "game/defense": {"build"}, "game/market": {"buy", "buy"}, "game/letters": {"cell/4"}}
+	actions := map[string][]string{"game/weiqi": {"go/D16", "go/Q4", "go/Q16", "go/D4", "go/F3", "go/C6", "go/C14", "go/R14", "go/O17", "go/P14", "go/K4", "go/K16"}, "game/tidal-dock": {"drop", "right", "drop", "left", "drop"}, "game/line": {"cell/0"}, "game/pairs": {"cell/1", "cell/2"}, "game/defense": {"build"}, "game/market": {"buy", "buy"}, "game/letters": {"cell/4"}}
 	for _, action := range actions[id] {
 		if !s.Focus(action) {
 			return fmt.Errorf("missing action %s", action)
@@ -54,6 +58,10 @@ func capture(id string) error {
 			return fmt.Errorf("empty field %s", field)
 		}
 		out := image.NewRGBA(image.Rect(0, 0, 480, 210))
+		if id == "game/weiqi" {
+			// A close-up keeps both stones and intersections round on the wide shelf.
+			src.Max.Y = src.Min.Y + src.Dx()*210/480
+		}
 		xdraw.CatmullRom.Scale(out, out.Bounds(), frame, src, xdraw.Src, nil)
 		dst := filepath.Join("examples/studio/ui/src/game-covers", strings.ReplaceAll(id, "/", "-")+".jpg")
 		f, err := os.Create(dst)
@@ -72,6 +80,15 @@ func capture(id string) error {
 func main() {
 	if err := os.MkdirAll("examples/studio/ui/src/game-covers", 0755); err != nil {
 		panic(err)
+	}
+	if len(os.Args) > 1 {
+		if len(os.Args) != 2 || !catalog.HasDemo(os.Args[1]) {
+			panic("usage: gamecovers [game demo ID]")
+		}
+		if err := capture(os.Args[1]); err != nil {
+			panic(err)
+		}
+		return
 	}
 	for _, entry := range catalog.Entries() {
 		if entry.Group == "games" {

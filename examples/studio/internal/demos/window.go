@@ -25,6 +25,10 @@ func Window(key string, dark bool, services host.WindowServices) (host.ContentWi
 			break
 		}
 	}
+	if key == "game/weiqi" {
+		content.Width, content.Height = 760, 890
+		content.MinWidth = 720
+	}
 	if key == "plugin/dsh-go" {
 		content.DragRegion = "assistant/title"
 	}
