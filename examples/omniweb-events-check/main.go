@@ -44,7 +44,8 @@ func run(path string) error {
 	}
 	events := omniweb.NewEvents()
 	defer events.Close()
-	if err := events.Register("progress", "read"); err != nil {
+	publishProgress, err := omniweb.RegisterEvent[string](events, "progress", "read")
+	if err != nil {
 		return err
 	}
 	if err := events.Register("private", "secret"); err != nil {
@@ -64,7 +65,7 @@ func run(path string) error {
 		Registrations: []omnigo.Registration{
 			omnigo.Method("emit", func(context.Context, struct{}) (int, error) {
 				for _, s := range []string{"中文😀", "line\nbreak", "last"} {
-					if _, err := events.Publish("progress", s); err != nil {
+					if _, err := publishProgress(s); err != nil {
 						return 0, err
 					}
 				}

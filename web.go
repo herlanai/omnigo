@@ -107,17 +107,17 @@ func (a *Application) serveWindow(ctx context.Context, native func(context.Conte
 	})
 }
 
-// GenerateTypeScript snapshots registered unary RPC contracts without starting
+// GenerateTypeScript snapshots registered unary RPC and configured event contracts without starting
 // services or a window. Bind all application methods before generating.
 func (a *Application) GenerateTypeScript() ([]byte, error) {
-	return omniweb.GenerateTypeScript(a.router)
+	return omniweb.GenerateTypeScriptWithEvents(a.router, a.options.Events)
 }
 
-// WriteTypeScript updates a generated Services contract. Identical content is
+// WriteTypeScript updates the generated application contracts. Identical content is
 // untouched; generation errors leave the previous file intact. Replacement uses
 // a same-directory rename (atomic on Unix; other filesystems follow os.Rename).
 func (a *Application) WriteTypeScript(path string) error {
-	return codegen.WriteTypeScript(a.router, path)
+	return codegen.WriteTypeScript(path, a.GenerateTypeScript)
 }
 
 // DesktopBridge explicitly exposes existing native services through OmniWeb.

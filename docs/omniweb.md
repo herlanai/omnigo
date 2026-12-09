@@ -2,7 +2,7 @@
 
 OmniWeb 是 OmniGo 的 Web UI 协议。OmniUI 保持统一的控件、主题与扩展体系；Web 界面通过 OmniWeb 访问 Go 服务，通过公开的 `omniweb.NewRouter`、`omniweb.Bind` 和 `omniweb.NewHTTP` 组合宿主，内部复用原生界面的 RPC 实现。外部应用不需要也不能导入 `internal/runtime`。
 
-当前实现覆盖 HTTP 请求/响应与批处理、TypeScript 客户端、SPA 静态资源宿主和默认项目生成。尚未实现系统 WebView 适配、事件订阅、流式 Channel、自动类型生成与完整系统 API。协议版本为 1；本阶段仍是开发协议，未承诺稳定发布。
+当前实现覆盖 HTTP 请求/响应与批处理、事件订阅、流式传输、TypeScript 契约生成和 SPA 静态资源托管。协议版本为 1。
 
 ## 默认构建方式
 
@@ -70,3 +70,39 @@ shadcn 目录别名、CSS 主题变量与 `components.json` 已配置，模板�
 批处理减少 HTTP 往返次数，复用 Go 路由避免第二套业务分发器。SDK 不引入第三方运行时依赖，空闲时没有周期定时器。以上是结构特征，不是相对参考框架更快的实测结论。
 
 后续基准必须比较同一业务负载的 IPC 延迟、吞吐、序列化分配、首次可交互时间、开发冷/热构建和空闲内存。当前没有可证明“优于 golet”的等价对照数据。
+
+事件分发按主题查找订阅者。在 Apple M5（darwin/arm64）上，向 1 个订阅者发送整数并取出该事件，五次基准的中位耗时如下。测量范围包括 Go 端 JSON 编码和队列收发，HTTP 和页面渲染耗时需单独测量。
+
+| 订阅其他主题的连接数 | 优化前 | 优化后 |
+| ---: | ---: | ---: |
+| 0 | 83.27 ns/op | 81.12 ns/op |
+| 31 | 404.0 ns/op | 80.88 ns/op |
+| 127 | 1,422 ns/op | 79.97 ns/op |
+
+复现命令为 `go test ./omniweb -run '^$' -bench '^BenchmarkEventRouting' -benchtime=400ms -count=5`。
+
+## 类型化事件
+
+在窗口启动前注册主题。将同一个 broker 传给 `omnigo.Options.Events`，然后用 `app.WriteTypeScript` 生成前端契约。权限名称应与应用为可信前端配置的授权一致。
+
+```go
+type Progress struct {
+    Completed int `json:"completed"`
+}
+events := omniweb.NewEvents()
+publish, err := omniweb.RegisterEvent[Progress](events, "task.progress", "task.read")
+if err != nil { return err }
+_, err = publish(Progress{Completed: 3})
+```
+
+前端使用生成的 `Events` 类型订阅。独立 Web 宿主可通过 `omniweb.GenerateTypeScriptWithEvents(router, events)` 生成相同契约。通过 `events.Register` 注册的动态主题在契约中使用 `unknown`。
+
+```ts
+import type { Events } from "./services";
+import { OmniWebEvents } from "./omniweb";
+
+const events = new OmniWebEvents<Events>();
+const off = events.on("task.progress", value => console.log(value.completed));
+await off.ready;
+// 在组件卸载时调用 off()。
+```

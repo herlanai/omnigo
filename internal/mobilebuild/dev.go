@@ -51,15 +51,16 @@ func Dev(ctx context.Context, o DevOptions) error {
 	if resolved, err := filepath.Abs(o.Config.Output); err == nil {
 		skip[resolved] = true
 	}
+	// Include edits made while the initial build or device installation is running.
+	last, err := scanTree(dir, skip)
+	if err != nil {
+		return err
+	}
 	started := time.Now()
 	if err := devIterate(ctx, o, device, dir); err != nil {
 		fmt.Fprintf(o.Out, "mobilebuild: initial build failed: %v (fix the error or save a file)\n", err)
 	} else {
 		fmt.Fprintf(o.Out, "Installed on %s in %s; watching %s for changes (Ctrl+C stops)\n", device.Describe(), round(time.Since(started)), dir)
-	}
-	last, err := scanTree(dir, skip)
-	if err != nil {
-		return err
 	}
 	for {
 		select {

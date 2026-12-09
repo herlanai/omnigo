@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | Go 服务请求/响应 | omniweb + internal/runtime/rpc | HTTP 与 TS SDK 已实现；桌面 WebView 传输待实现 |
 | 错误类型、请求关联、取消 | omniweb/client | 已实现基本协议及取消 |
-| 类型安全客户端生成 | omniweb/typescript.go + cmd/omni generate | 单次 RPC 类型契约自动生成已实现；事件/流、嵌入字段及完整参考客户端生成仍缺 |
+| 类型安全客户端生成 | omniweb/typescript.go + cmd/omni generate | 可生成单次 RPC 和已注册事件的 TypeScript 契约。流式方法和嵌入字段仍待支持。 |
 | 前端事件 on/once/event | omniweb.Events + POST /omniweb/v1/events | Go HTTP NDJSON 事件传输、权限、队列上限、退出取消已实现；TS on/once/event 已接入；macOS ARM64 WKWebView 端到端已验收；其他平台与长期运行仍待验收 |
 | Channel/AsyncIterable 流 | omniweb.Streams / BindStream / Channel | Go 请求级 NDJSON 流及 TS AsyncIterable 已实现；消费确认背压和原生全链路仍待完成 |
 | locale/direction/语言变更与消息格式化 | OmniUI 国际化与 OmniWeb 通知 | 待实现 |
@@ -55,7 +55,7 @@ NDJSON，限制单帧 1 MiB、每客户端 64 个订阅；回调异常不丢失�
 macOS ARM64 原生事件验收：`examples/omniweb-events-check` 使用公共应用 API，加载
 由规范 `omniweb/client/index.ts` 编译的 ES module，在真实 WKWebView 中验证顺序、
 中文/Emoji、once、权限拒绝、AbortSignal 取消和 broker 关闭，再经 RPC 回报结果并
-自动关闭窗口。2026-11-12 本机运行通过。编译产物位于临时目录，不复制或分叉 SDK。
+自动关闭窗口。2026-12-09 在 macOS arm64 用类型化发布入口和规范 SDK 连续运行五次通过。服务端将已入队的连续事件写入同一次 HTTP 刷新，空队列上的单条事件仍立即刷新。编译产物位于临时目录。
 
 可复现（需安装 TypeScript 编译器；`tsc` 来自工具链，不是 golet 依赖）：
 

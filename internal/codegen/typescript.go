@@ -6,18 +6,15 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-
-	"github.com/herlanai/omnigo/internal/runtime/rpc"
-	"github.com/herlanai/omnigo/omniweb"
 )
 
 // WriteTypeScript generates before touching output and atomically replaces
 // changed content where os.Rename supports it. Identical output is untouched.
-func WriteTypeScript(router *rpc.Router, path string) error {
+func WriteTypeScript(path string, generate func() ([]byte, error)) error {
 	if path == "" {
 		return fmt.Errorf("omnigo: TypeScript output path required")
 	}
-	data, err := omniweb.GenerateTypeScript(router)
+	data, err := generate()
 	if err != nil {
 		return err
 	}

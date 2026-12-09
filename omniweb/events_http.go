@@ -41,12 +41,22 @@ func (h *HTTP) events(w http.ResponseWriter, r *http.Request, raw []byte) {
 	defer unsubscribe()
 	controller := http.NewResponseController(w)
 	w.Header().Set("Content-Type", "application/x-ndjson")
+	encoder := json.NewEncoder(w)
 	send := func(frame eventFrame) bool {
 		if err := controller.SetWriteDeadline(time.Now().Add(10 * time.Second)); err != nil && !errors.Is(err, http.ErrNotSupported) {
 			return false
 		}
-		if err := json.NewEncoder(w).Encode(frame); err != nil {
+		if err := encoder.Encode(frame); err != nil {
 			return false
+		}
+		if frame.Kind == "event" {
+			// This handler is the queue's only reader. Flush a queued burst
+			// together, without waiting for another event on a quiet topic.
+			for range len(sub.queue) {
+				if err := encoder.Encode(<-sub.queue); err != nil {
+					return false
+				}
+			}
 		}
 		return controller.Flush() == nil
 	}

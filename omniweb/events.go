@@ -3,6 +3,7 @@ package omniweb
 import (
 	"encoding/json"
 	"errors"
+	"reflect"
 	"sync"
 )
 
@@ -10,10 +11,16 @@ import (
 // the HTTP endpoint. Payloads are serialized at publication, never retained by reference.
 type Events struct {
 	mu     sync.Mutex
-	topics map[string]string
+	topics map[string]*eventTopic
 	subs   map[*eventSubscription]bool
 	closed bool
 }
+type eventTopic struct {
+	permission string
+	payload    reflect.Type
+	listeners  map[*eventSubscription]bool
+}
+
 type eventSubscription struct {
 	topics map[string]bool
 	queue  chan eventFrame
@@ -29,9 +36,25 @@ type eventFrame struct {
 type EventDelivery struct{ Delivered, Disconnected int }
 
 func NewEvents() *Events {
-	return &Events{topics: map[string]string{}, subs: map[*eventSubscription]bool{}}
+	return &Events{topics: map[string]*eventTopic{}, subs: map[*eventSubscription]bool{}}
 }
 func (e *Events) Register(name, permission string) error {
+	return e.register(name, permission, nil)
+}
+
+// RegisterEvent registers a named payload type and returns its typed publisher.
+// Pass the broker to GenerateTypeScriptWithEvents to generate the SDK event map.
+func RegisterEvent[T any](e *Events, name, permission string) (func(T) (EventDelivery, error), error) {
+	if e == nil {
+		return nil, ErrInvalidRequest
+	}
+	if err := e.register(name, permission, reflect.TypeFor[T]()); err != nil {
+		return nil, err
+	}
+	return func(value T) (EventDelivery, error) { return e.Publish(name, value) }, nil
+}
+
+func (e *Events) register(name, permission string, payload reflect.Type) error {
 	if !methodName.MatchString(name) {
 		return ErrInvalidRequest
 	}
@@ -44,9 +67,9 @@ func (e *Events) Register(name, permission string) error {
 		return errors.New("omniweb: duplicate event")
 	}
 	if e.topics == nil {
-		e.topics = map[string]string{}
+		e.topics = map[string]*eventTopic{}
 	}
-	e.topics[name] = permission
+	e.topics[name] = &eventTopic{permission: permission, payload: payload}
 	return nil
 }
 func (e *Events) Publish(name string, value any) (EventDelivery, error) {
@@ -62,20 +85,23 @@ func (e *Events) Publish(name string, value any) (EventDelivery, error) {
 	if e.closed {
 		return EventDelivery{}, errors.New("omniweb: events closed")
 	}
-	if _, ok := e.topics[name]; !ok {
+	topic, ok := e.topics[name]
+	if !ok {
 		return EventDelivery{}, ErrNotFound
 	}
+	if topic.payload != nil && !acceptsEvent(topic.payload, value) {
+		return EventDelivery{}, ErrInvalidRequest
+	}
 	result := EventDelivery{}
-	for sub := range e.subs {
-		if sub.topics[name] {
-			select {
-			case sub.queue <- eventFrame{Version: Version, Kind: "event", Topic: name, Data: raw}:
-				result.Delivered++
-			default:
-				sub.end <- "overflow"
-				delete(e.subs, sub)
-				result.Disconnected++
-			}
+	frame := eventFrame{Version: Version, Kind: "event", Topic: name, Data: raw}
+	for sub := range topic.listeners {
+		select {
+		case sub.queue <- frame:
+			result.Delivered++
+		default:
+			sub.end <- "overflow"
+			e.remove(sub)
+			result.Disconnected++
 		}
 	}
 	return result, nil
@@ -98,11 +124,11 @@ func (e *Events) subscribe(names, grants []string) (*eventSubscription, func(), 
 	}
 	topics := map[string]bool{}
 	for _, name := range names {
-		permission, exists := e.topics[name]
+		topic, exists := e.topics[name]
 		if !exists {
 			return nil, nil, ErrNotFound
 		}
-		if permission != "" && !allowed[permission] {
+		if topic.permission != "" && !allowed[topic.permission] {
 			return nil, nil, ErrForbidden
 		}
 		if topics[name] {
@@ -115,7 +141,14 @@ func (e *Events) subscribe(names, grants []string) (*eventSubscription, func(), 
 		e.subs = map[*eventSubscription]bool{}
 	}
 	e.subs[sub] = true
-	return sub, func() { e.mu.Lock(); delete(e.subs, sub); e.mu.Unlock() }, nil
+	for name := range topics {
+		topic := e.topics[name]
+		if topic.listeners == nil {
+			topic.listeners = make(map[*eventSubscription]bool)
+		}
+		topic.listeners[sub] = true
+	}
+	return sub, func() { e.mu.Lock(); e.remove(sub); e.mu.Unlock() }, nil
 }
 func (e *Events) Close() {
 	e.mu.Lock()
@@ -126,6 +159,26 @@ func (e *Events) Close() {
 	e.closed = true
 	for s := range e.subs {
 		s.end <- "closed"
-		delete(e.subs, s)
+		e.remove(s)
+	}
+}
+
+// remove runs under mu on unsubscribe, overflow, and close.
+func (e *Events) remove(s *eventSubscription) {
+	delete(e.subs, s)
+	for name := range s.topics {
+		delete(e.topics[name].listeners, s)
+	}
+}
+
+func acceptsEvent(t reflect.Type, value any) bool {
+	if value != nil {
+		return reflect.TypeOf(value).AssignableTo(t)
+	}
+	switch t.Kind() {
+	case reflect.Interface, reflect.Map, reflect.Pointer, reflect.Slice:
+		return true
+	default:
+		return false
 	}
 }

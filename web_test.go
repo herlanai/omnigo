@@ -40,7 +40,11 @@ func TestDeclarativeAppBindings(t *testing.T) {
 }
 
 func TestGenerationModeDoesNotStartApplication(t *testing.T) {
-	app, err := New(Options{Assets: fstest.MapFS{"index.html": {}}, Services: []Service{{ID: "test.never", Start: func(context.Context) error { t.Error("started service"); return nil }}}, Registrations: []Registration{Query("app.version", func() string { t.Error("invoked handler"); return "1" })}})
+	events := omniweb.NewEvents()
+	if _, err := omniweb.RegisterEvent[int](events, "tasks.count", "read"); err != nil {
+		t.Fatal(err)
+	}
+	app, err := New(Options{Events: events, Assets: fstest.MapFS{"index.html": {}}, Services: []Service{{ID: "test.never", Start: func(context.Context) error { t.Error("started service"); return nil }}}, Registrations: []Registration{Query("app.version", func() string { t.Error("invoked handler"); return "1" })}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,6 +68,9 @@ func TestGenerationModeDoesNotStartApplication(t *testing.T) {
 		t.Fatal(err)
 	}
 	original, _ := os.ReadFile(path)
+	if !strings.Contains(string(original), `"tasks.count": number`) {
+		t.Fatalf("missing event contract in generated file: %s", original)
+	}
 	if err = app.WriteTypeScript(path); err == nil {
 		t.Fatal("unsupported type accepted")
 	}

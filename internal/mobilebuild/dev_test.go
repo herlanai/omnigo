@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 )
@@ -92,9 +93,9 @@ func TestDevLoopRebuildsOnSourceChange(t *testing.T) {
 	// Fake a cheap build: the loop must not invoke real toolchains in tests.
 	previous := buildForDev
 	defer func() { buildForDev = previous }()
-	var builds int
+	buildStarted := make(chan struct{}, 2)
 	buildForDev = func(ctx context.Context, dir, destination string, c Config, tgt Target, out io.Writer) error {
-		builds++
+		buildStarted <- struct{}{}
 		if tgt.Name == "ios-simulator" {
 			return os.MkdirAll(filepath.Join(destination, c.ID+".app"), 0755)
 		}
@@ -110,25 +111,28 @@ func TestDevLoopRebuildsOnSourceChange(t *testing.T) {
 	go func() {
 		done <- Dev(ctx, DevOptions{Dir: dir, Config: Config{Package: "./app", Output: filepath.Join(dir, "out"), Name: "App", ID: "com.example.app", Version: "1.0"}, Target: Target{"ios-simulator", "arm64"}, Out: io.Discard, Poll: 20 * time.Millisecond, Quiet: 20 * time.Millisecond})
 	}()
-	deadline := time.Now().Add(5 * time.Second)
-	for builds == 0 && time.Now().Before(deadline) {
-		time.Sleep(5 * time.Millisecond)
-	}
-	if builds == 0 {
+	stop := sync.OnceFunc(func() {
 		cancel()
-		t.Fatal("initial build never ran")
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+	})
+	defer stop()
+	waitBuild := func() {
+		t.Helper()
+		select {
+		case <-buildStarted:
+		case <-time.After(5 * time.Second):
+			t.Fatal("timed out waiting for a build")
+		}
 	}
-	os.WriteFile(main, []byte("package main\nfunc main() { changed }\n"), 0644)
-	for builds < 2 && time.Now().Before(deadline) {
-		time.Sleep(5 * time.Millisecond)
-	}
-	cancel()
-	if err := <-done; err != nil {
+	waitBuild()
+	if err := os.WriteFile(main, []byte("package main\nfunc main() { changed }\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	if builds < 2 {
-		t.Fatalf("change did not trigger rebuild, builds = %d", builds)
-	}
+	waitBuild()
+	// Join before reading the device's install and launch history.
+	stop()
 	if len(device.installed) < 2 || len(device.launched) < 2 {
 		t.Fatalf("install/launch sequence = %v / %v", device.installed, device.launched)
 	}
