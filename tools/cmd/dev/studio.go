@@ -26,6 +26,20 @@ func studio(ctx context.Context, root, mode string) error {
 	if mode == "start" {
 		return run(ctx, binary)
 	}
+	cef := filepath.Join(root, "build/chromium-runtime/Omni Browser.app")
+	if mac && mode == "package" {
+		// A release exposes the Chromium demo even on machines without a checkout.
+		if _, err := os.Stat(filepath.Join(cef, "Contents/MacOS/Omni Browser")); os.IsNotExist(err) {
+			if err := setupChromium(ctx, nil); err != nil {
+				return fmt.Errorf("prepare Chromium for Studio: %w", err)
+			}
+		} else if err != nil {
+			return err
+		}
+		if err := run(ctx, "codesign", "--verify", "--deep", "--strict", cef); err != nil {
+			return fmt.Errorf("invalid Chromium runtime; rebuild it with pnpm setup:chromium: %w", err)
+		}
+	}
 	if err := catalog(); err != nil {
 		return err
 	}
@@ -61,13 +75,12 @@ func studio(ctx context.Context, root, mode string) error {
 		if err := copyTree(filepath.Join(output, "AppIcon.icns"), filepath.Join(resources, "AppIcon.icns")); err != nil {
 			return err
 		}
-		cef := filepath.Join(root, "build/chromium-runtime/Omni Browser.app")
-		if _, err := os.Stat(cef); os.IsNotExist(err) {
+		if _, err := os.Stat(cef); os.IsNotExist(err) && mode != "package" {
 			fmt.Println("CEF runtime not installed; run go run ./tools/cmd/dev chromium to include the browser.")
 		} else if err != nil {
 			return err
 		} else {
-			if err = copyTree(cef, filepath.Join(resources, "chromium/Omni Browser.app")); err != nil {
+			if err = run(ctx, "ditto", cef, filepath.Join(resources, "chromium/Omni Browser.app")); err != nil {
 				return err
 			}
 		}

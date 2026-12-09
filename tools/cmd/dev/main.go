@@ -49,19 +49,22 @@ func execute(ctx context.Context, args []string) error {
 	case "audit-ui":
 		return audit(args[1:])
 	case "chromium":
-		a := append([]string{"run", "./omniui/plugins/chromium/cmd/setup"}, args[1:]...)
-		if !hasFlag(a, "cef-dir") && os.Getenv("CEF_ROOT") != "" {
-			a = append(a, "--cef-dir", os.Getenv("CEF_ROOT"))
-		}
-		if !hasFlag(a, "output") {
-			a = append(a, "--output", "build/chromium-runtime")
-		}
-		return run(ctx, "go", a...)
+		return setupChromium(ctx, args[1:])
 	case "dev", "build", "start", "package":
 		return studio(ctx, root, args[0])
 	default:
 		return fmt.Errorf("unknown command: %s", args[0])
 	}
+}
+func setupChromium(ctx context.Context, args []string) error {
+	a := append([]string{"run", "./omniui/plugins/chromium/cmd/setup"}, args...)
+	if !hasFlag(a, "cef-dir") && os.Getenv("CEF_ROOT") != "" {
+		a = append(a, "--cef-dir", os.Getenv("CEF_ROOT"))
+	}
+	if !hasFlag(a, "output") {
+		a = append(a, "--output", "build/chromium-runtime")
+	}
+	return run(ctx, "go", a...)
 }
 func hasFlag(args []string, name string) bool {
 	for _, a := range args {

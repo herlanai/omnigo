@@ -71,7 +71,7 @@ Terminal 演示现提供 Pending/Running/Success/Failure 切换及输出折叠�
 
 左侧 Chromium 浏览器入口选择对应插件，点击“打开 Chromium 浏览器”启动独立的 CEF Alloy 窗口，支持地址栏、标签页、新标签首页和导航。相同 Studio 会话复用已有浏览器，关闭后可重新打开；退出 Studio 会关闭浏览器及其子进程。运行时缺失时明确提示安装，不使用系统 WebView 假装 Chromium。
 
-`pnpm setup:chromium` 构建可选宿主到 `build/chromium-runtime`；`CEF_ROOT=/path/to/sdk pnpm setup:chromium` 可复用官方固定版本 SDK。随后 `pnpm build` 把它附带到 Studio Resources，无需在运行时下载。`pnpm dev:browser --style chrome` 启动 Chrome 样式，`--extensions /absolute/path` 加载显式指定的未打包扩展；`--app --url https://example.com` 使用内容应用窗口。默认使用正常持久化配置和安全存储；一次性开发配置仅在显式 `--ephemeral` 或 E2E 测试中启用。
+`pnpm setup:chromium` 构建可选宿主到 `build/chromium-runtime`；`CEF_ROOT=/path/to/sdk pnpm setup:chromium` 可复用官方固定版本 SDK。随后 `pnpm build` 会将它复制到 Studio Resources。macOS 的 `pnpm package` 在缺少宿主时会先运行相同的安装流程，校验浏览器签名，并把完整 CEF 宿主随 DMG 和 ZIP 分发。用户打开浏览器时无需下载。`pnpm dev:browser --style chrome` 启动 Chrome 样式，`--extensions /absolute/path` 加载显式指定的未打包扩展；`--app --url https://example.com` 使用内容应用窗口。默认使用正常持久化配置和安全存储；一次性开发配置仅在显式 `--ephemeral` 或 E2E 测试中启用。
 
 Go API、主题、CDP、JS 求值、助手及用户脚本详见 `omniui/plugins/chromium/README.md`。来源和改动见 `PORT.md`，许可证为 `LICENSE.golet`。CEF 运行时有自己的许可证与体积，安装包包含授权文件。macOS E2E 验证通过，不表示 Windows/Intel 实机已验收，也不表示支持布局内嵌 CEF 控件。
 
