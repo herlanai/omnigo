@@ -303,6 +303,12 @@ func runNative(ctx context.Context, options Options) error {
 		return err
 	}
 	viewClass, err := objc.RegisterClass("OmniGoUIAppCanvas", objc.GetClass("NSImageView"), []*objc.Protocol{objc.GetProtocol("NSTextInputClient")}, nil, append([]objc.MethodDef{
+		{Cmd: sel("layout"), Fn: func(id objc.ID, cmd objc.SEL) {
+			id.SendSuper(cmd)
+			if w := windows[id]; w != nil {
+				w.positionWindowButtons()
+			}
+		}},
 		{Cmd: sel("acceptsFirstResponder"), Fn: func(objc.ID, objc.SEL) bool { return true }},
 		{Cmd: sel("scrollWheel:"), Fn: wheel},
 		{Cmd: sel("mouseMoved:"), Fn: pointer("move")},
@@ -446,6 +452,7 @@ func runNative(ctx context.Context, options Options) error {
 		if w := byName[name]; w != nil {
 			w.native.Send(sel("deminiaturize:"), objc.ID(0))
 			w.native.Send(sel("makeKeyAndOrderFront:"), objc.ID(0))
+			w.layoutWindowButtons()
 			app.Send(sel("activateIgnoringOtherApps:"), true)
 			return nil
 		}
@@ -484,6 +491,7 @@ func runNative(ctx context.Context, options Options) error {
 			if w.native != 0 {
 				w.native.Send(sel("deminiaturize:"), objc.ID(0))
 				w.native.Send(sel("makeKeyAndOrderFront:"), objc.ID(0))
+				w.layoutWindowButtons()
 				app.Send(sel("activateIgnoringOtherApps:"), true)
 			}
 		}
@@ -569,6 +577,7 @@ func runNative(ctx context.Context, options Options) error {
 		}
 		w.native.Send(sel("center"))
 		w.native.Send(sel("makeKeyAndOrderFront:"), objc.ID(0))
+		w.layoutWindowButtons()
 		w.native.Send(sel("makeFirstResponder:"), w.view)
 		app.Send(sel("activateIgnoringOtherApps:"), true)
 		// Start animated windows after they are visible.

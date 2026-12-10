@@ -43,6 +43,10 @@ func (w *window) layoutWindowButtons() {
 	if layout == nil {
 		return
 	}
+	// Showing a window or reparenting its standard buttons can make AppKit
+	// restore titlebar coordinates. Flush that layout before reading bounds
+	// and imposing content-relative positions.
+	w.view.Send(sel("layoutSubtreeIfNeeded"))
 	bounds := objc.Send[rect](w.view, sel("bounds"))
 	for i := range w.buttonParents {
 		button := w.native.Send(sel("standardWindowButton:"), uint64(i))
@@ -78,18 +82,7 @@ func (w *window) layoutWindowButtons() {
 	// or unhidden. Apply positions only after all three have been installed.
 	if w.titlebarHidden {
 		w.view.Send(sel("layoutSubtreeIfNeeded"))
-		for i := range w.buttonParents {
-			button := w.native.Send(sel("standardWindowButton:"), uint64(i))
-			if button == 0 {
-				continue
-			}
-			frame := objc.Send[rect](button, sel("frame"))
-			y := bounds.S.H - layout.Top - frame.S.H
-			if w.view.Send(sel("isFlipped")) != 0 {
-				y = layout.Top
-			}
-			button.Send(sel("setFrameOrigin:"), point{X: layout.Left + float64(i)*layout.Spacing, Y: y})
-		}
+		w.positionWindowButtons()
 	}
 }
 func (w *window) releaseButtonParents() {
@@ -97,6 +90,31 @@ func (w *window) releaseButtonParents() {
 		if parent != 0 {
 			parent.Send(sel("release"))
 			w.buttonParents[i] = 0
+		}
+	}
+}
+
+// Called after AppKit layout as well as explicit reparenting. This must not
+// request another layout: it enforces positions after native titlebar updates.
+func (w *window) positionWindowButtons() {
+	layout := w.content.WindowButtons
+	if layout == nil || !w.titlebarHidden {
+		return
+	}
+	bounds := objc.Send[rect](w.view, sel("bounds"))
+	for i := range w.buttonParents {
+		button := w.native.Send(sel("standardWindowButton:"), uint64(i))
+		if button == 0 || button.Send(sel("superview")) != w.view {
+			continue
+		}
+		frame := objc.Send[rect](button, sel("frame"))
+		y := bounds.S.H - layout.Top - frame.S.H
+		if w.view.Send(sel("isFlipped")) != 0 {
+			y = layout.Top
+		}
+		origin := point{X: layout.Left + float64(i)*layout.Spacing, Y: y}
+		if frame.P.X != origin.X || frame.P.Y != origin.Y {
+			button.Send(sel("setFrameOrigin:"), origin)
 		}
 	}
 }

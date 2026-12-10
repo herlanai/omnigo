@@ -45,9 +45,14 @@ func Direction(id string, direction LayoutDirection, children ...*Element) *Elem
 }
 
 type SplitState struct {
-	PixelSize   bool
-	FirstSize   float64
-	DividerSize float64
+	// PixelSize anchors a pane in DIP instead of using Fraction.
+	PixelSize bool
+	// AnchorSecond uses SecondSize when PixelSize is true; otherwise FirstSize
+	// anchors the first pane. Layout clamps without overwriting desired sizes.
+	AnchorSecond bool
+	SecondSize   float64
+	FirstSize    float64
+	DividerSize  float64
 	// Fraction is the first pane's share of usable space, in [0,1].
 	Fraction            float64
 	MinFirst, MinSecond float64
@@ -89,7 +94,11 @@ func (s *Surface) layoutSplit(e *Element, r, clip Rect, disabled bool, modal str
 	usable, lo, hi := s.splitRange(s.entries[s.index[e.id]])
 	first := max(lo, min(hi, usable*e.split.Fraction))
 	if e.split.PixelSize {
-		first = max(lo, min(hi, e.split.FirstSize))
+		desired := e.split.FirstSize
+		if e.split.AnchorSecond {
+			desired = usable - e.split.SecondSize
+		}
+		first = max(lo, min(hi, desired))
 		if usable > 0 {
 			e.split.Fraction = first / usable
 		}
@@ -151,7 +160,11 @@ func (s *Surface) dragSplit(x, y float64) {
 	if usable > 0 {
 		panel.element.split.Fraction = max(lo, min(hi, local)) / usable
 		if panel.element.split.PixelSize {
-			panel.element.split.FirstSize = max(lo, min(hi, local))
+			if panel.element.split.AnchorSecond {
+				panel.element.split.SecondSize = usable - max(lo, min(hi, local))
+			} else {
+				panel.element.split.FirstSize = max(lo, min(hi, local))
+			}
 		}
 	}
 	s.relayout()
@@ -196,7 +209,11 @@ func (s *Surface) splitKey(item entry, ev KeyEvent) bool {
 	}
 	item.element.split.Fraction = max(lo/usable, min(hi/usable, n))
 	if item.element.split.PixelSize {
-		item.element.split.FirstSize = item.element.split.Fraction * usable
+		if item.element.split.AnchorSecond {
+			item.element.split.SecondSize = (1 - item.element.split.Fraction) * usable
+		} else {
+			item.element.split.FirstSize = item.element.split.Fraction * usable
+		}
 	}
 	s.relayout()
 	return true

@@ -76,8 +76,9 @@ type Surface struct {
 	pointerKnown         bool
 	pointerX, pointerY   float64
 
-	splitDrag  string
-	splitStart float64
+	splitDrag                         string
+	splitStart                        float64
+	splitSavedFirst, splitSavedSecond float64
 
 	overlays         []deferredOverlay
 	layers           []string
@@ -1068,6 +1069,7 @@ func (s *Surface) Pointer(ev PointerEvent) error {
 			if item.element.split != nil && !item.element.readOnly {
 				s.splitDrag = target
 				s.splitStart = item.element.split.Fraction
+				s.splitSavedFirst, s.splitSavedSecond = item.element.split.FirstSize, item.element.split.SecondSize
 				s.splitPointer = ev.X
 				if item.element.vertical {
 					s.splitPointer = ev.Y
@@ -1108,7 +1110,8 @@ func (s *Surface) Pointer(ev PointerEvent) error {
 		if i, ok := s.index[s.splitDrag]; ok {
 			s.entries[i].element.split.Fraction = s.splitStart
 			if s.entries[i].element.split.PixelSize {
-				s.entries[i].element.split.FirstSize = s.splitFirst
+				s.entries[i].element.split.FirstSize = s.splitSavedFirst
+				s.entries[i].element.split.SecondSize = s.splitSavedSecond
 			}
 			s.relayout()
 		}
@@ -1255,6 +1258,9 @@ func (s *Surface) Key(ev KeyEvent) error {
 		}
 		s.focusNext(ev.Shift)
 		return nil
+	}
+	if ev.Key == "Escape" && !ev.Up && s.splitDrag != "" {
+		return s.Pointer(PointerEvent{Kind: "cancel"})
 	}
 	if ev.Key == "Escape" && !ev.Up {
 		if focused, ok := s.enabled(s.focus); ok && focused.element.buffer != nil && focused.element.buffer.composition != "" {
