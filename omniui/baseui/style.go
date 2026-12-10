@@ -119,6 +119,15 @@ func (s *Surface) SetTheme(t Theme) error {
 	return nil
 }
 func controlRadius(t Theme, e *Element) float64 {
+	if e.menuStyled && t.MenuStyle != nil {
+		if e.kind == PopupKind {
+			return t.MenuStyle.PanelRadius
+		}
+		if e.kind == ButtonKind {
+			return t.MenuStyle.ItemRadius
+		}
+	}
+
 	radius := t.Radius
 	if e.kind == ButtonKind || e.kind == BadgeKind || e.kind == InputKind || e.inputGroup {
 		switch t.Style {

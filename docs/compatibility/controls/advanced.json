@@ -8,15 +8,16 @@
       "status": "partial",
       "implementation": "omniui/plugins/markdown",
       "symbol": "State.View",
-      "description": "Go 原生 CommonMark/GFM：阅读排版、提示块、任务复选框、对齐表格、Go 代码高亮与换行、应用图片回调。跨块选择、流式增量解析和完整无障碍尚未完成。",
+      "description": "Go 原生 CommonMark/GFM：阅读排版、提示块、任务复选框、对齐表格、多语言围栏代码高亮、代码换行、应用图片回调、Studio 六种流式重播模式和实时双栏编辑。跨块选择、流式增量解析和完整无障碍尚未完成。",
       "reference": "backend/ui/markdown",
       "evidence": [
         "omniui/plugins/markdown/markdown_test.go",
+        "examples/studio/internal/demos/markdown_playback_test.go",
         "omniui/baseui/rich_text_test.go"
       ],
       "remaining": [
         "Text selection and plain/HTML/Markdown clipboard formats",
-        "Inline images and automatic loading, math, mentions, link context menus and heading anchors",
+        "Inline images and automatic loading, math, mentions, link context menus and automatic anchor routing",
         "Incremental parsing, streaming syntax healing and reveal animation",
         "Per-link platform accessibility, complex shaping and full typography theming"
       ]
@@ -451,7 +452,7 @@
       "implementation": "omniui/baseui/code_editor.go",
       "symbol": "CodeEditor",
       "reference": "backend/ui/editor",
-      "description": "Go 代码编辑：等宽字体、行号、语法着色、缩进、换行、选区、撤销及查找。",
+      "description": "Go 原生代码编辑器，支持语法着色、缩进、换行、批量切换行注释、选区、撤销及查找替换。",
       "remaining": [
         "Avoid full string/line-index materialization on edits; horizontal virtualization for very long lines and full incremental layout",
         "Multiple cursors, folding, completion, diagnostics and language server integration",

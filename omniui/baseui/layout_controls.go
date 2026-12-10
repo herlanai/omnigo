@@ -45,6 +45,9 @@ func Direction(id string, direction LayoutDirection, children ...*Element) *Elem
 }
 
 type SplitState struct {
+	PixelSize   bool
+	FirstSize   float64
+	DividerSize float64
 	// Fraction is the first pane's share of usable space, in [0,1].
 	Fraction            float64
 	MinFirst, MinSecond float64
@@ -72,7 +75,11 @@ func (s *Surface) splitRange(item entry) (usable, lo, hi float64) {
 	if item.element.vertical {
 		extent = item.bounds.H
 	}
-	usable = max(0, extent-8)
+	divider := 8.
+	if item.element.split.DividerSize > 0 {
+		divider = item.element.split.DividerSize
+	}
+	usable = max(0, extent-divider)
 	state := item.element.split
 	lo = min(usable, state.MinFirst)
 	hi = max(lo, usable-state.MinSecond)
@@ -81,12 +88,22 @@ func (s *Surface) splitRange(item entry) (usable, lo, hi float64) {
 func (s *Surface) layoutSplit(e *Element, r, clip Rect, disabled bool, modal string) {
 	usable, lo, hi := s.splitRange(s.entries[s.index[e.id]])
 	first := max(lo, min(hi, usable*e.split.Fraction))
+	if e.split.PixelSize {
+		first = max(lo, min(hi, e.split.FirstSize))
+		if usable > 0 {
+			e.split.Fraction = first / usable
+		}
+	}
+	divider := 8.
+	if e.split.DividerSize > 0 {
+		divider = e.split.DividerSize
+	}
 	for i, c := range e.children {
 		child := r
 		start, length := 0., first
 		if i == 1 {
 			start = first
-			length = min(8, max(0, func() float64 {
+			length = min(divider, max(0, func() float64 {
 				if e.vertical {
 					return r.H
 				}
@@ -94,7 +111,7 @@ func (s *Surface) layoutSplit(e *Element, r, clip Rect, disabled bool, modal str
 			}()-first))
 		}
 		if i == 2 {
-			start = first + 8
+			start = first + divider
 			length = max(0, usable-first)
 		}
 		if e.vertical {
@@ -103,6 +120,13 @@ func (s *Surface) layoutSplit(e *Element, r, clip Rect, disabled bool, modal str
 		} else {
 			child.X += start
 			child.W = length
+		}
+		if i == 1 && e.readOnly {
+			// The divider is the split's interaction target; inherit read-only
+			// behavior without making the pane contents read-only.
+			grip := *c
+			grip.readOnly = true
+			c = &grip
 		}
 		s.layout(c, child, intersect(r, clip), disabled, modal, e.id)
 	}
@@ -120,12 +144,15 @@ func (s *Surface) dragSplit(x, y float64) {
 	}
 	panel := s.entries[s.index[divider.parent]]
 	usable, lo, hi := s.splitRange(panel)
-	local := x - panel.bounds.X - 4
+	local := s.splitFirst + x - s.splitPointer
 	if panel.element.vertical {
-		local = y - panel.bounds.Y - 4
+		local = s.splitFirst + y - s.splitPointer
 	}
 	if usable > 0 {
 		panel.element.split.Fraction = max(lo, min(hi, local)) / usable
+		if panel.element.split.PixelSize {
+			panel.element.split.FirstSize = max(lo, min(hi, local))
+		}
 	}
 	s.relayout()
 }
@@ -168,6 +195,9 @@ func (s *Surface) splitKey(item entry, ev KeyEvent) bool {
 		return false
 	}
 	item.element.split.Fraction = max(lo/usable, min(hi/usable, n))
+	if item.element.split.PixelSize {
+		item.element.split.FirstSize = item.element.split.Fraction * usable
+	}
 	s.relayout()
 	return true
 }

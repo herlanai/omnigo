@@ -25,12 +25,19 @@ func ScrollArea(id string, state *ScrollState, children ...*Element) *Element {
 	e.label = "Scrollable content"
 	return e
 }
+
+// FollowTail keeps the viewport at its end while new content arrives, unless the user has scrolled away.
+func (e *Element) FollowTail(enabled bool) *Element { e.followTail = enabled; return e }
+
 func (e *Element) HorizontalScroll(enabled bool) *Element { e.horizontal = enabled; return e }
 
 type WheelEvent struct{ X, Y, DeltaX, DeltaY float64 }
 
 func (s *Surface) scrollViewport(item entry) Rect {
-	r := item.bounds.inset(item.element.padding)
+	r := contentRect(item.element, item.bounds)
+	if item.element.overlayScrollbars || item.element.menuStyled && s.theme.MenuStyle != nil {
+		return r
+	}
 	r.W = max(0, r.W-10)
 	if item.element.horizontal {
 		r.H = max(0, r.H-10)
@@ -65,6 +72,7 @@ func (s *Surface) layoutScroll(e *Element, r, clip Rect, disabled bool, modal st
 	state.X = max(0, min(state.maxX, state.X))
 	state.Y = max(0, min(state.maxY, state.Y))
 	y := viewport.Y - state.Y
+	stickyHeight := 0.
 	for _, c := range e.children {
 		if c.hidden {
 			continue
@@ -80,7 +88,16 @@ func (s *Surface) layoutScroll(e *Element, r, clip Rect, disabled bool, modal st
 				w = max(w, contentW)
 			}
 		}
-		s.layout(c, Rect{viewport.X - state.X, y, w, h}, intersect(viewport, clip), disabled, modal, e.id)
+		childY := y
+		childViewport := viewport
+		if c.stickyTop {
+			childY = viewport.Y
+			stickyHeight = h
+		} else {
+			childViewport.Y += stickyHeight
+			childViewport.H = max(0, childViewport.H-stickyHeight)
+		}
+		s.layout(c, Rect{viewport.X - state.X, childY, w, h}, intersect(childViewport, clip), disabled, modal, e.id)
 		y += h + e.gap
 	}
 }
@@ -115,6 +132,7 @@ func (s *Surface) Wheel(ev WheelEvent) error {
 	if !finite(ev.X) || !finite(ev.Y) || !finite(ev.DeltaX) || !finite(ev.DeltaY) {
 		return errors.New("baseui: invalid wheel event")
 	}
+	s.DismissTooltips()
 	// Wheel events are low frequency; treat every one as a potential change.
 	s.touch()
 	// Deepest visible viewport consumes scrolling. At an edge, bubble to its
@@ -145,10 +163,17 @@ func (s *Surface) Wheel(ev WheelEvent) error {
 	return nil
 }
 func (s *Surface) scrollbar(item entry, horizontal bool) (track, thumb Rect) {
+	if item.element.hideScrollbars {
+		return Rect{}, Rect{}
+	}
 	viewport := s.scrollViewport(item)
 	state := item.element.scroll
 	if horizontal {
 		track = Rect{viewport.X, viewport.Y + viewport.H + 2, viewport.W, 6}
+		if item.element.overlayScrollbars || item.element.menuStyled && s.theme.MenuStyle != nil {
+			track.Y = viewport.Y + viewport.H - 8
+			track.W = max(0, track.W-8)
+		}
 		if state.maxX <= 0 {
 			return track, Rect{}
 		}
@@ -156,6 +181,12 @@ func (s *Surface) scrollbar(item entry, horizontal bool) (track, thumb Rect) {
 		thumb = Rect{track.X + (track.W-length)*state.X/state.maxX, track.Y, length, track.H}
 	} else {
 		track = Rect{viewport.X + viewport.W + 2, viewport.Y, 6, viewport.H}
+		if item.element.overlayScrollbars || item.element.menuStyled && s.theme.MenuStyle != nil {
+			track.X = viewport.X + viewport.W - 8
+			if item.element.horizontal {
+				track.H = max(0, track.H-8)
+			}
+		}
 		if state.maxY <= 0 {
 			return track, Rect{}
 		}
@@ -271,12 +302,17 @@ func (s *Surface) reveal(id string) {
 	if !ok {
 		return
 	}
+	if s.entries[i].element.codeConfig != nil {
+		return
+	} // CodeEditor reveals its caret, not the entire document canvas.
 	for parent := s.entries[i].parent; parent != ""; {
 		ancestor := s.entries[s.index[parent]]
 		if state := ancestor.element.scroll; state != nil && !ancestor.disabled {
 			target := s.entries[s.index[id]].bounds
 			v := s.scrollViewport(ancestor)
-			if target.Y < v.Y {
+			if target.H > v.H && target.Y <= v.Y && target.Y+target.H >= v.Y+v.H {
+				// A large canvas already intersects the viewport; focusing must not jump its scroll position.
+			} else if target.Y < v.Y {
 				state.Y -= v.Y - target.Y
 			} else if target.Y+target.H > v.Y+v.H {
 				state.Y += target.Y + min(target.H, v.H) - v.Y - v.H
@@ -293,3 +329,6 @@ func (s *Surface) reveal(id string) {
 		parent = ancestor.parent
 	}
 }
+
+func (e *Element) OverlayScrollbars(v bool) *Element  { e.overlayScrollbars = v; return e }
+func (e *Element) AutoHideScrollbars(v bool) *Element { e.autoHideScrollbars = v; return e }

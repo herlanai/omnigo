@@ -4,9 +4,18 @@ import "strings"
 
 // Wrapping keeps explicit newlines and all non-boundary whitespace. Long tokens
 // break at rune boundaries; grapheme shaping and Unicode line breaking are pending.
-func (s *Surface) textLines(e *Element, width float64) []string {
+func (s *Surface) textLines(e *Element, width float64) (result []string) {
+	defer func() {
+		if e.maxLines > 0 && len(result) > e.maxLines {
+			result = result[:e.maxLines]
+			result[len(result)-1] = fitLabel(result[len(result)-1]+"…", width, s.textWidth)
+		}
+	}()
 	lines := strings.Split(e.text, "\n")
 	if !e.wrap || width <= 0 {
+		if e.maxLines == 1 && len(lines) > 0 {
+			lines = []string{fitLabel(lines[0], width, s.textWidth)}
+		}
 		return lines
 	}
 	out := []string{}

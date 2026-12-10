@@ -17,8 +17,14 @@ var started atomic.Bool
 
 type WindowServices struct {
 	SupportsTitleBar bool
-	RunTask          func(work func() func())
-	WriteClipboard   func(string) bool
+	// UI-thread capabilities scoped to this live native content window.
+	NativeHandle   func() uintptr
+	Invalidate     func()
+	Show           func()
+	Close          func()
+	SetTitle       func(string)
+	RunTask        func(work func() func())
+	WriteClipboard func(string) bool
 }
 
 // WebPage controls an embedded page on the UI goroutine. The host owns its lifetime.
@@ -30,6 +36,7 @@ type WebPage interface {
 }
 
 type WebViewOptions struct {
+	URL          string
 	HTML         string
 	OnReady      func(WebPage)
 	OnStateReady func(*ui.WebViewState)
@@ -42,6 +49,8 @@ type WebViewOptions struct {
 type WindowButtonLayout struct{ Left, Top, Spacing float64 }
 
 type ContentWindowOptions struct {
+	// NativeContextMenus uses platform menus for Surface context commands.
+	NativeContextMenus  bool
 	MinWidth, MinHeight int
 	WindowButtons       *WindowButtonLayout
 	WebView             *WebViewOptions
@@ -49,9 +58,15 @@ type ContentWindowOptions struct {
 	Width, Height       int
 	View                func() *ui.Element
 	BeforeRender        func(*ui.Surface) error
+	AfterMount          func(*ui.Surface)
+	CanClose            func() bool
+	HandleKey           func(ui.KeyEvent) bool
+	HandleText          func(string) bool
+	HandlePointer       func(ui.PointerEvent) bool
 	Close               func()
 	TitleBarHidden      func() bool
 	DragRegion          string
+	DragRegionID        func() string
 }
 
 func (c ContentWindowOptions) close() {

@@ -2,20 +2,38 @@ package terminal
 
 import (
 	"errors"
+	"fmt"
+	"golang.org/x/text/width"
 	"image/color"
 	"math"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
-// Cell is a single-width Unicode code point. Wide/combining cluster layout is
-// not implemented yet. Zero-alpha colors mean the viewport's theme defaults.
+// Cell stores a terminal grapheme at its leading column. Continuation marks
+// the trailing half of a wide glyph. Zero-alpha colors use theme defaults.
 type Cell struct {
-	Rune                   rune
-	Foreground, Background color.NRGBA
-	Bold, Inverse          bool
+	Rune                     rune
+	Combining                string
+	Width                    int
+	Continuation             bool
+	Foreground, Background   color.NRGBA
+	Bold, Inverse            bool
+	Italic, Underline        bool
+	SoftWrapped, WrapPadding bool
 }
 type Screen struct {
+	title         string
+	osc           []byte
+	oscDiscard    bool
+	stringMode    byte
+	responses     []byte
+	cursorShape   CursorShape
+	cursorBlink   bool
+	alternateWrap bool
+	historyView   [][]Cell
+
 	alternateX, alternateY              int
 	columns, rows, x, y, savedX, savedY int
 	cells, alternate                    []Cell
@@ -23,6 +41,8 @@ type Screen struct {
 	HistoryLimit                        int
 	style                               Cell
 	cursor, wrap, alternateActive       bool
+	applicationCursor, bracketedPaste   bool
+	scrollTop, scrollBottom             int
 	mode                                byte
 	sequence                            []byte
 	pending                             []byte
@@ -32,7 +52,7 @@ func NewScreen(columns, rows int) (*Screen, error) {
 	if columns < 1 || rows < 1 || columns > 1000 || rows > 1000 || columns*rows > 262144 {
 		return nil, errors.New("terminal: screen budget exceeded")
 	}
-	s := &Screen{columns: columns, rows: rows, HistoryLimit: 1000, cursor: true}
+	s := &Screen{columns: columns, rows: rows, HistoryLimit: 1000, cursor: true, cursorBlink: true}
 	s.clear()
 	return s, nil
 }
@@ -44,6 +64,7 @@ func (s *Screen) clear() {
 	s.x = 0
 	s.y = 0
 	s.wrap = false
+	s.scrollTop, s.scrollBottom = 0, s.rows-1
 }
 func (s *Screen) Size() (int, int)         { return s.columns, s.rows }
 func (s *Screen) Cursor() (int, int, bool) { return s.x, s.y, s.cursor }
@@ -59,11 +80,10 @@ func (s *Screen) Text() string {
 	var b strings.Builder
 	for y := 0; y < s.rows; y++ {
 		for x := 0; x < s.columns; x++ {
-			r := s.cells[y*s.columns+x].Rune
-			if r == 0 {
-				r = ' '
+			cell := s.cells[y*s.columns+x]
+			if !cell.Continuation {
+				b.WriteString(cell.Text())
 			}
-			b.WriteRune(r)
 		}
 		if y+1 < s.rows {
 			b.WriteByte('\n')
@@ -72,6 +92,9 @@ func (s *Screen) Text() string {
 	return b.String()
 }
 func (s *Screen) Resize(columns, rows int) error {
+	if columns == s.columns && rows == s.rows {
+		return nil
+	}
 	fresh, e := NewScreen(columns, rows)
 	if e != nil {
 		return e
@@ -83,50 +106,165 @@ func (s *Screen) Resize(columns, rows int) error {
 		}
 		return next
 	}
-	s.cells = resize(s.cells)
 	if s.alternateActive {
-		s.alternate = resize(s.alternate)
+		s.cells = resize(s.cells)
+		normalizeCells(s.cells, columns)
+		s.alternate, s.alternateX, s.alternateY, s.alternateWrap = s.reflowMain(s.alternate, s.alternateX, s.alternateY, s.alternateWrap, columns, rows)
+		s.x, s.y = min(s.x, columns-1), min(s.y, rows-1)
+		s.wrap = false
+	} else {
+		s.cells, s.x, s.y, s.wrap = s.reflowMain(s.cells, s.x, s.y, s.wrap, columns, rows)
 	}
-	s.columns = columns
-	s.rows = rows
-	s.x = min(s.x, columns-1)
-	s.y = min(s.y, rows-1)
-	s.wrap = false
+	s.columns, s.rows = columns, rows
+	s.scrollTop, s.scrollBottom = 0, rows-1
 	return nil
 }
 
 func (s *Screen) blank() Cell { v := s.style; v.Rune = ' '; return v }
 func (s *Screen) newline() {
 	s.wrap = false
-	if s.y+1 < s.rows {
-		s.y++
+	if s.y == s.scrollBottom {
+		s.scrollRegion(s.scrollTop, s.scrollBottom, 1, true)
 		return
 	}
-	if !s.alternateActive && s.HistoryLimit > 0 {
+	s.y = min(s.rows-1, s.y+1)
+}
+
+// scrollRegion shifts complete rows without disturbing rows outside the margins.
+func (s *Screen) scrollRegion(top, bottom, n int, up bool) {
+	n = min(n, bottom-top+1)
+	if n < 1 {
+		return
+	}
+	if up && top == 0 && bottom == s.rows-1 && !s.alternateActive && s.HistoryLimit > 0 {
 		limit := min(s.HistoryLimit, 10000, max(1, 262144/s.columns))
-		s.history = append(s.history, append([]Cell(nil), s.cells[:s.columns]...))
+		for y := 0; y < n; y++ {
+			s.historyView = nil
+			s.history = append(s.history, append([]Cell(nil), s.cells[y*s.columns:(y+1)*s.columns]...))
+		}
 		if len(s.history) > limit {
+			s.historyView = nil
 			copy(s.history, s.history[len(s.history)-limit:])
 			s.history = s.history[:limit]
 		}
 	}
-	copy(s.cells, s.cells[s.columns:])
-	for i := (s.rows - 1) * s.columns; i < len(s.cells); i++ {
+	start, end := top*s.columns, (bottom+1)*s.columns
+	if up {
+		copy(s.cells[start:end], s.cells[start+n*s.columns:end])
+		start = end - n*s.columns
+	} else {
+		copy(s.cells[start+n*s.columns:end], s.cells[start:end-n*s.columns])
+		end = start + n*s.columns
+	}
+	for i := start; i < end; i++ {
 		s.cells[i] = s.blank()
 	}
 }
+
+func (c Cell) Text() string {
+	if c.Continuation {
+		return ""
+	}
+	r := c.Rune
+	if r == 0 {
+		r = ' '
+	}
+	return string(r) + c.Combining
+}
+func runeColumns(r rune) int {
+	if unicode.Is(unicode.Mn, r) || unicode.Is(unicode.Me, r) || r == 0x200d || r >= 0x1f3fb && r <= 0x1f3ff {
+		return 0
+	}
+	k := width.LookupRune(r).Kind()
+	if k == width.EastAsianWide || k == width.EastAsianFullwidth || r >= 0x1f1e6 && r <= 0x1f1ff || r >= 0x1f300 && r <= 0x1faff {
+		return 2
+	}
+	return 1
+}
+func normalizeCells(cells []Cell, columns int) {
+	for i := range cells {
+		c := cells[i]
+		if c.Continuation && (i%columns == 0 || cells[i-1].Width != 2) {
+			cells[i] = Cell{Rune: ' '}
+		}
+		if c.Width == 2 && (i%columns == columns-1 || !cells[i+1].Continuation) {
+			cells[i] = Cell{Rune: ' '}
+		}
+	}
+}
+func (s *Screen) erase(i int) {
+	if i < 0 || i >= len(s.cells) {
+		return
+	}
+	c := s.cells[i]
+	if c.Continuation && i%s.columns > 0 {
+		s.cells[i-1] = s.blank()
+	}
+	if c.Width == 2 && i%s.columns+1 < s.columns {
+		s.cells[i+1] = s.blank()
+	}
+	s.cells[i] = s.blank()
+}
 func (s *Screen) put(r rune) {
+	size := runeColumns(r)
+	// A cluster may arrive across multiple PTY reads. Combining marks, emoji
+	// modifiers and ZWJ continuations belong to the preceding leading cell.
+	previous := s.y*s.columns + s.x - 1
 	if s.wrap {
+		previous++
+	}
+	if previous >= s.y*s.columns && s.cells[previous].Continuation {
+		previous--
+	}
+	if previous >= s.y*s.columns {
+		c := &s.cells[previous]
+		regional := r >= 0x1f1e6 && r <= 0x1f1ff && c.Rune >= 0x1f1e6 && c.Rune <= 0x1f1ff && c.Combining == ""
+		join := strings.HasSuffix(c.Combining, "\u200d")
+		if size == 0 || join || regional {
+			if len(c.Combining) < 1024 {
+				c.Combining += string(r)
+				if c.Width == 1 && (r == 0xfe0f || r == 0x20e3 || join && size == 2) {
+					s.widenCluster(previous)
+				}
+			}
+			return
+		}
+	}
+	if size == 0 {
+		r = '\ufffd'
+		size = 1
+	}
+	if size > s.columns {
+		r = '\ufffd'
+		size = 1
+	}
+	if s.wrap || s.x+size > s.columns {
+		s.cells[(s.y+1)*s.columns-1].SoftWrapped = true
+		if !s.wrap && s.x+size > s.columns {
+			s.cells[(s.y+1)*s.columns-1].WrapPadding = true
+		}
 		s.x = 0
 		s.newline()
 	}
+	i := s.y*s.columns + s.x
+	s.erase(i)
+	if size == 2 {
+		s.erase(i + 1)
+	}
 	v := s.style
 	v.Rune = r
-	s.cells[s.y*s.columns+s.x] = v
-	if s.x == s.columns-1 {
+	v.Width = size
+	s.cells[i] = v
+	if size == 2 {
+		tail := s.style
+		tail.Continuation = true
+		s.cells[i+1] = tail
+	}
+	if s.x+size >= s.columns {
+		s.x = s.columns - 1
 		s.wrap = true
 	} else {
-		s.x++
+		s.x += size
 	}
 }
 
@@ -144,19 +282,27 @@ func (s *Screen) Feed(data []byte) error {
 		b := data[i]
 		if s.mode == 'o' || s.mode == 'd' {
 			i++
-			if b == 7 && s.mode == 'o' {
-				s.mode = 0
-			} else if b == 27 {
-				s.mode = 't'
+			switch {
+			case b == 7 && s.mode == 'o':
+				s.finishString()
+			case b == 27:
+				s.stringMode, s.mode = s.mode, 't'
+			case s.mode == 'o' && !s.oscDiscard:
+				if len(s.osc) < 1024 {
+					s.osc = append(s.osc, b)
+				} else {
+					s.oscDiscard = true
+				}
 			}
 			continue
 		}
 		if s.mode == 't' {
 			i++
+			s.mode = s.stringMode
 			if b == '\\' {
-				s.mode = 0
+				s.finishString()
 			} else {
-				s.mode = 'o'
+				s.oscDiscard = true
 			}
 			continue
 		}
@@ -169,8 +315,11 @@ func (s *Screen) Feed(data []byte) error {
 				s.sequence = nil
 			case ']':
 				s.mode = 'o'
+				s.osc, s.oscDiscard = s.osc[:0], false
 			case 'P', '^', '_':
 				s.mode = 'd'
+			case 'Z':
+				s.reply("\x1b[?1;0c")
 			case '7':
 				s.savedX, s.savedY = s.x, s.y
 			case '8':
@@ -182,7 +331,17 @@ func (s *Screen) Feed(data []byte) error {
 				s.alternateActive = false
 				s.clear()
 				s.history = nil
+				s.historyView = nil
 				s.cursor = true
+				s.cursorShape, s.cursorBlink = CursorBlock, true
+				s.applicationCursor, s.bracketedPaste = false, false
+			case 'M':
+				if s.y == s.scrollTop {
+					s.scrollRegion(s.scrollTop, s.scrollBottom, 1, false)
+				} else {
+					s.y = max(0, s.y-1)
+				}
+				s.wrap = false
 			case 'D':
 				s.newline()
 			case 'E':
@@ -245,6 +404,34 @@ func (s *Screen) control(final byte) {
 	// non-numeric, negative, or overflow int become 0, matching the previous
 	// strings.Split + strconv.Atoi behavior without per-sequence allocations.
 	seq := s.sequence
+	if final == 'q' && len(seq) > 0 && seq[len(seq)-1] == ' ' {
+		n := 0
+		for _, b := range seq[:len(seq)-1] {
+			if b < '0' || b > '9' {
+				return
+			}
+			n = n*10 + int(b-'0')
+		}
+		if n >= 0 && n <= 6 {
+			s.cursorShape = CursorBlock
+			if n >= 3 && n <= 4 {
+				s.cursorShape = CursorUnderline
+			}
+			if n >= 5 {
+				s.cursorShape = CursorBar
+			}
+			s.cursorBlink = n == 0 || n%2 == 1
+		}
+		return
+	}
+	if final == 'c' {
+		if len(seq) > 0 && seq[0] == '>' {
+			s.reply("\x1b[>0;1;0c")
+		} else {
+			s.reply("\x1b[?1;0c")
+		}
+		return
+	}
 	private := len(seq) > 0 && seq[0] == '?'
 	if private {
 		seq = seq[1:]
@@ -289,6 +476,57 @@ func (s *Screen) control(final byte) {
 	}
 	n := param(0, 1)
 	switch final {
+	case 'n':
+		if n == 5 && !private {
+			s.reply("\x1b[0n")
+		}
+		if n == 6 {
+			prefix := "\x1b["
+			if private {
+				prefix += "?"
+			}
+			s.reply(fmt.Sprintf("%s%d;%dR", prefix, s.y+1, s.x+1))
+		}
+
+	case 'r':
+		if !private {
+			top, bottom := param(0, 1)-1, param(1, s.rows)-1
+			if top >= 0 && top < bottom && bottom < s.rows {
+				s.scrollTop, s.scrollBottom = top, bottom
+				s.x, s.y = 0, 0
+				s.wrap = false
+			}
+		}
+	case 'L', 'M':
+		if s.y >= s.scrollTop && s.y <= s.scrollBottom {
+			s.scrollRegion(s.y, s.scrollBottom, n, final == 'M')
+			s.wrap = false
+		}
+	case 'S', 'T':
+		s.scrollRegion(s.scrollTop, s.scrollBottom, n, final == 'S')
+		s.wrap = false
+	case '@', 'P', 'X':
+		n = min(n, s.columns-s.x)
+		start, end := s.y*s.columns+s.x, (s.y+1)*s.columns
+		switch final {
+		case '@':
+			copy(s.cells[start+n:end], s.cells[start:end-n])
+			end = start + n
+		case 'P':
+			copy(s.cells[start:end-n], s.cells[start+n:end])
+			start = end - n
+		case 'X':
+			end = start + n
+		}
+		for i := start; i < end; i++ {
+			s.cells[i] = s.blank()
+		}
+		normalizeCells(s.cells, s.columns)
+		s.wrap = false
+	case 'd':
+		s.y = min(s.rows-1, n-1)
+		s.wrap = false
+
 	case 'A':
 		s.y = max(0, s.y-n)
 		s.wrap = false
@@ -332,9 +570,10 @@ func (s *Screen) control(final byte) {
 		}
 		if params[0] == 3 {
 			s.history = nil
+			s.historyView = nil
 		}
 		for i := start; i < end; i++ {
-			s.cells[i] = s.blank()
+			s.erase(i)
 		}
 	case 'K':
 		start, end := s.y*s.columns+s.x, (s.y+1)*s.columns
@@ -345,13 +584,19 @@ func (s *Screen) control(final byte) {
 			start = s.y * s.columns
 		}
 		for i := start; i < end; i++ {
-			s.cells[i] = s.blank()
+			s.erase(i)
 		}
 	case 'm':
 		s.sgr(params)
 	case 'h', 'l':
 		if private {
 			for _, p := range params {
+				if p == 1 {
+					s.applicationCursor = final == 'h'
+				}
+				if p == 2004 {
+					s.bracketedPaste = final == 'h'
+				}
 				if p == 25 {
 					s.cursor = final == 'h'
 				}
@@ -359,6 +604,7 @@ func (s *Screen) control(final byte) {
 					if final == 'h' && !s.alternateActive {
 						s.alternate = append([]Cell(nil), s.cells...)
 						s.alternateX, s.alternateY = s.x, s.y
+						s.alternateWrap = s.wrap
 						s.clear()
 						s.alternateActive = true
 					} else if final == 'l' && s.alternateActive {
@@ -367,7 +613,7 @@ func (s *Screen) control(final byte) {
 						s.alternateActive = false
 						s.x = min(s.columns-1, s.alternateX)
 						s.y = min(s.rows-1, s.alternateY)
-						s.wrap = false
+						s.wrap = s.alternateWrap
 					}
 				}
 			}
@@ -398,6 +644,14 @@ func (s *Screen) sgr(values []int) {
 			s.style = Cell{}
 		case n == 1:
 			s.style.Bold = true
+		case n == 3:
+			s.style.Italic = true
+		case n == 23:
+			s.style.Italic = false
+		case n == 4:
+			s.style.Underline = true
+		case n == 24:
+			s.style.Underline = false
 		case n == 22:
 			s.style.Bold = false
 		case n == 7:
@@ -433,5 +687,68 @@ func (s *Screen) sgr(values []int) {
 				s.style.Background = c
 			}
 		}
+	}
+}
+
+// DrainResponses returns and clears bounded terminal status replies for the PTY.
+func (s *Screen) DrainResponses() []byte { out := s.responses; s.responses = nil; return out }
+func (s *Screen) reply(value string) {
+	if len(s.responses)+len(value) <= 16384 {
+		s.responses = append(s.responses, value...)
+	}
+}
+
+// PasteBytes encodes clipboard input according to the program's negotiated mode.
+func (s *Screen) PasteBytes(value string) []byte {
+	if s.bracketedPaste {
+		return []byte("\x1b[200~" + value + "\x1b[201~")
+	}
+	return []byte(value)
+}
+func (s *Screen) ClearHistory() { s.history = nil; s.historyView = nil }
+
+// CursorShape describes the program-selected DECSCUSR cursor shape.
+type CursorShape uint8
+
+const (
+	CursorBlock CursorShape = iota
+	CursorUnderline
+	CursorBar
+)
+
+func (s *Screen) CursorStyle() (CursorShape, bool) { return s.cursorShape, s.cursorBlink }
+
+// Emoji presentation/keycap suffixes can turn a one-column base into a
+// two-column cluster after it has already been emitted in another PTY chunk.
+func (s *Screen) widenCluster(index int) {
+	if s.columns < 2 {
+		return
+	}
+	cell := s.cells[index]
+	column := index % s.columns
+	if column == s.columns-1 {
+		s.cells[index] = s.blank()
+		s.cells[index].WrapPadding = true
+		s.cells[index].SoftWrapped = true
+		s.x = 0
+		s.newline()
+		index = s.y * s.columns
+		column = 0
+	}
+	s.erase(index + 1)
+	cell.Width = 2
+	s.cells[index] = cell
+	tail := cell
+	tail.Rune = 0
+	tail.Combining = ""
+	tail.Width = 0
+	tail.Continuation = true
+	s.cells[index+1] = tail
+	if column+2 >= s.columns {
+		s.x = s.columns - 1
+		s.wrap = true
+	} else {
+		s.x = column + 2
+		s.wrap = false
 	}
 }

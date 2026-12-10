@@ -1051,9 +1051,10 @@
     "target": "omniui/baseui"
   },
   {
-    "description": "Go 原生 CommonMark/GFM：阅读排版、提示块、任务复选框、对齐表格、Go 代码高亮与换行、应用图片回调。跨块选择、流式增量解析和完整无障碍尚未完成。",
+    "description": "Go 原生 CommonMark/GFM：阅读排版、提示块、任务复选框、对齐表格、多语言围栏代码高亮、代码换行、应用图片回调、Studio 六种流式重播模式和实时双栏编辑。跨块选择、流式增量解析和完整无障碍尚未完成。",
     "evidence": [
       "omniui/plugins/markdown/markdown_test.go",
+      "examples/studio/internal/demos/markdown_playback_test.go",
       "omniui/baseui/rich_text_test.go"
     ],
     "group": "advanced",
@@ -1063,7 +1064,7 @@
     "reference": "backend/ui/markdown",
     "remaining": [
       "Text selection and plain/HTML/Markdown clipboard formats",
-      "Inline images and automatic loading, math, mentions, link context menus and heading anchors",
+      "Inline images and automatic loading, math, mentions, link context menus and automatic anchor routing",
       "Incremental parsing, streaming syntax healing and reveal animation",
       "Per-link platform accessibility, complex shaping and full typography theming"
     ],
@@ -1541,7 +1542,7 @@
     "title": "WebView"
   },
   {
-    "description": "Go 代码编辑：等宽字体、行号、语法着色、缩进、换行、选区、撤销及查找。",
+    "description": "Go 原生代码编辑器，支持语法着色、缩进、换行、批量切换行注释、选区、撤销及查找替换。",
     "evidence": [
       "omniui/baseui/rewrite_controls_test.go",
       "examples/studio/internal/demos/sweep_test.go"
@@ -2004,7 +2005,7 @@
     "symbol": "Open"
   },
   {
-    "description": "已实现：Real macOS/Linux PTY child process, IO, resize, cancel and exit cleanup；Bounded VT screen: chunked UTF-8, cursor movement, erase, SGR 16/256/RGB colors, alternate screen and resize；Native monospace viewport with committed text and basic key input。尚缺：Wide/combining characters, full VT modes and query responses, scroll regions and reflow；Selection, search, scrollback viewport, IME preedit, mouse reports and advanced key modes；Windows ConPTY and native interactive shell acceptance",
+    "description": "已实现：Real macOS/Linux PTY child process, IO, resize, cancel and exit cleanup；Bounded VT screen: chunked UTF-8, cursor movement, erase, SGR 16/256/RGB colors, alternate screen and resize；Focusable viewport with bounded scrollback, selection and IME preedit; Studio opens a login shell, resizes its PTY and follows its OSC title。尚缺：Complete grapheme segmentation, VT modes and resize reflow；Search, mouse reporting and advanced keyboard protocols；Windows ConPTY and full-screen terminal app compatibility",
     "evidence": [
       "omniui/plugins/terminal/pty_unix_test.go",
       "omniui/plugins/terminal/screen_test.go"
@@ -2015,7 +2016,7 @@
     "implemented": [
       "Real macOS/Linux PTY child process, IO, resize, cancel and exit cleanup",
       "Bounded VT screen: chunked UTF-8, cursor movement, erase, SGR 16/256/RGB colors, alternate screen and resize",
-      "Native monospace viewport with committed text and basic key input"
+      "Focusable viewport with bounded scrollback, selection and IME preedit; Studio opens a login shell, resizes its PTY and follows its OSC title"
     ],
     "kind": "plugin",
     "reference": {
@@ -2023,9 +2024,9 @@
       "goFiles": 63
     },
     "remaining": [
-      "Wide/combining characters, full VT modes and query responses, scroll regions and reflow",
-      "Selection, search, scrollback viewport, IME preedit, mouse reports and advanced key modes",
-      "Windows ConPTY and native interactive shell acceptance"
+      "Complete grapheme segmentation, VT modes and resize reflow",
+      "Search, mouse reporting and advanced keyboard protocols",
+      "Windows ConPTY and full-screen terminal app compatibility"
     ],
     "status": "partial",
     "symbol": "Start"

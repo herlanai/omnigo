@@ -7,10 +7,10 @@ func TabBar(id, value string, items []ui.NavigationItem) *ui.Element {
 		PaintSurface(func(p *ui.Painter, r ui.Rect) {
 			tint := p.Theme().Surface
 			tint.A = 140
-			p.Fill(r, tint, r.H/2)
+			p.Fill(r, tint, 9)
 			rim := p.Theme().Text
 			rim.A = 30
-			p.Stroke(r, rim, r.H/2, 1)
+			p.Stroke(r, rim, 9, 1)
 		})
 }
 

@@ -57,7 +57,16 @@ func intersect(a, b Rect) Rect {
 	return Rect{x, y, max(0, min(a.X+a.W, b.X+b.W)-x), max(0, min(a.Y+a.H, b.Y+b.H)-y)}
 }
 
+// MenuAppearance styles only popup menu surfaces and their action rows.
+// Nil Theme.MenuStyle preserves the normal control-theme appearance.
+type MenuAppearance struct {
+	PanelRadius, ItemRadius, RowHeight float64
+	Background, Hover, Border          color.NRGBA
+}
 type Theme struct {
+	MenuStyle                                                                                                *MenuAppearance
+	FontFamily                                                                                               string
+	Scrollbar                                                                                                color.NRGBA
 	Style                                                                                                    VisualStyle
 	BoldMenus                                                                                                bool
 	Chart                                                                                                    [5]color.NRGBA
@@ -85,6 +94,27 @@ func NewTheme(dark bool) Theme {
 // Element is a build description. Mount snapshots it before handling input,
 // so changes to caller-owned builders cannot alter the displayed frame.
 type Element struct {
+	menuStyled                            bool
+	onCopySelection                       func() string
+	onPaste                               func(string)
+	inputMethod                           bool
+	inputMethodCaret                      Rect
+	selectableText                        bool
+	inputInset                            *float64
+	backdrop                              *color.NRGBA
+	overlayScrollbars, autoHideScrollbars bool
+	fontFamily                            string
+	clipContent                           bool
+	stickyTop                             bool
+	cursor                                string
+	hideScrollbars                        bool
+	keepScrollbars                        bool
+	codeConfig                            *CodeEditorOptions
+	boxLayout                             *BoxLayout
+	textColor                             *color.NRGBA
+	maxLines                              int
+	password                              bool
+
 	surfacePainter                        SurfacePainter
 	surfacePainterDescendants             bool
 	decorationOutside                     bool
@@ -118,12 +148,15 @@ type Element struct {
 	branch                                bool
 	followTail                            bool
 
-	skipTab bool
+	skipTab           bool
+	suppressFocusRing bool
+	focusTarget       string
 
 	textIndent float64
 	treeLevel  int
 
 	onContext      func(float64, float64, bool)
+	contextItems   func() []MenuItem
 	pointAnchor    bool
 	pointX, pointY float64
 
@@ -373,3 +406,27 @@ const (
 	Checked
 	Mixed
 )
+
+// CaptureTab sends Tab to the element's keyboard handler before focus traversal.
+func (e *Element) CaptureTab(enabled bool) *Element { e.captureTab = enabled; return e }
+
+// Backdrop sets this modal window's dimming color.
+func (e *Element) Backdrop(c color.NRGBA) *Element { e.backdrop = &c; return e }
+
+// InputTextInset sets horizontal padding for editable text without adding control chrome.
+func (e *Element) InputTextInset(v float64) *Element {
+	if !finite(v) || v < 0 {
+		panic("baseui: invalid text inset")
+	}
+	e.inputInset = &v
+	return e
+}
+
+// FocusRing controls the default keyboard-focus outline. Custom controls that
+// draw their own focus cue (such as a terminal cursor) can disable the outline
+// without changing focus, keyboard input or accessibility behavior.
+func (e *Element) FocusRing(visible bool) *Element { e.suppressFocusRing = !visible; return e }
+
+// FocusTarget forwards this container's focus to an enabled descendant. This
+// lets the blank area around a custom input retain its actual input target.
+func (e *Element) FocusTarget(id string) *Element { e.focusTarget = id; return e }

@@ -1,20 +1,17 @@
 package demos
 
 import (
-	"fmt"
 	ui "github.com/herlanai/omnigo/omniui/baseui"
 	"github.com/herlanai/omnigo/omniui/plugins/borderbeam"
 	dshgo "github.com/herlanai/omnigo/omniui/plugins/dsh-go"
 	"github.com/herlanai/omnigo/omniui/plugins/glass"
-	"github.com/herlanai/omnigo/omniui/plugins/terminal"
 	"image/color"
 	"strings"
 )
 
 type pluginState struct {
 	panel                             *dshgo.Panel
-	terminal                          *terminal.Screen
-	terminalCounter                   int
+	terminal                          *terminalDemo
 	beam                              borderbeam.State
 	beamSamples                       [4]borderbeam.State
 	beamInitialized                   bool
@@ -39,19 +36,7 @@ func (d *Demo) pluginContent() *ui.Element {
 	case "plugin/omnibrowser":
 		return d.browserContent()
 	case "plugin/terminal":
-		if s.terminal == nil {
-			s.terminal, _ = terminal.NewScreen(64, 14)
-			s.terminal.Feed([]byte("OmniGo VT viewport\r\n\x1b[32mREADY\x1b[0m  ANSI colors and cursor control\r\n\x1b[1mBold text\x1b[0m and \x1b[38;2;50;150;230mtrue color\x1b[0m\r\n\r\nKeyboard input is echoed below.\r\n> "))
-		}
-		return ui.Column("plugin", ui.Text("terminal/info", "VT preview · input is echoed; no shell is launched").Wrap(true), ui.Row("terminal/actions", ui.Button("terminal/append", "Append output", func() {
-			s.terminalCounter++
-			s.terminal.Feed([]byte(fmt.Sprintf("\r\n\x1b[36mOutput %d\x1b[0m\r\n> ", s.terminalCounter)))
-		}).Variant(ui.Outline), ui.Button("terminal/clear", "Clear screen", func() { s.terminal.Feed([]byte("\x1b[2J\x1b[H> ")) }).Variant(ui.Outline)), ui.ScrollArea("terminal/scroll", d.Scroll, terminal.View("terminal/view", s.terminal, terminal.ViewOptions{OnInput: func(data []byte) {
-			if string(data) == "\r" {
-				data = []byte("\r\n> ")
-			}
-			s.terminal.Feed(data)
-		}})).HorizontalScroll(true).Height(280))
+		return d.terminalContent()
 
 	case "plugin/borderbeam":
 		return d.borderBeamContent()

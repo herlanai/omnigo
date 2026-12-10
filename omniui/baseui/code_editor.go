@@ -4,14 +4,36 @@ import (
 	"fmt"
 	"go/scanner"
 	"go/token"
+	"image/color"
+	"math"
 	"strings"
 )
 
 type CodeEditorState struct {
-	Text   *TextBuffer
-	Scroll ScrollState
-	Find   FindBarState
-	cache  codeEditorCache
+	visualCache                           codeVisualCache
+	measuredLines                         map[string]codeMeasuredLine
+	pointerUnit, pointerStart, pointerEnd int
+	goalX                                 float64
+	goalValid                             bool
+	navigationCaret                       int
+	revealCaret, viewportSeen             bool
+	viewportAnchor, viewportCaret         int
+	viewportSnapshot                      TextSnapshot
+	viewportComposition                   string
+	viewportVirtualCaret                  int
+	Folded                                map[int]bool
+	foldRanges                            map[int]int
+	bracketPairs                          map[int]int
+	structureSource                       string
+	Replace                               *TextBuffer
+	Text                                  *TextBuffer
+	Scroll                                ScrollState
+	Find                                  FindBarState
+	cache                                 codeEditorCache
+	measuredSnapshot                      TextSnapshot
+	measuredFont                          string
+	measuredComposition                   string
+	measuredWidth                         float64
 }
 
 // Cached runs are immutable so previously mounted elements retain their snapshot.
@@ -38,10 +60,44 @@ func (s *CodeEditorState) prepare(language string) *codeEditorCache {
 	return &s.cache
 }
 
+// CodeSelection uses rune offsets, like TextBuffer.Select.
+type CodeSelection struct{ Anchor, Caret int }
+
+// CodeEditorAppearance controls document styling independently of form inputs.
+// GutterWidth includes the space before source text; PaddingTop is in DIPs.
+type CodeEditorAppearance struct {
+	Background, Text, LineNumber, ActiveLineNumber        color.NRGBA
+	Selection, InactiveSelection, Cursor, MatchingBracket color.NRGBA
+	IndentGuide                                           color.NRGBA
+	GutterWidth, PaddingTop                               float64
+}
+
+// CodeDiagnostic ranges use rune offsets. Severity 1 is error, 2 warning.
+type CodeDiagnostic struct {
+	Start, End, Severity int
+	Message              string
+}
 type CodeEditorOptions struct {
-	Height   float64
-	Language string
-	OnChange func(string)
+	Diagnostics   []CodeDiagnostic
+	Appearance    *CodeEditorAppearance
+	HideStatus    bool
+	foldState     *CodeEditorState
+	Selections    []CodeSelection
+	Height        float64
+	Language      string
+	Label         string
+	FontSize      float64
+	FontFamily    string
+	LineHeight    float64
+	SoftWrap      bool
+	ReadOnly      bool
+	NoInputMethod bool
+	CursorBlock   bool
+	ActiveLine    color.NRGBA
+	TokenColors   [8]color.NRGBA
+	OnKey         func(KeyEvent) bool
+	OnTextInput   func(string) bool
+	OnChange      func(string)
 }
 type codeRun struct {
 	text  string
@@ -51,9 +107,11 @@ type codeRun struct {
 func codeLines(source, language string) [][]codeRun {
 	lines := strings.Split(source, "\n")
 	out := make([][]codeRun, len(lines))
+	language = canonicalCodeLanguage(language)
 	if language != "go" {
+		state := lexNormal
 		for i, line := range lines {
-			out[i] = []codeRun{{line, 0}}
+			out[i], state = scanLanguageLine(line, state, language)
 		}
 		return out
 	}
@@ -66,20 +124,7 @@ func codeLines(source, language string) [][]codeRun {
 		if tok == token.EOF {
 			break
 		}
-		style := 0
-		switch {
-		case tok.IsKeyword():
-			style = 1
-		case tok == token.STRING || tok == token.CHAR:
-			style = 2
-		case tok == token.COMMENT:
-			style = 3
-		case tok == token.INT || tok == token.FLOAT:
-			style = 4
-		}
-		if style == 0 {
-			continue
-		}
+		style := goCodeTokenStyle(tok, lit, source[min(len(source), file.Offset(pos)+len(lit)):])
 		start := file.Offset(pos)
 		length := len(lit)
 		if length == 0 {
@@ -143,17 +188,94 @@ func CodeEditor(id string, state *CodeEditorState, o CodeEditorOptions) *Element
 		panic("baseui: invalid editor height")
 	}
 	cache := state.prepare(o.Language)
-	edit := Textarea(id+"/input", "Code editor", state.Text).FontSize(14)
+	state.structure()
+	_, selectedCaret := state.Text.Selection()
+	state.revealFoldedOffset(state.Text.Snapshot().FromRune(selectedCaret))
+	o.foldState = state
+	if o.FontSize == 0 {
+		o.FontSize = 14
+	}
+	if o.Label == "" {
+		o.Label = "Code editor"
+	}
+	edit := Textarea(id+"/input", o.Label, state.Text).FontSize(o.FontSize).ReadOnly(o.ReadOnly)
+	edit.height = 0 // Document height comes from measured visual rows, not Textarea's form-field default.
+	edit.codeConfig = &o
+	if o.OnTextInput != nil {
+		edit.OnTextInput(func(value string) {
+			if o.OnTextInput(value) {
+				return
+			}
+			before := state.Text.String()
+			state.Text.Replace(value)
+			if before != state.Text.String() && o.OnChange != nil {
+				o.OnChange(state.Text.String())
+			}
+		})
+	}
 	edit.monospace = true
 	edit.codeRows = cache.rows
 	edit.captureTab = true
-	face := richFace(4, 14)
+	face := codeEditorFace(o, o.FontSize)
 	lineHeight := float64(face.Metrics().Height.Ceil()) + 4
+	if o.LineHeight > 0 {
+		lineHeight = math.Round(o.FontSize * o.LineHeight)
+	}
+	fontKey := fmt.Sprintf("%s/%g", o.FontFamily, o.FontSize)
+	virtualSource, _ := codeVirtualDocument(state.Text)
+	if state.measuredFont != fontKey || !state.measuredSnapshot.Same(state.Text.Snapshot()) || state.measuredComposition != state.Text.Composition() {
+		state.measuredWidth = 0
+		measureFace := &codeMeasureFace{Face: face}
+		previous := state.measuredLines
+		if state.measuredFont != fontKey {
+			previous = nil
+		}
+		widths := make(map[string]codeMeasuredLine, len(previous))
+		for _, line := range strings.Split(virtualSource, "\n") {
+			width, ok := widths[line]
+			if !ok {
+				width, ok = previous[line]
+				if !ok {
+					width = codeMeasuredLine{text: strings.Clone(line), width: float64(measureFace.measureString(codeExpanded(line, 0)).Ceil())}
+				}
+				// Clone keys so a reused line cannot retain an obsolete document.
+				widths[width.text] = width
+			}
+			state.measuredWidth = max(state.measuredWidth, width.width)
+		}
+		state.measuredLines = widths
+		state.measuredWidth += inputTextInset(edit) + 16
+		state.measuredFont, state.measuredSnapshot = fontKey, state.Text.Snapshot()
+		state.measuredComposition = state.Text.Composition()
+	}
 	face.Close()
-	edit.Height(float64(cache.lineCount)*lineHeight + 20).MinHeight(o.Height - 10)
-	edit.Width(cache.width)
+	edit.MinHeight(o.Height - 10)
+	layoutWidth := state.measuredWidth
+	edit.measureContent = func(width float64) (float64, float64) {
+		layoutWidth = width
+		face := codeEditorFace(o, o.FontSize)
+		rows := state.visualRows(virtualSource, 1e20, o, face)
+		face.Close()
+		state.updateCaretViewport(o, edit, rows, width, o.Height, lineHeight)
+		return max(width, state.measuredWidth), max(o.Height-10, float64(len(rows))*lineHeight+20)
+	}
+	if o.SoftWrap {
+		edit.width = 0
+		edit.measureContent = func(width float64) (float64, float64) {
+			layoutWidth = width
+			face := codeEditorFace(o, o.FontSize)
+			defer face.Close()
+			rows := state.visualRows(virtualSource, max(1, width-inputTextInset(edit)-12), o, face)
+			state.updateCaretViewport(o, edit, rows, width, o.Height, lineHeight)
+			return width, max(o.Height-10, float64(len(rows))*lineHeight+20)
+		}
+		edit.height = 0
+	}
 	edit.onChange = o.OnChange
 	insert := func(value string) {
+		if o.ReadOnly {
+			return
+		}
 		before := state.Text.String()
 		state.Text.Replace(value)
 		if before != state.Text.String() && o.OnChange != nil {
@@ -164,77 +286,90 @@ func CodeEditor(id string, state *CodeEditorState, o CodeEditorOptions) *Element
 		if state.Text.Composition() != "" {
 			return false
 		}
-		a, c := state.Text.Selection()
-		r := []rune(state.Text.String())
-		start := c
-		for start > 0 && r[start-1] != '\n' {
-			start--
-		}
-		end := c
-		for end < len(r) && r[end] != '\n' {
-			end++
-		}
-		switch {
-		case ev.Command && ev.Key == "F":
-			state.Find.Open = true
-			ev.RequestFocus(id + "/find/query")
-			return true
-		case ev.Key == "Tab":
-			if !ev.Shift {
-				insert("    ")
-			} else {
-				n := 0
-				for start+n < len(r) && n < 4 && r[start+n] == ' ' {
-					n++
-				}
-				state.Text.Select(start, start+n)
-				insert("")
-			}
-			return true
-		case ev.Key == "Enter":
-			indent := start
-			for indent < len(r) && (r[indent] == ' ' || r[indent] == '\t') {
-				indent++
-			}
-			insert("\n" + string(r[start:indent]))
-			return true
-		case ev.Key == "Home", ev.Key == "End", ev.Key == "Up", ev.Key == "Down":
-			target := start
-			if ev.Key == "End" {
-				target = end
-			}
-			if ev.Key == "Up" {
-				previous := max(0, start-1)
-				begin := previous
-				for begin > 0 && r[begin-1] != '\n' {
-					begin--
-				}
-				target = min(previous, begin+c-start)
-			}
-			if ev.Key == "Down" {
-				begin := min(len(r), end+1)
-				last := begin
-				for last < len(r) && r[last] != '\n' {
-					last++
-				}
-				target = min(last, begin+c-start)
-			}
-			if !ev.Shift {
-				a = target
-			}
-			state.Text.Select(a, target)
+		if o.OnKey != nil && o.OnKey(ev) {
 			return true
 		}
-		return false
+		if (ev.Command && ev.Alt || ev.Ctrl && ev.Shift) && (ev.Key == "[" || ev.Key == "]") {
+			_, caret := state.Text.Selection()
+			line := state.Text.Snapshot().LineOf(state.Text.Snapshot().FromRune(caret))
+			state.structure()
+			header := -1
+			for start, end := range state.foldRanges {
+				if start <= line && line <= end && start > header {
+					header = start
+				}
+			}
+			if header >= 0 && state.Folded[header] != (ev.Key == "[") {
+				state.ToggleFold(header)
+			}
+			return true
+		}
+		if ev.Command && ev.Shift && ev.Key == "\\" {
+			a, z := state.matchingBrackets()
+			if a >= 0 {
+				target := state.Text.Snapshot().RuneOffset(z)
+				state.revealFoldedOffset(z)
+				state.Text.Select(target, target)
+			}
+			return true
+		}
+		if state.Text.Composition() != "" {
+			return false
+		}
+		return state.codeKey(ev, o, edit, layoutWidth, lineHeight, o.Height)
 	}
+
 	matches := 0
 	if state.Find.Query != nil && state.Find.Query.String() != "" {
 		matches = strings.Count(state.Text.String(), state.Find.Query.String())
 	}
-	find := FindBar(id+"/find", &state.Find, FindBarOptions{Matches: matches, OnQuery: func(q string) { state.FindNext(q, false) }, OnSelect: func(int) {
-		if state.Find.Query != nil {
-			state.FindNext(state.Find.Query.String(), false)
+	selectMatch := func(index int) {
+		if state.Find.Query == nil || state.Find.Query.String() == "" {
+			return
 		}
-	}})
-	return Column(id, find, ScrollArea(id+"/scroll", &state.Scroll, edit).Height(o.Height).HorizontalScroll(true), Text(id+"/status", fmt.Sprintf("%d lines · %s · Ctrl/Cmd+F find · Ctrl/Cmd+Tab leave editor", cache.lineCount, o.Language)).FontSize(12).Muted(true)).Gap(6)
+		source, query := state.Text.String(), state.Find.Query.String()
+		at := 0
+		for i := 0; i <= index; i++ {
+			n := strings.Index(source[at:], query)
+			if n < 0 {
+				return
+			}
+			at += n
+			if i < index {
+				at += len(query)
+			}
+		}
+		state.revealFoldedOffset(at)
+		state.Text.Select(len([]rune(source[:at])), len([]rune(source[:at+len(query)])))
+		state.Scroll.Y = max(0, float64(strings.Count(source[:at], "\n"))*lineHeight)
+	}
+	find := FindBar(id+"/find", &state.Find, FindBarOptions{Matches: matches, OnQuery: func(string) { selectMatch(0) }, OnSelect: selectMatch})
+	if state.Replace == nil {
+		state.Replace = NewTextBuffer("")
+	}
+	replace := Row(id+"/replace", Input(id+"/replace/value", "Replace with", state.Replace).Grow(1), Button(id+"/replace/one", "Replace", func() {
+		query := state.Find.Query.String()
+		if query == "" {
+			return
+		}
+		if state.Text.Selected() != query && !state.FindNext(query, false) {
+			return
+		}
+		insert(state.Replace.String())
+	}), Button(id+"/replace/all", "Replace all", func() {
+		query := state.Find.Query.String()
+		if query == "" {
+			return
+		}
+		before := state.Text.String()
+		next := strings.ReplaceAll(before, query, state.Replace.String())
+		if next != before {
+			state.Text.Set(next)
+			if o.OnChange != nil {
+				o.OnChange(next)
+			}
+		}
+	})).Hidden(!state.Find.Open || o.ReadOnly)
+
+	return Column(id, find, replace, ScrollArea(id+"/scroll", &state.Scroll, edit).Height(o.Height).HorizontalScroll(!o.SoftWrap).OverlayScrollbars(true).AutoHideScrollbars(true), Text(id+"/status", fmt.Sprintf("%d lines · %s · Ctrl/Cmd+F find · Ctrl/Cmd+Tab leave editor", cache.lineCount, o.Language)).FontSize(12).Muted(true).Hidden(o.HideStatus)).Gap(0)
 }

@@ -18,12 +18,27 @@ import (
 // Painter is a clipped CPU drawing context, also usable by Go-only extensions.
 // Coordinates are logical pixels; RenderScaled maps them to physical pixels.
 type Painter struct {
-	image *image.RGBA
-	clip  Rect
-	face  font.Face
-	now   time.Duration
-	theme Theme
-	scale float64
+	image   *image.RGBA
+	clip    Rect
+	face    font.Face
+	now     time.Duration
+	theme   Theme
+	scale   float64
+	focused bool
+}
+
+// Clip returns the current logical drawing bounds for virtualized custom painting.
+func (p *Painter) Clip() Rect { return p.clip }
+
+// Focused reports whether this control owns focus in an active window.
+func (p *Painter) Focused() bool { return p.focused }
+
+// Clipped returns a drawing context limited to the intersection with bounds.
+// Like Painter itself, the result must not be retained beyond the paint call.
+func (p *Painter) Clipped(bounds Rect) *Painter {
+	q := *p
+	q.clip = intersect(p.clip, bounds)
+	return &q
 }
 
 func (p *Painter) Now() time.Duration { return p.now }
@@ -217,7 +232,7 @@ func (s *Surface) renderScaled(scale float64, suppliedFace font.Face, img *image
 			if !s.ownedFace {
 				return nil, errors.New("baseui: scaled rendering requires a scaled custom font face")
 			}
-			face = s.rasterFace(textFaceKey{size: s.theme.FontSize}, scale)
+			face = s.rasterFace(textFaceKey{size: s.theme.FontSize, family: s.theme.FontFamily}, scale)
 		}
 	}
 	if img == nil {
@@ -225,12 +240,21 @@ func (s *Surface) renderScaled(scale float64, suppliedFace font.Face, img *image
 	}
 	draw.Draw(img, img.Bounds(), image.NewUniform(s.theme.Background), image.Point{}, draw.Src)
 	for _, entry := range s.entries {
+		// Ordinary clipped controls cannot contribute pixels. Preserve callbacks,
+		// overlays and focus decoration whose ink can extend outside their box.
+		if (entry.clip.W <= 0 || entry.clip.H <= 0) && !overlay(entry.element) && entry.element.paint == nil && !(s.focusVisible && s.within(s.focus, entry.element.id)) {
+			continue
+		}
 		if entry.element.kind == ModalKind && !entry.element.passive {
-			p := Painter{img, Rect{W: float64(s.width), H: float64(s.height)}, face, s.now, s.theme, scale}
-			p.Fill(p.clip, color.NRGBA{0, 0, 0, 100}, 0)
+			p := Painter{image: img, clip: Rect{W: float64(s.width), H: float64(s.height)}, face: face, now: s.now, theme: s.theme, scale: scale}
+			shade := color.NRGBA{0, 0, 0, 100}
+			if entry.element.backdrop != nil {
+				shade = *entry.element.backdrop
+			}
+			p.Fill(p.clip, shade, 0)
 		}
 		entryFace := face
-		if s.ownedFace && (entry.element.fontSize != 0 || entry.element.fontWeight >= 500 || entry.element.role == "note" || entry.element.monospace) {
+		if s.ownedFace && (entry.element.fontSize != 0 || entry.element.fontWeight >= 500 || entry.element.role == "note" || entry.element.monospace || entry.element.fontFamily != "") {
 			size := entry.element.fontSize
 			if size == 0 {
 				size = s.theme.FontSize
@@ -238,14 +262,21 @@ func (s *Surface) renderScaled(scale float64, suppliedFace font.Face, img *image
 					size = max(6, size-1)
 				}
 			}
-			key := textFaceKey{size, textWeight(entry.element), entry.element.monospace}
+			family := s.theme.FontFamily
+			if entry.element.fontFamily != "" {
+				family = entry.element.fontFamily
+			}
+			if entry.element.codeConfig != nil {
+				family = entry.element.codeConfig.FontFamily
+			}
+			key := textFaceKey{size: size, weight: textWeight(entry.element), mono: entry.element.monospace, family: family}
 			if scale == 1 {
 				entryFace = s.elementFace(entry.element)
 			} else {
 				entryFace = s.rasterFace(key, scale)
 			}
 		}
-		p := Painter{img, entry.clip, entryFace, s.now, s.theme, scale}
+		p := Painter{image: img, clip: entry.clip, face: entryFace, now: s.now, theme: s.theme, scale: scale, focused: !s.inactive && s.focus == entry.element.id}
 		if err := guarded(func() { s.drawElement(&p, entry) }); err != nil {
 			return nil, err
 		}
@@ -261,8 +292,15 @@ func (s *Surface) drawElement(p *Painter, item entry) {
 		return
 	}
 	fg, bg, border := t.Text, t.Surface, t.Border
+	if e.menuStyled && e.kind == PopupKind && t.MenuStyle != nil {
+		bg = t.MenuStyle.Background
+		border = t.MenuStyle.Border
+	}
 	if e.mutedText {
 		fg = t.MutedText
+	}
+	if e.textColor != nil {
+		fg = *e.textColor
 	}
 	for ancestor := e.id; ancestor != ""; {
 		a := s.entries[s.index[ancestor]]
@@ -312,6 +350,9 @@ func (s *Surface) drawElement(p *Painter, item entry) {
 	label := func(text string, x float64) {
 		p.Text(x, r.Y+(r.H-float64(s.face.Metrics().Height.Ceil()))/2+float64(s.face.Metrics().Ascent.Ceil()), text, fg)
 	}
+	if (e.kind == RowKind || e.kind == ColumnKind || e.kind == ScrollKind || e.kind == SplitKind || e.kind == CustomKind || e.kind == TextKind || e.kind == SeparatorKind) && e.surfacePainter != nil {
+		shape(SurfaceBody, r, radius, color.NRGBA{}, color.NRGBA{})
+	}
 	switch e.kind {
 	case RowKind:
 		if e.role == "tablist" {
@@ -341,6 +382,9 @@ func (s *Surface) drawElement(p *Painter, item entry) {
 			frame(bg)
 		}
 	case ScrollKind:
+		if e.autoHideScrollbars && !e.keepScrollbars && s.scrollDrag != e.id && !s.within(s.hover, e.id) {
+			break
+		}
 		for _, horizontal := range []bool{false, true} {
 			if horizontal && !e.horizontal {
 				continue
@@ -351,6 +395,9 @@ func (s *Surface) drawElement(p *Painter, item entry) {
 			}
 			p.Fill(track, t.Muted, 3)
 			c := t.MutedText
+			if t.Scrollbar.A > 0 {
+				c = t.Scrollbar
+			}
 			if item.disabled {
 				c = blend(c, t.Background, .5)
 			}
@@ -465,6 +512,14 @@ func (s *Surface) drawElement(p *Painter, item entry) {
 			}
 		}
 
+		if menuRow && e.menuStyled && t.MenuStyle != nil {
+			fg = t.Text
+			border = color.NRGBA{}
+			bg = color.NRGBA{}
+			if !item.disabled && (e.selected || e.expanded || s.focus == e.id || s.hover == e.id) {
+				bg = t.MenuStyle.Hover
+			}
+		}
 		if s.pressed == e.id && !item.disabled && e.variant != Link {
 			bg = blend(bg, fg, .16)
 		}
@@ -615,6 +670,14 @@ func (s *Surface) drawElement(p *Painter, item entry) {
 		focusRect, focusRadius = box, corner
 		label(e.text, box.X+box.W+8)
 	case InputKind, TextareaKind:
+		if e.selectableText {
+			s.drawSelectableText(p, item)
+			break
+		}
+		if e.codeConfig != nil {
+			s.drawConfiguredCode(p, item)
+			break
+		}
 		if item.disabled {
 			bg.A /= 2
 			border.A /= 2
@@ -622,7 +685,14 @@ func (s *Surface) drawElement(p *Painter, item entry) {
 		if !e.groupedInput {
 			frame(bg)
 		}
+		if e.codeConfig != nil {
+			s.drawConfiguredCode(p, item)
+			break
+		}
 		inputClip := r.inset(8)
+		if e.inputInset != nil {
+			inputClip = r.inset(min(8, *e.inputInset))
+		}
 		if e.groupedInput {
 			inputClip = Rect{r.X, r.Y + 4, r.W, max(0, r.H-8)}
 		}
@@ -639,8 +709,11 @@ func (s *Surface) drawElement(p *Painter, item entry) {
 			markedStart = document.RuneOffset(document.FromUTF16(state.Marked.Location))
 			markedEnd = document.RuneOffset(document.FromUTF16(state.Marked.Location + state.Marked.Length))
 		}
+		if e.password {
+			document = rope.New(maskPassword(document.String()))
+		}
 		lineHeight := s.lineHeight()
-		top := r.Y + 8
+		top := r.Y + codeTextTop(e)
 		if e.kind == InputKind {
 			top = r.Y + (r.H-lineHeight)/2
 		}
@@ -789,7 +862,7 @@ func (s *Surface) drawElement(p *Painter, item entry) {
 	// Composite menu/list rows express keyboard focus through their active fill.
 	// A button ring here duplicates that cue and is clipped by the scroll viewport.
 	rowFocus := e.role == "option" || strings.HasPrefix(e.role, "menuitem")
-	if !rowFocus && s.focusVisible && (s.focus == e.id && !e.groupedInput || e.inputGroup && s.within(s.focus, e.id)) && !item.disabled {
+	if !e.suppressFocusRing && e.codeConfig == nil && !rowFocus && s.focusVisible && (s.focus == e.id && !e.groupedInput || e.inputGroup && s.within(s.focus, e.id)) && !item.disabled {
 		p.clip = item.paintClip
 		focus := t.Focus
 		if e.invalid {

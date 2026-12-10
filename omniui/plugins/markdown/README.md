@@ -6,7 +6,7 @@ Import `github.com/herlanai/omnigo/omniui/plugins/markdown`.
 
 Supported: headings, bold/italic/strike/inline code, wrapped paragraphs, nested lists, read-only native task checkboxes, quotes, GitHub Note/Tip/Important/Warning/Caution alerts, fenced/indented code, aligned tables, reference/autolinks, footnotes and literal HTML. Table columns keep equal widths across rows, with Markdown left/center/right alignment and header styling. Link activation invokes the application's callback after scheme validation. Raw HTML is displayed, never executed.
 
-Body defaults to 14 DIP, 1.5 line height and 0.75 em block spacing. Heading sizes follow the reference's compact reading hierarchy. `Options.FontSize`, `LineHeight` and `BlockSpacing` customize layout. `WrapCode` switches between horizontal scrolling and wrapping without changing the copy payload. Go code highlighting reuses baseui's editor lexer; other languages remain plain text. Code indentation uses four-column tab stops. The normal text and code layouts share font fallback, DPI scaling, measurements and hit testing.
+Body defaults to 14 DIP, 1.5 line height and 0.75 em block spacing. Heading sizes follow the reference's compact reading hierarchy. `Options.FontSize`, `LineHeight` and `BlockSpacing` customize layout. `WrapCode` switches between horizontal scrolling and wrapping without changing the copy payload. Fenced blocks support Go and lightweight token coloring for common language tags such as Python, TypeScript, shell and SQL. Unknown tags remain plain text. Code indentation uses four-column tab stops. The normal text and code layouts share font fallback, DPI scaling, measurements and hit testing.
 
 ```go
 var state markdown.State // retain per document on the UI goroutine
@@ -21,4 +21,6 @@ view, err := state.View("document", source, markdown.Options{
 
 Unchanged source reuses the AST; changed source reparses the entire document. This is not golet's incremental parser, syntax healing or animated streaming. Also incomplete: cross-block text selection and multi-format clipboard, automatic image loading and inline images, math rendering, mentions, anchors, link context menus, full typography theming, complex shaping and per-link platform accessibility. The capability audit remains partial.
 
-Goldmark's MIT license is preserved in LICENSE.goldmark. Tests cover source changes, limits, links, original-byte code copy, table geometry, alerts, image callbacks, task semantics and light/dark layout. Studio provides source editing, append, code wrap, copy Markdown and reset controls.
+Goldmark's MIT license is preserved in LICENSE.goldmark. Tests cover source changes, limits, links, original-byte code copy, table geometry, alerts, image callbacks, task semantics and light/dark layout. Studio provides a resizable live source/preview split, heading links, append, code wrap, copy Markdown and reset controls.
+
+`Options.CopyIcon` 可传入 `baseui.IconSource`，使代码块使用图标复制按钮和 Copy 提示；未设置时保留默认文字动作。复制回调仍收到原始代码字节，不受显示样式影响。

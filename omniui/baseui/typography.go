@@ -80,6 +80,7 @@ type textFaceKey struct {
 	size   float64
 	weight int
 	mono   bool
+	family string
 }
 
 func (s *Surface) elementFace(e *Element) font.Face {
@@ -94,10 +95,17 @@ func (s *Surface) elementFace(e *Element) font.Face {
 		}
 	}
 	weight := textWeight(e)
-	if size == s.theme.FontSize && weight == 0 && !e.monospace {
+	if size == s.theme.FontSize && weight == 0 && !e.monospace && e.fontFamily == "" && (e.codeConfig == nil || e.codeConfig.FontFamily == "") {
 		return s.face
 	}
-	key := textFaceKey{size, weight, e.monospace}
+	family := s.theme.FontFamily
+	if e.fontFamily != "" {
+		family = e.fontFamily
+	}
+	if e.codeConfig != nil {
+		family = e.codeConfig.FontFamily
+	}
+	key := textFaceKey{size: size, weight: weight, mono: e.monospace, family: family}
 	if s.textFaces == nil {
 		s.textFaces = map[textFaceKey]font.Face{}
 	}
@@ -105,6 +113,14 @@ func (s *Surface) elementFace(e *Element) font.Face {
 		return face
 	}
 	face := weightedFace(weight, e.monospace, size)
+	if family != "" {
+		face.Close()
+		if e.codeConfig != nil {
+			face = codeEditorFace(*e.codeConfig, size)
+		} else {
+			face = controlFontFace(family, weight, size)
+		}
+	}
 	s.textFaces[key] = face
 	return face
 }
@@ -139,6 +155,14 @@ func (s *Surface) rasterFace(key textFaceKey, scale float64) font.Face {
 		return face
 	}
 	face := weightedFace(key.weight, key.mono, key.size*scale)
+	if key.family != "" {
+		face.Close()
+		if key.mono {
+			face = codeEditorFace(CodeEditorOptions{FontFamily: key.family}, key.size*scale)
+		} else {
+			face = controlFontFace(key.family, key.weight, key.size*scale)
+		}
+	}
 	s.rasterFaces[key] = face
 	return face
 }

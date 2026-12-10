@@ -7,7 +7,14 @@ func (s *Surface) CopySelection() (string, bool) {
 		return "", false
 	}
 	item, ok := s.enabled(s.focus)
-	if !ok || item.element.buffer == nil {
+	if !ok || item.element.password {
+		return "", false
+	}
+	if item.element.onCopySelection != nil {
+		text := item.element.onCopySelection()
+		return text, text != ""
+	}
+	if item.element.buffer == nil {
 		return "", false
 	}
 	text := item.element.buffer.Selected()
@@ -21,7 +28,7 @@ func (s *Surface) CutSelection() (text string, ok bool, err error) {
 		return "", false, nil
 	}
 	item, available := s.enabled(s.focus)
-	if !available || item.element.buffer == nil || item.element.readOnly || item.element.buffer.Composition() != "" {
+	if !available || item.element.buffer == nil || item.element.password || item.element.readOnly || item.element.buffer.Composition() != "" {
 		return "", false, nil
 	}
 	text = item.element.buffer.Selected()
@@ -34,4 +41,22 @@ func (s *Surface) CutSelection() (text string, ok bool, err error) {
 
 // Paste uses the normal editing path, including single-line normalization,
 // OTP digit filtering, read-only checks, limits and one undo step.
-func (s *Surface) Paste(text string) error { return s.TextInput(text) }
+func (s *Surface) Paste(text string) error {
+	item, ok := s.enabled(s.focus)
+	if s.closed || !ok || item.element.readOnly {
+		return nil
+	}
+	if item.element.onPaste != nil {
+		s.touch()
+		return guarded(func() { item.element.onPaste(text) })
+	}
+	return s.TextInput(text)
+}
+
+// OnPaste distinguishes clipboard paste from committed typing, for external
+// controls with paste protocols. Normal inputs keep their existing edit path.
+func (e *Element) OnPaste(fn func(string)) *Element { e.onPaste = fn; return e }
+
+// OnCopySelection exposes the committed selection of a custom control to the
+// native clipboard. Disabled controls and password fields never export text.
+func (e *Element) OnCopySelection(fn func() string) *Element { e.onCopySelection = fn; return e }

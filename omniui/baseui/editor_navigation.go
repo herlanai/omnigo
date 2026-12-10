@@ -110,3 +110,6 @@ func CompletionMenu(id string, state *CompletionState, document *TextBuffer, ite
 	}
 	return Command(id, &state.Search, entries).Disabled(stale)
 }
+
+// Select highlights an item while completion keyboard input remains in the editor.
+func (s *CompletionState) Select(id string) { s.Search.active = id }

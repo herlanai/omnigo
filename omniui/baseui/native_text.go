@@ -39,11 +39,24 @@ func rangeBytes(text string, r TextRange) (int, int, bool) {
 
 // NativeText returns the focused input's virtual document, including uncommitted
 // marked text. Call only on the UI goroutine. Read-only text remains queryable.
-func (s *Surface) NativeText() (NativeTextState, bool) { return s.AccessibleText(s.focus) }
+func (s *Surface) NativeText() (NativeTextState, bool) { return s.nativeText(s.focus) }
 
 // AccessibleText exposes an input's text state to native assistive technology.
 // It does not move focus or permit mutation of disabled controls.
 func (s *Surface) AccessibleText(id string) (NativeTextState, bool) {
+	state, ok := s.nativeText(id)
+	if e, found := s.enabled(id); found && e.element.password {
+		at, end, valid := rangeBytes(state.Text, state.Selected)
+		if valid {
+			state.Selected.Location = utf8.RuneCountInString(state.Text[:at])
+			state.Selected.Length = utf8.RuneCountInString(state.Text[at:end])
+		}
+		state.Text = maskPassword(state.Text)
+		state.Marked = TextRange{-1, 0}
+	}
+	return state, ok
+}
+func (s *Surface) nativeText(id string) (NativeTextState, bool) {
 	e, ok := s.enabled(id)
 	if !ok || e.element.buffer == nil {
 		return NativeTextState{}, false
@@ -52,7 +65,7 @@ func (s *Surface) AccessibleText(id string) (NativeTextState, bool) {
 	a, c := b.Selection()
 	lo, hi := min(a, c), max(a, c)
 	start, end := b.document.FromRune(lo), b.document.FromRune(hi)
-	state := NativeTextState{Text: b.text, Selected: TextRange{b.document.UTF16(start), b.document.UTF16(end) - b.document.UTF16(start)}, Marked: TextRange{-1, 0}, Editable: !e.element.readOnly}
+	state := NativeTextState{Text: b.text, Selected: TextRange{b.document.UTF16(start), b.document.UTF16(end) - b.document.UTF16(start)}, Marked: TextRange{-1, 0}, Editable: !e.element.readOnly && (e.element.codeConfig == nil || !e.element.codeConfig.NoInputMethod)}
 	if b.composition != "" {
 		state.Text = b.text[:start] + b.composition + b.text[end:]
 		state.Marked = TextRange{b.document.UTF16(start), utf16Length(b.composition)}
@@ -135,7 +148,12 @@ func (s *Surface) CancelComposition() {
 // NativeTextRect returns an insertion rectangle in surface coordinates for an
 // exact UTF-16 boundary. It uses the same font and scrolling rules as painting.
 func (s *Surface) NativeTextRect(location int) (Rect, bool) {
-	state, ok := s.NativeText()
+	return s.TextInsertionRect(s.focus, location)
+}
+
+// TextInsertionRect returns UTF-16 insertion geometry without stealing focus.
+func (s *Surface) TextInsertionRect(id string, location int) (Rect, bool) {
+	state, ok := s.nativeText(id)
 	if !ok {
 		return Rect{}, false
 	}
@@ -143,23 +161,39 @@ func (s *Surface) NativeTextRect(location int) (Rect, bool) {
 	if !valid {
 		return Rect{}, false
 	}
-	item, _ := s.enabled(s.focus)
+	item, _ := s.enabled(id)
 	e := item.element
 	metrics := s.textSurface(e)
+	if e.inputMethod {
+		r := e.inputMethodCaret
+		r.X += item.bounds.X + metrics.textWidth(state.Text[:at])
+		r.Y += item.bounds.Y
+		return r, true
+	}
+	if e.codeConfig != nil || e.selectableText {
+		rows := codeRowsAt(e, state.Text, item.bounds.W, metrics)
+		if e.selectableText {
+			rows = metrics.selectableRows(e, item.bounds.W)
+		}
+		row := codeRowForOffset(rows, at)
+		height := codeLineHeight(e, metrics)
+		x := item.bounds.X + inputTextInset(e) + codeTextWidth(metrics, state.Text[rows[row].Start:max(rows[row].Start, min(at, rows[row].End))])
+		return Rect{X: x, Y: item.bounds.Y + codeTextTop(e) + float64(row)*height, W: 1, H: height}, true
+	}
 	prefix := state.Text[:at]
 	line := strings.Count(prefix, "\n")
 	start := strings.LastIndex(prefix, "\n") + 1
 	height := metrics.lineHeight()
-	top := item.bounds.Y + 8
+	top := item.bounds.Y + codeTextTop(e)
 	if e.kind == InputKind {
 		top = item.bounds.Y + (item.bounds.H-height)/2
 		line = 0
 	}
 	inset := inputTextInset(e)
-	x := item.bounds.X + inset + metrics.textWidth(prefix[start:])
+	x := item.bounds.X + inset + metrics.textWidth(inputDisplay(e, prefix[start:]))
 	if e.kind == InputKind {
 		caret, _, _ := rangeBytes(state.Text, TextRange{state.Selected.Location + state.Selected.Length, 0})
-		x -= max(0, metrics.textWidth(state.Text[:caret])-(item.bounds.W-2*inset))
+		x -= max(0, metrics.textWidth(inputDisplay(e, state.Text[:caret]))-(item.bounds.W-2*inset))
 	}
 	if e.otpLength > 0 {
 		x = item.bounds.X + float64(utf8.RuneCountInString(prefix))*item.bounds.W/float64(e.otpLength)
@@ -175,11 +209,43 @@ func (s *Surface) NativeTextIndex(x, y float64) (int, bool) {
 	doc := rope.New(state.Text)
 	item, _ := s.enabled(s.focus)
 	metrics := s.textSurface(item.element)
+	if item.element.inputMethod {
+		left := item.bounds.X + item.element.inputMethodCaret.X
+		for at := 0; at < len(state.Text); {
+			_, size := utf8.DecodeRuneInString(state.Text[at:])
+			right := item.bounds.X + item.element.inputMethodCaret.X + metrics.textWidth(state.Text[:at+size])
+			if x < (left+right)/2 {
+				return doc.UTF16(at), true
+			}
+			left = right
+			at += size
+		}
+		return doc.Summary().UTF16, true
+	}
 	row := 0
 	if item.element.kind == TextareaKind {
 		row = max(0, min(doc.LineCount()-1, int((y-item.bounds.Y-8)/metrics.lineHeight())))
 	}
 	start, end := doc.LineStart(row), doc.LineEnd(row)
+	if item.element.codeConfig != nil || item.element.selectableText {
+		rows := codeRowsAt(item.element, state.Text, item.bounds.W, metrics)
+		if item.element.selectableText {
+			rows = metrics.selectableRows(item.element, item.bounds.W)
+		}
+		row = max(0, min(len(rows)-1, int((y-item.bounds.Y-codeTextTop(item.element))/codeLineHeight(item.element, metrics))))
+		start, end = rows[row].Start, rows[row].End
+		left := item.bounds.X + inputTextInset(item.element)
+		for at := start; at < end; {
+			_, size := utf8.DecodeRuneInString(state.Text[at:])
+			right := item.bounds.X + inputTextInset(item.element) + codeTextWidth(metrics, state.Text[start:at+size])
+			if x < (left+right)/2 {
+				return doc.UTF16(at), true
+			}
+			left = right
+			at += size
+		}
+		return doc.UTF16(end), true
+	}
 	for at := start; at < end; {
 		_, size := utf8.DecodeRuneInString(state.Text[at:])
 		a, _ := s.NativeTextRect(doc.UTF16(at))

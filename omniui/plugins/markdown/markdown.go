@@ -25,14 +25,18 @@ const MaxSourceBytes = 1 << 20
 type Document struct {
 	source []byte
 	root   ast.Node
+	spans  map[inlineKey][]ui.TextSpan
+	builds int
 }
 
 func Parse(source string) (*Document, error) {
+	return parseWith(source, goldmark.New(goldmark.WithExtensions(extension.GFM, extension.Footnote)))
+}
+func parseWith(source string, parser goldmark.Markdown) (*Document, error) {
 	if len(source) > MaxSourceBytes {
 		return nil, errors.New("markdown: source exceeds 1 MiB")
 	}
 	data := []byte(source)
-	parser := goldmark.New(goldmark.WithExtensions(extension.GFM, extension.Footnote))
 	root := parser.Parser().Parse(text.NewReader(data))
 	count, depth := 0, 0
 	err := ast.Walk(root, func(n ast.Node, enter bool) (ast.WalkStatus, error) {
@@ -50,7 +54,7 @@ func Parse(source string) (*Document, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Document{data, root}, nil
+	return &Document{source: data, root: root}, nil
 }
 func (d *Document) Source() string {
 	if d == nil {
@@ -62,6 +66,11 @@ func (d *Document) Source() string {
 // Options callbacks run synchronously on the UI goroutine. Link destinations
 // are validated, but opening them is exclusively the application's decision.
 type Options struct {
+	// CopyIcon opts code blocks into an icon-only Copy action with a tooltip.
+	CopyIcon ui.IconSource
+	// RevealHeading scrolls the first heading with this slug into view on this mount.
+	RevealHeading string
+
 	OnLink       func(string)
 	OnCopyCode   func(string)
 	CodeBlock    func(id, language, source string) *ui.Element
@@ -74,24 +83,35 @@ type Options struct {
 	Image func(id, destination, title, alt string) *ui.Element
 }
 type State struct {
-	doc  *Document
-	rich map[string]*ui.RichTextState
-	code map[string]*ui.CodeBlockState
+	parser goldmark.Markdown
+	doc    *Document
+	rich   map[string]*ui.RichTextState
+	code   map[string]*ui.CodeBlockState
 }
 
 func (s *State) Reset() { s.doc = nil; s.rich = nil; s.code = nil }
 
-// View reparses on changed source and reuses the AST for unchanged frames.
-// Appending incomplete Markdown is supported, but this is not incremental parsing
-// or the reference's animated/healed streaming implementation.
+// View caches unchanged documents and incrementally parses append-only plain
+// paragraph streams. Structured/global-reference Markdown uses full parsing.
 func (s *State) View(id, source string, o Options) (*ui.Element, error) {
+	if len(source) > MaxSourceBytes {
+		return nil, errors.New("markdown: source exceeds 1 MiB")
+	}
 	if s.doc == nil || string(s.doc.source) != source {
-		doc, e := Parse(source)
+		if s.parser == nil {
+			s.parser = goldmark.New(goldmark.WithExtensions(extension.GFM, extension.Footnote))
+		}
+		doc, incremental := s.appendParagraphs(source)
+		var e error
+		if !incremental {
+			doc, e = parseWith(source, s.parser)
+		}
 		if e != nil {
 			return nil, e
 		}
 		s.doc = doc
-		s.rich = nil
+		// Keep rich state keyed by stable element ID; RichText itself checks content
+		// before reusing geometry, avoiding losing unchanged streaming paragraphs.
 	}
 	return s.Build(id, s.doc, o), nil
 }
@@ -120,6 +140,7 @@ func (s *State) Build(id string, d *Document, o Options) *ui.Element {
 	if d == nil {
 		panic("markdown: nil document")
 	}
+	d.builds++
 	if o.FontSize == 0 {
 		o.FontSize = 14
 	}
@@ -146,7 +167,7 @@ func (s *State) Build(id string, d *Document, o Options) *ui.Element {
 		return ui.RichText(key, runs, ui.RichTextOptions{Size: size, State: st, OnLink: o.OnLink, LineHeight: o.LineHeight, Align: align})
 	}
 	paragraph := func(key string, n ast.Node, size float64, bold bool) *ui.Element {
-		return rich(key, inline(n, d.source, ui.TextSpan{Bold: bold}), size, ui.TextAlignLeft)
+		return rich(key, d.inline(n, bold), size, ui.TextAlignLeft)
 	}
 	var block func(ast.Node, string) *ui.Element
 	var children func(ast.Node, string) []*ui.Element
@@ -170,6 +191,7 @@ func (s *State) Build(id string, d *Document, o Options) *ui.Element {
 			st = &ui.CodeBlockState{}
 		}
 		usedCode[key] = st
+		st.CopyIcon = o.CopyIcon
 		st.Wrap = o.WrapCode
 		st.Language = language
 		title := language
@@ -178,16 +200,22 @@ func (s *State) Build(id string, d *Document, o Options) *ui.Element {
 		}
 		return ui.CodeBlock(key, title, source, st, 0, o.OnCopyCode).Padding(o.FontSize * .85).Gap(8)
 	}
+	headingRevealed := false
 	block = func(n ast.Node, key string) *ui.Element {
 		switch v := n.(type) {
 		case *ast.Heading:
-			return paragraph(key, n, max(6, min(96, o.FontSize*[]float64{1, 1.6, 1.35, 1.15, 1, .95, .9}[v.Level])), true).Role("heading")
+			heading := paragraph(key, n, max(6, min(96, o.FontSize*[]float64{1, 1.6, 1.35, 1.15, 1, .95, .9}[v.Level])), true).Role("heading")
+			if !headingRevealed && o.RevealHeading != "" && headingMatches(d.inline(n, true), o.RevealHeading) {
+				heading.RevealChild(key)
+				headingRevealed = true
+			}
+			return heading
 		case *ast.Paragraph, *ast.TextBlock:
 			if img, ok := n.FirstChild().(*ast.Image); ok && img.NextSibling() == nil && o.Image != nil {
 				destination := html.UnescapeString(string(img.Destination))
 				if SafeLink(destination) && !strings.HasPrefix(strings.ToLower(destination), "mailto:") {
 					var alt strings.Builder
-					for _, run := range inline(img, d.source, ui.TextSpan{}) {
+					for _, run := range d.inline(img, false) {
 						alt.WriteString(run.Text)
 					}
 					if element := o.Image(key, destination, string(img.Title), alt.String()); element != nil {
@@ -265,7 +293,7 @@ func (s *State) Build(id string, d *Document, o Options) *ui.Element {
 					if header {
 						role = "columnheader"
 					}
-					cells = append(cells, ui.Column(cellID, rich(cellID+"/text", inline(cell, d.source, ui.TextSpan{Bold: header}), o.FontSize, align)).Padding(o.FontSize*.6).Role(role))
+					cells = append(cells, ui.Column(cellID, rich(cellID+"/text", d.inline(cell, header), o.FontSize, align)).Padding(o.FontSize*.6).Role(role))
 					column++
 				}
 				line := ui.Grid(p, len(cells), 0, cells...).Role("row")
@@ -431,4 +459,48 @@ func alertColor(kind string, theme ui.Theme) color.NRGBA {
 		c.B = uint8((uint16(c.B) + 255) / 2)
 	}
 	return c
+}
+
+// Slug returns the fragment identifier used by heading navigation.
+func Slug(text string) string {
+	var b strings.Builder
+	for _, r := range strings.ToLower(strings.TrimSpace(text)) {
+		switch {
+		case unicode.IsSpace(r):
+			b.WriteByte('-')
+		case unicode.IsLetter(r) || unicode.IsNumber(r) || r == '-' || r == '_':
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+func headingMatches(spans []ui.TextSpan, anchor string) bool {
+	var title strings.Builder
+	for _, span := range spans {
+		title.WriteString(span.Text)
+	}
+	return Slug(title.String()) == strings.TrimPrefix(anchor, "#")
+}
+
+// Inline spans are immutable per parsed document; callbacks remain on controls.
+type inlineKey struct {
+	node ast.Node
+	bold bool
+}
+
+func (d *Document) inline(n ast.Node, bold bool) []ui.TextSpan {
+	if d.builds < 2 {
+		return inline(n, d.source, ui.TextSpan{Bold: bold})
+	}
+	if d.spans == nil {
+		d.spans = make(map[inlineKey][]ui.TextSpan)
+	}
+	key := inlineKey{n, bold}
+	if spans, ok := d.spans[key]; ok {
+		return spans
+	}
+	spans := inline(n, d.source, ui.TextSpan{Bold: bold})
+	d.spans[key] = spans
+	return spans
 }

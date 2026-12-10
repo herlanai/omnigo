@@ -47,8 +47,11 @@ func TestTooltipClockFocusEscapeAndUnmount(t *testing.T) {
 		t.Fatal("keyboard focus did not open immediately")
 	}
 	s.Focus("other")
-	if delay, ok := s.NextWakeup(); !ok || delay != 100*time.Millisecond {
-		t.Fatal("close deadline", delay, ok)
+	if _, ok := s.Bounds("tip"); ok {
+		t.Fatal("focus departure must close immediately")
+	}
+	if _, ok := s.NextWakeup(); ok {
+		t.Fatal("closed tooltip scheduled timer")
 	}
 	mount(t, s, Button("plain", "Plain", nil))
 	if len(s.hoverStates) != 0 {
@@ -147,5 +150,114 @@ func TestHoverDeclaredBeforeModalAnchorAndDisabledCleanup(t *testing.T) {
 	}
 	if s.Focused() == "inspect" {
 		t.Fatal("unmounted panel retained focus")
+	}
+}
+
+func TestTooltipPointerCloseIsImmediateAndClickFocusDoesNotPin(t *testing.T) {
+	for _, event := range []string{"move-away", "leave", "cancel", "down", "secondary", "wheel"} {
+		t.Run(event, func(t *testing.T) {
+			s := surface(t)
+			build := func() *Element {
+				return Column("root", Button("anchor", "Anchor", nil).Width(100), Tooltip("tip", "anchor", "hint"))
+			}
+			mount(t, s, build())
+			s.Pointer(PointerEvent{Kind: "move", X: 10, Y: 10})
+			s.Advance(500 * time.Millisecond)
+			if _, ok := s.Bounds("tip"); !ok {
+				t.Fatal("tooltip did not open")
+			}
+			switch event {
+			case "move-away":
+				s.Pointer(PointerEvent{Kind: "move", X: 500, Y: 300})
+			case "leave", "cancel":
+				s.Pointer(PointerEvent{Kind: event, X: 10, Y: 10})
+			case "down":
+				s.Pointer(PointerEvent{Kind: "down", X: 10, Y: 10})
+				s.Pointer(PointerEvent{Kind: "up", X: 10, Y: 10})
+			case "secondary":
+				s.Pointer(PointerEvent{Kind: "down", Button: 1, X: 10, Y: 10})
+			case "wheel":
+				s.Wheel(WheelEvent{X: 10, Y: 10, DeltaY: 20})
+			}
+			if _, ok := s.Bounds("tip"); ok {
+				t.Fatal("tooltip remained visible until another timer")
+			}
+			s.Advance(5 * time.Second)
+			mount(t, s, build())
+			if _, ok := s.Bounds("tip"); ok {
+				t.Fatal("tooltip reopened without a new hover")
+			}
+			s.Pointer(PointerEvent{Kind: "move", X: 500, Y: 300})
+			if _, ok := s.Bounds("tip"); ok {
+				t.Fatal("pointer-click focus pinned tooltip")
+			}
+			s.Pointer(PointerEvent{Kind: "move", X: 10, Y: 10})
+			s.Advance(5499 * time.Millisecond)
+			if _, ok := s.Bounds("tip"); ok {
+				t.Fatal("subsequent entry skipped show delay")
+			}
+			s.Advance(5500 * time.Millisecond)
+			if _, ok := s.Bounds("tip"); !ok {
+				t.Fatal("fresh hover failed to reopen")
+			}
+		})
+	}
+}
+func TestTooltipDismissDoesNotCloseInteractiveHoverCard(t *testing.T) {
+	s := surface(t)
+	mount(t, s, Column("root", Button("anchor", "Details", nil), HoverCard("card", "anchor", Button("inside", "Inspect", nil))))
+	s.Pointer(PointerEvent{Kind: "move", X: 10, Y: 10})
+	s.Advance(250 * time.Millisecond)
+	s.Focus("inside")
+	s.DismissTooltips()
+	if _, ok := s.Bounds("card"); !ok {
+		t.Fatal("tooltip dismissal closed interactive hover card")
+	}
+	if s.Focused() != "inside" {
+		t.Fatal("tooltip dismissal changed focus")
+	}
+}
+
+func TestTooltipWindowCancelKeepsControlFocusWithoutReopening(t *testing.T) {
+	s := surface(t)
+	build := func() *Element {
+		return Column("root", Button("anchor", "Anchor", nil), Tooltip("tip", "anchor", "hint"))
+	}
+	mount(t, s, build())
+	s.Focus("anchor")
+	if _, ok := s.Bounds("tip"); !ok {
+		t.Fatal("keyboard hint missing")
+	}
+	s.Pointer(PointerEvent{Kind: "cancel"})
+	s.Advance(time.Second)
+	mount(t, s, build())
+	if _, ok := s.Bounds("tip"); ok {
+		t.Fatal("inactive window hint reopened")
+	}
+	if s.Focused() != "anchor" {
+		t.Fatal("window cancellation cleared control focus")
+	}
+}
+
+func TestTooltipKeyboardFocusLeaveAndPointerReentry(t *testing.T) {
+	s := surface(t)
+	mount(t, s, Column("root", Button("anchor", "Anchor", nil), Tooltip("tip", "anchor", "hint")))
+	s.Focus("anchor")
+	s.Pointer(PointerEvent{Kind: "move", X: 10, Y: 10})
+	s.Pointer(PointerEvent{Kind: "leave", X: 10, Y: 10})
+	if _, ok := s.Bounds("tip"); ok {
+		t.Fatal("leave retained hint")
+	}
+	s.Advance(time.Second)
+	if _, ok := s.Bounds("tip"); ok {
+		t.Fatal("hint reopened while outside window")
+	}
+	s.Pointer(PointerEvent{Kind: "move", X: 10, Y: 10})
+	if _, ok := s.Bounds("tip"); ok {
+		t.Fatal("fresh pointer hover skipped delay")
+	}
+	s.Advance(1500 * time.Millisecond)
+	if _, ok := s.Bounds("tip"); !ok {
+		t.Fatal("retained keyboard focus blocked fresh pointer hover")
 	}
 }

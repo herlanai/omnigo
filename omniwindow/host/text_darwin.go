@@ -108,6 +108,9 @@ func nativeTextMethods(repaint func(*window)) []objc.MethodDef {
 		}},
 		{Cmd: sel("insertText:replacementRange:"), Fn: func(id objc.ID, _ objc.SEL, text objc.ID, replacement nsRange) {
 			update(id, func(w *window) error {
+				if w.content.HandleText != nil && w.content.HandleText(cocoaText(text)) {
+					return nil
+				}
 				return w.surface.EditNativeText(cocoaText(text), surfaceRange(replacement), nil)
 			})
 		}},
@@ -172,8 +175,11 @@ func nativeTextMethods(repaint func(*window)) []objc.MethodDef {
 		{Cmd: sel("doCommandBySelector:"), Fn: func(id objc.ID, _ objc.SEL, command objc.SEL) {
 			update(id, func(w *window) error {
 				if command == sel("cancelOperation:") {
-					w.surface.CancelComposition()
-					return nil
+					if state, ok := w.surface.NativeText(); ok && state.Marked.Location >= 0 {
+						w.surface.CancelComposition()
+						return nil
+					}
+					return w.commandKey(ui.KeyEvent{Key: "Escape"})
 				}
 				for _, base := range []string{"moveLeft", "moveRight", "moveUp", "moveDown", "moveToBeginningOfLine", "moveToEndOfLine", "moveWordLeft", "moveWordRight", "moveToBeginningOfDocument", "moveToEndOfDocument"} {
 					for _, shift := range []bool{false, true} {
@@ -183,13 +189,13 @@ func nativeTextMethods(repaint func(*window)) []objc.MethodDef {
 						}
 						if command == sel(name) {
 							key := map[string]string{"moveLeft": "Left", "moveRight": "Right", "moveUp": "Up", "moveDown": "Down", "moveToBeginningOfLine": "Home", "moveToEndOfLine": "End", "moveWordLeft": "Left", "moveWordRight": "Right", "moveToBeginningOfDocument": "Home", "moveToEndOfDocument": "End"}[base]
-							return w.surface.Key(ui.KeyEvent{Key: key, Shift: shift, Alt: strings.Contains(base, "Word"), Command: strings.Contains(base, "Document")})
+							return w.commandKey(ui.KeyEvent{Key: key, Shift: shift, Alt: strings.Contains(base, "Word"), Command: strings.Contains(base, "Document")})
 						}
 					}
 				}
 				for selector, key := range map[string]string{"deleteBackward:": "Backspace", "deleteForward:": "Delete", "insertNewline:": "Enter", "insertTab:": "Tab", "insertBacktab:": "Tab", "moveLeft:": "Left", "moveRight:": "Right", "moveUp:": "Up", "moveDown:": "Down", "moveToBeginningOfLine:": "Home", "moveToEndOfLine:": "End"} {
 					if command == sel(selector) {
-						return w.surface.Key(ui.KeyEvent{Key: key, Shift: selector == "insertBacktab:"})
+						return w.commandKey(ui.KeyEvent{Key: key, Shift: selector == "insertBacktab:"})
 					}
 				}
 				return nil
@@ -217,4 +223,16 @@ func closeNativeText(w *window) {
 		w.textContext = 0
 	}
 	w.discardingText = false
+}
+
+// Native text commands retain modifiers from the event interpreted by AppKit.
+// They must pass through the same application prehooks as direct key events.
+func (w *window) commandKey(event ui.KeyEvent) error {
+	event.Shift = event.Shift || w.interpretingKey.Shift
+	event.Alt = event.Alt || w.interpretingKey.Alt
+	event.Ctrl = event.Ctrl || w.interpretingKey.Ctrl
+	event.Command = event.Command || w.interpretingKey.Command
+	event.Super = event.Super || w.interpretingKey.Super
+	event.Repeat = w.interpretingKey.Repeat
+	return w.key(event)
 }

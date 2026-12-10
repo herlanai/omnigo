@@ -21,9 +21,11 @@ type KeyEvent struct {
 	RequestFocus func(string)
 }
 type PointerEvent struct {
-	Button int // 0 primary, 1 secondary; other buttons are ignored.
-	X, Y   float64
-	Kind   string
+	Clicks                           int // Native click count: 2 selects a word, 3 a line in code editors.
+	Ctrl, Alt, Super, Command, Shift bool
+	Button                           int // 0 primary, 1 secondary; other buttons are ignored.
+	X, Y                             float64
+	Kind                             string
 } // down, move, up, cancel
 
 type entry struct {
@@ -54,6 +56,12 @@ type Accessibility struct {
 // methods only on the owning UI goroutine. Platform drivers can use the
 // accessibility snapshot and Render output without executing any browser code.
 type Surface struct {
+	tooltipsSuspended    bool
+	contextMenuPresenter func([]MenuItem, float64, float64) bool
+	frameCandidates      *surfaceFrameCandidates
+	textWidths           map[textWidthKey]float64
+	splitPointer         float64
+	splitFirst           float64
 	nativeViews          map[*WebViewState]bool
 	textFaces            map[textFaceKey]font.Face
 	rasterFaces          map[textFaceKey]font.Face
@@ -94,6 +102,13 @@ type Surface struct {
 	now                                       time.Duration
 }
 
+type surfaceFrameCandidates struct{ frames, animations, notifications []int }
+
+type textWidthKey struct {
+	face font.Face
+	text string
+}
+
 // measureKey memoizes one measure result for the current relayout pass.
 type measureKey struct {
 	element *Element
@@ -115,15 +130,28 @@ func NewSurfaceWithFont(width, height int, theme Theme, face font.Face) (*Surfac
 			return nil, errors.New("baseui: invalid theme metrics")
 		}
 	}
+	if theme.MenuStyle != nil {
+		style := *theme.MenuStyle
+		for _, metric := range []float64{style.PanelRadius, style.ItemRadius, style.RowHeight} {
+			if !finite(metric) || metric < 0 || metric > 256 {
+				return nil, errors.New("baseui: invalid menu metrics")
+			}
+		}
+		theme.MenuStyle = &style
+	}
 	if theme.Style > StyleLyra {
 		return nil, errors.New("baseui: invalid visual style")
 	}
 	if theme.Height == 0 || theme.FontSize == 0 {
 		return nil, errors.New("baseui: theme height and font size must be positive")
 	}
-	s := &Surface{width: width, height: height, theme: theme, face: face, index: make(map[string]int), measures: make(map[measureKey][2]float64)}
+	s := &Surface{width: width, height: height, theme: theme, face: face, index: make(map[string]int), measures: make(map[measureKey][2]float64), textWidths: make(map[textWidthKey]float64), frameCandidates: &surfaceFrameCandidates{}}
 	if face == nil {
 		s.face = richFace(0, theme.FontSize)
+		if theme.FontFamily != "" {
+			s.face.Close()
+			s.face = controlFontFace(theme.FontFamily, 400, theme.FontSize)
+		}
 		s.ownedFace = true
 	}
 	return s, nil
@@ -158,10 +186,15 @@ func (s *Surface) Close() error {
 	s.nativeViews = nil
 	s.closed = true
 	s.root = nil
+	s.contextMenuPresenter = nil
 	s.hoverStates = nil
 	s.hoverCandidates = nil
 	s.pointerKnown = false
 	s.entries = nil
+	s.frameCandidates.frames = nil
+	s.frameCandidates.animations = nil
+	s.frameCandidates.notifications = nil
+	clear(s.textWidths)
 	clear(s.index)
 	s.overlays = nil
 	s.focusLayers = nil
@@ -396,7 +429,21 @@ func (s *Surface) TakeDirty() bool {
 	return dirty
 }
 func (s *Surface) textWidth(text string) float64 {
-	return float64(font.MeasureString(s.face, text).Ceil())
+	// Cache only short control text and framework-owned (pointer) faces. The
+	// bounded cache is shared by styled Surface copies and distinguishes faces.
+	if !s.ownedFace || len(text) > 256 {
+		return float64(font.MeasureString(s.face, text).Ceil())
+	}
+	key := textWidthKey{s.face, text}
+	if width, ok := s.textWidths[key]; ok {
+		return width
+	}
+	width := float64(font.MeasureString(s.face, text).Ceil())
+	if len(s.textWidths) >= 2048 {
+		clear(s.textWidths)
+	}
+	s.textWidths[key] = width
+	return width
 }
 
 // measure caches one measurement per element and available width for the
@@ -412,6 +459,12 @@ func (s *Surface) measure(e *Element, width float64) (float64, float64) {
 	w, h := s.measureNatural(e, width)
 	if !e.hidden {
 		h = max(h, e.minHeight)
+		if b := e.boxLayout; b != nil {
+			w = max(w, b.MinWidth)
+			if b.MaxWidth > 0 {
+				w = min(w, b.MaxWidth)
+			}
+		}
 	}
 	s.measures[key] = [2]float64{w, h}
 	return w, h
@@ -425,6 +478,23 @@ func (s *Surface) measureNatural(e *Element, width float64) (float64, float64) {
 		return 0, 0
 	}
 	w, h := e.width, e.height
+	if e.menuStyled && e.kind == ScrollKind && s.theme.MenuStyle != nil {
+		total := 0.
+		count := 0
+		for _, child := range e.children {
+			if child.hidden || overlay(child) {
+				continue
+			}
+			_, ch := s.measure(child, width)
+			total += ch
+			count++
+		}
+		h = max(24, min(280, total+float64(max(0, count-1))*e.gap))
+	}
+
+	if e.selectableText {
+		return s.measureSelectableText(e, width)
+	}
 	if e.measureContent != nil {
 		available := width
 		if w > 0 {
@@ -443,7 +513,7 @@ func (s *Surface) measureNatural(e *Element, width float64) (float64, float64) {
 		width = min(width, e.width)
 	}
 	if e.kind == RowKind {
-		sizes := s.rowSizes(e, max(0, width-2*(e.padding+e.paddingX)))
+		sizes := s.rowSizes(e, contentRect(e, Rect{W: width, H: 1000000}).W)
 		cw, ch := 0., 0.
 		for _, child := range e.children {
 			r, ok := sizes[child]
@@ -454,10 +524,10 @@ func (s *Surface) measureNatural(e *Element, width float64) (float64, float64) {
 			ch = max(ch, r.H)
 		}
 		if w == 0 {
-			w = cw + float64(max(0, len(sizes)-1))*e.gap + 2*(e.padding+e.paddingX)
+			w = cw + float64(max(0, len(sizes)-1))*e.gap + horizontalPadding(e)
 		}
 		if h == 0 {
-			h = ch + 2*e.padding
+			h = ch + verticalPadding(e)
 		}
 		return w, h
 	}
@@ -466,10 +536,10 @@ func (s *Surface) measureNatural(e *Element, width float64) (float64, float64) {
 		var cw, ch float64
 		visible := 0
 		for _, child := range e.children {
-			if child.hidden || overlay(child) {
+			if child.hidden || overlay(child) || isAbsolute(child) {
 				continue
 			}
-			a, b := s.measure(child, max(0, width-2*(e.padding+e.paddingX)))
+			a, b := s.measure(child, contentRect(e, Rect{W: width, H: 1000000}).W)
 			visible++
 			if e.kind == RowKind {
 				cw += a
@@ -485,10 +555,10 @@ func (s *Surface) measureNatural(e *Element, width float64) (float64, float64) {
 			ch += float64(max(0, visible-1)) * e.gap
 		}
 		if w == 0 {
-			w = cw + 2*e.padding
+			w = cw + horizontalPadding(e)
 		}
 		if h == 0 {
-			h = ch + 2*e.padding
+			h = ch + verticalPadding(e)
 		}
 	case AspectKind:
 		if w == 0 {
@@ -524,9 +594,15 @@ func (s *Surface) measureNatural(e *Element, width float64) (float64, float64) {
 				padding = 0
 			}
 			w = s.textWidth(e.text) + 2*padding + e.textIndent
+			if e.role == "combobox" {
+				w += 20
+			}
 		}
 		if h == 0 {
 			h = s.theme.Height
+			if e.menuStyled && s.theme.MenuStyle != nil && s.theme.MenuStyle.RowHeight > 0 {
+				h = s.theme.MenuStyle.RowHeight
+			}
 		}
 	case CheckboxKind, RadioKind:
 		if w == 0 {
@@ -599,6 +675,9 @@ func (s *Surface) layout(e *Element, r, clip Rect, disabled bool, modal, parent 
 		decorationClip = Rect{W: float64(s.width), H: float64(s.height)}
 		for ancestor := parent; ancestor != ""; {
 			a := s.entries[s.index[ancestor]]
+			if a.element.clipContent {
+				decorationClip = intersect(decorationClip, a.clip)
+			}
 			switch a.element.kind {
 			case ScrollKind, CardKind, ModalKind, PopupKind, AspectKind:
 				decorationClip = intersect(decorationClip, a.clip)
@@ -607,6 +686,15 @@ func (s *Surface) layout(e *Element, r, clip Rect, disabled bool, modal, parent 
 		}
 	}
 	s.entries = append(s.entries, entry{element: e, bounds: r, clip: entryClip, paintClip: decorationClip, disabled: disabled, modal: modal, parent: parent, rtl: rtl})
+	if e.onFrame != nil {
+		s.frameCandidates.frames = append(s.frameCandidates.frames, len(s.entries)-1)
+	}
+	if e.kind == SpinnerKind || e.animated || e.animating != nil {
+		s.frameCandidates.animations = append(s.frameCandidates.animations, len(s.entries)-1)
+	}
+	if e.notifications != nil {
+		s.frameCandidates.notifications = append(s.frameCandidates.notifications, len(s.entries)-1)
+	}
 	if e.kind == AspectKind {
 		s.layout(e.children[0], r, entryClip, disabled, modal, e.id)
 		return
@@ -619,9 +707,7 @@ func (s *Surface) layout(e *Element, r, clip Rect, disabled bool, modal, parent 
 		s.layoutScroll(e, r, clip, disabled, modal)
 		return
 	}
-	inner := r.inset(e.padding)
-	inner.X += e.paddingX
-	inner.W = max(0, inner.W-2*e.paddingX)
+	inner := contentRect(e, r)
 	childClip := intersect(inner, clip)
 	if e.kind != ColumnKind && e.kind != RowKind && e.kind != CardKind && e.kind != ModalKind && e.kind != PopupKind {
 		return
@@ -633,14 +719,16 @@ func (s *Surface) layout(e *Element, r, clip Rect, disabled bool, modal, parent 
 	var fixed, grow float64
 	count := 0
 	for _, c := range e.children {
-		if c.hidden || overlay(c) || (c.toast != nil && !c.toast.active) {
+		if c.hidden || overlay(c) || isAbsolute(c) || (c.toast != nil && !c.toast.active) {
 			continue
 		}
 		w, h := s.measure(c, inner.W)
 		if e.kind == RowKind {
 			fixed += w
 		} else {
-			fixed += h
+			if c.boxLayout == nil || !c.boxLayout.FlexBasisZero {
+				fixed += h
+			}
 		}
 		grow += c.grow
 		count++
@@ -651,11 +739,19 @@ func (s *Surface) layout(e *Element, r, clip Rect, disabled bool, modal, parent 
 	}
 	extra := max(0, space-fixed-float64(max(0, count-1))*e.gap)
 	x, y := inner.X, inner.Y
+	if e.boxLayout != nil && grow == 0 {
+		shift := extra * float64(e.boxLayout.Justify) / 2
+		if e.kind == RowKind {
+			x += shift
+		} else {
+			y += shift
+		}
+	}
 	if rtl && e.kind == RowKind {
 		x = inner.X + inner.W
 	}
 	for _, c := range e.children {
-		if c.hidden || overlay(c) || (c.toast != nil && !c.toast.active) {
+		if c.hidden || overlay(c) || isAbsolute(c) || (c.toast != nil && !c.toast.active) {
 			continue
 		}
 		w, h := s.measure(c, inner.W)
@@ -670,7 +766,11 @@ func (s *Surface) layout(e *Element, r, clip Rect, disabled bool, modal, parent 
 				h = min(h, inner.H)
 			}
 		} else {
-			h += bonus
+			if c.boxLayout != nil && c.boxLayout.FlexBasisZero {
+				h = bonus
+			} else {
+				h += bonus
+			}
 			if c.width == 0 && c.kind != BadgeKind && c.role != "tablist" {
 				w = inner.W
 			}
@@ -683,6 +783,26 @@ func (s *Surface) layout(e *Element, r, clip Rect, disabled bool, modal, parent 
 			w = min(w, inner.W)
 		}
 		childY := y
+		childX := x
+		if c.boxLayout != nil {
+			if c.boxLayout.FillHeight && e.kind == RowKind {
+				h = inner.H
+			}
+			if c.boxLayout.FillWidth && e.kind != RowKind {
+				w = inner.W
+			}
+			if c.boxLayout.MaxWidth > 0 {
+				w = min(w, c.boxLayout.MaxWidth)
+			}
+		}
+		if e.boxLayout != nil {
+			align := float64(e.boxLayout.AlignItems) / 2
+			if e.kind == RowKind {
+				childY = inner.Y + max(0, inner.H-h)*align
+			} else {
+				childX = inner.X + max(0, inner.W-w)*align
+			}
+		}
 		if e.kind == RowKind {
 			if c.kind == SeparatorKind && c.vertical && c.height == 0 {
 				h = inner.H
@@ -691,7 +811,7 @@ func (s *Surface) layout(e *Element, r, clip Rect, disabled bool, modal, parent 
 				childY = inner.Y + max(0, (inner.H-h)/2)
 			}
 		}
-		s.layout(c, Rect{x, childY, w, h}, childClip, disabled, modal, e.id)
+		s.layout(c, Rect{childX, childY, w, h}, childClip, disabled, modal, e.id)
 		if e.kind == RowKind {
 			if rtl {
 				x -= e.gap
@@ -700,6 +820,17 @@ func (s *Surface) layout(e *Element, r, clip Rect, disabled bool, modal, parent 
 			}
 		} else {
 			y += h + e.gap
+		}
+	}
+	for _, c := range e.children {
+		if !c.hidden && isAbsolute(c) {
+			w, h := s.measure(c, inner.W)
+			b := c.boxLayout
+			x, y := inner.X+b.Left, inner.Y+b.Top
+			if b.RightSet {
+				x = inner.X + inner.W - w - b.Right
+			}
+			s.layout(c, Rect{x, y, w, h}, childClip, disabled, modal, e.id)
 		}
 	}
 	// Modals render and hit-test above ordinary children regardless of source order.
@@ -719,6 +850,19 @@ func (s *Surface) Bounds(id string) (Rect, bool) {
 }
 func (s *Surface) Focused() string { return s.focus }
 func (s *Surface) changeFocus(id string) {
+	// Bound traversal so malformed cyclic descriptions cannot hang input.
+	for remaining := len(s.entries); remaining > 0; remaining-- {
+		i, ok := s.index[id]
+		if !ok {
+			break
+		}
+		target := s.entries[i].element.focusTarget
+		next, exists := s.index[target]
+		if target == "" || target == id || !exists || !s.within(target, id) || !s.focusEligible(target) || !interactive(s.entries[next].element) {
+			break
+		}
+		id = target
+	}
 	if s.focus == id {
 		return
 	}
@@ -739,7 +883,7 @@ func (s *Surface) Focus(id string) bool {
 	if i, ok := s.index[id]; ok && s.focusEligible(id) && interactive(s.entries[i].element) {
 		s.reveal(id)
 		s.changeFocus(id)
-		if e := s.entries[i].element; e.nativeView != nil && !e.readOnly {
+		if e := s.entries[s.index[s.focus]].element; e.nativeView != nil && !e.readOnly {
 			e.nativeView.view.Focus()
 		}
 		s.focusVisible = true
@@ -761,7 +905,7 @@ func interactive(e *Element) bool {
 	case ButtonKind, CheckboxKind, SwitchKind, RadioKind, InputKind, TextareaKind, SliderKind, ScrollKind:
 		return true
 	}
-	return e.onKey != nil || e.onContext != nil || e.onPointer != nil
+	return e.inputMethod || e.onKey != nil || e.onContext != nil || e.onPointer != nil
 }
 func (s *Surface) focusNext(back bool) {
 	// A selection group occupies one Tab stop. Prefer the focused member,
@@ -772,7 +916,7 @@ func (s *Surface) focusNext(back bool) {
 		if e.focusGroup == "" {
 			continue
 		}
-		if !s.focusEligible(e.id) || !interactive(e) {
+		if e.focusTarget != "" || !s.focusEligible(e.id) || !interactive(e) {
 			continue
 		}
 		prior := groups[e.focusGroup]
@@ -786,7 +930,7 @@ func (s *Surface) focusNext(back bool) {
 	ids := []string{}
 	for _, item := range s.entries {
 		e := item.element
-		if !e.skipTab && s.focusEligible(e.id) && interactive(e) && (e.focusGroup == "" || groups[e.focusGroup] == e.id) {
+		if e.focusTarget == "" && !e.skipTab && s.focusEligible(e.id) && interactive(e) && (e.focusGroup == "" || groups[e.focusGroup] == e.id) {
 			ids = append(ids, e.id)
 		}
 	}
@@ -811,6 +955,14 @@ func (s *Surface) focusNext(back bool) {
 	s.Focus(ids[at])
 }
 func (s *Surface) hit(x, y float64) string {
+	for i := len(s.entries) - 1; i >= 0; i-- {
+		v := s.entries[i]
+		if v.element.kind == CustomKind && v.element.split != nil && v.clip.W > 0 && v.clip.H > 0 && v.clip.inset(-3).Contains(x, y) {
+			if _, ok := s.enabled(v.element.id); ok {
+				return v.element.id
+			}
+		}
+	}
 	for i := len(s.entries) - 1; i >= 0; i-- {
 		e := s.entries[i]
 		if e.clip.Contains(x, y) && overlay(e.element) && (e.element.hoverOptions == nil || !e.element.hoverOptions.tooltip) {
@@ -846,7 +998,13 @@ func (s *Surface) Pointer(ev PointerEvent) error {
 		return errors.New("baseui: invalid pointer position")
 	}
 	defer s.syncHover()
+	if ev.Kind == "down" || ev.Kind == "leave" || ev.Kind == "cancel" {
+		s.DismissTooltips()
+	}
 	s.pointerX, s.pointerY, s.pointerKnown = ev.X, ev.Y, ev.Kind != "cancel" && ev.Kind != "leave"
+	if ev.Kind == "move" {
+		s.resumeTooltipPointerEntry()
+	}
 	if ev.Button != 0 {
 		if ev.Button == 1 && ev.Kind == "down" {
 			return s.contextAt(ev.X, ev.Y)
@@ -901,9 +1059,22 @@ func (s *Surface) Pointer(ev PointerEvent) error {
 		}
 		if i, ok := s.index[target]; ok {
 			item := s.entries[i]
+			if s.toggleCodeFold(item, ev.X, ev.Y) {
+				return nil
+			}
+			if s.codePointerDown(item, ev) {
+				return nil
+			}
 			if item.element.split != nil && !item.element.readOnly {
 				s.splitDrag = target
 				s.splitStart = item.element.split.Fraction
+				s.splitPointer = ev.X
+				if item.element.vertical {
+					s.splitPointer = ev.Y
+				}
+				panel := s.entries[s.index[item.parent]]
+				usable, _, _ := s.splitRange(panel)
+				s.splitFirst = usable * s.splitStart
 				return nil
 			}
 		}
@@ -912,7 +1083,7 @@ func (s *Surface) Pointer(ev PointerEvent) error {
 			s.relayout()
 			return err
 		}
-		return s.drag(ev.X, ev.Y, false)
+		return s.drag(ev.X, ev.Y, ev.Shift)
 	case "move":
 		if s.splitDrag != "" {
 			s.dragSplit(ev.X, ev.Y)
@@ -936,6 +1107,9 @@ func (s *Surface) Pointer(ev PointerEvent) error {
 		s.scrollDrag = ""
 		if i, ok := s.index[s.splitDrag]; ok {
 			s.entries[i].element.split.Fraction = s.splitStart
+			if s.entries[i].element.split.PixelSize {
+				s.entries[i].element.split.FirstSize = s.splitFirst
+			}
 			s.relayout()
 		}
 		s.splitDrag = ""
@@ -975,21 +1149,40 @@ func (s *Surface) drag(x, y float64, extend bool) error {
 		return nil
 	}
 	if e.element.buffer != nil {
+		if s.codePointerDrag(e, x, y) {
+			return nil
+		}
+		if e.element.selectableText {
+			s.selectPlainText(e, x, y, extend)
+			s.touch()
+			return nil
+		}
 		metrics := s.textSurface(e.element)
 		b := e.element.buffer
-		lines := strings.Split(b.text, "\n")
+		lines := strings.Split(inputDisplay(e.element, b.text), "\n")
+		visual := []codeVisualLine(nil)
+		if e.element.codeConfig != nil {
+			visual = codeRowsAt(e.element, b.text, e.bounds.W, metrics)
+			lines = make([]string, len(visual))
+			for i, line := range visual {
+				lines[i] = b.text[line.Start:line.End]
+			}
+		}
 		row := 0
 		if e.element.kind == TextareaKind {
-			row = max(0, min(len(lines)-1, int((y-e.bounds.Y-8)/metrics.lineHeight())))
+			row = max(0, min(len(lines)-1, int((y-e.bounds.Y-codeTextTop(e.element))/codeLineHeight(e.element, metrics))))
 		}
 		offset := 0
 		for i := 0; i < row; i++ {
 			offset += utf8.RuneCountInString(lines[i]) + 1
 		}
+		if visual != nil {
+			offset = utf8.RuneCountInString(b.text[:visual[row].Start])
+		}
 		inset := inputTextInset(e.element)
 		local := x - e.bounds.X - inset
 		if e.element.kind == InputKind {
-			local += max(0, metrics.textWidth(string([]rune(b.text)[:b.caret]))-(e.bounds.W-2*inset))
+			local += max(0, metrics.textWidth(inputDisplay(e.element, string([]rune(b.text)[:b.caret])))-(e.bounds.W-2*inset))
 		}
 		// Measure each rune once and accumulate prefix widths; textWidth is a
 		// per-glyph advance sum, so this equals the prefix measurements the
@@ -999,6 +1192,9 @@ func (s *Surface) drag(x, y float64, extend bool) error {
 		width := 0.0
 		for i, r := range runes {
 			next := width + metrics.textWidth(string(r))
+			if e.element.codeConfig != nil {
+				next = codeTextWidth(metrics, string(runes[:i+1]))
+			}
 			if local < (width+next)/2 {
 				column = i
 				break
@@ -1095,7 +1291,7 @@ func (s *Surface) Key(ev KeyEvent) error {
 		return nil
 	}
 	ev.RTL = e.rtl
-	if v.onKey != nil && !v.readOnly {
+	if v.onKey != nil && (!v.readOnly || v.codeConfig != nil) {
 		handled := false
 		if err := guarded(func() { handled = v.onKey(ev) }); err != nil {
 			return err
@@ -1157,6 +1353,9 @@ func (s *Surface) TextInput(text string) error {
 		return nil
 	}
 	s.touch()
+	if e.element.inputMethod {
+		return guarded(func() { s.replaceInput(e.element, text) })
+	}
 	if e.element.onText != nil {
 		return guarded(func() {
 			if id := e.element.onText(text, s.now); id != "" {
@@ -1206,7 +1405,7 @@ func (s *Surface) Accessibility() []Accessibility {
 			value = fmt.Sprint(e.value)
 		}
 		if e.buffer != nil {
-			value = e.buffer.String()
+			value = inputDisplay(e, e.buffer.String())
 		}
 		describedBy := ""
 		for _, candidate := range s.hoverCandidates {
@@ -1242,7 +1441,8 @@ func (s *Surface) Advance(now time.Duration) error {
 	}
 	s.now = now
 	ranFrames := false
-	for _, item := range s.entries {
+	for _, index := range s.frameCandidates.frames {
+		item := s.entries[index]
 		if item.element.onFrame != nil {
 			ranFrames = true
 			if err := guarded(func() {
@@ -1263,7 +1463,8 @@ func (s *Surface) NeedsAnimation() bool {
 	if s.theme.ReduceMotion || s.inactive {
 		return false
 	}
-	for _, e := range s.entries {
+	for _, index := range s.frameCandidates.animations {
+		e := s.entries[index]
 		if (e.element.kind == SpinnerKind || e.element.animated || e.element.animating != nil && !e.disabled && !e.element.readOnly && e.element.animating()) && e.clip.W > 0 && e.clip.H > 0 {
 			return true
 		}

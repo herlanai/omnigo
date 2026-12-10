@@ -266,6 +266,12 @@ func (d *Demo) content() *ui.Element {
 	return ui.Empty("missing", "Not implemented", "This capability remains in the migration audit.")
 }
 func (d *Demo) View() *ui.Element {
+	if d.ID == "plugin/terminal" {
+		return d.pluginContent()
+	}
+	if d.ID == "markdown" {
+		return d.markdownContent()
+	}
 	if strings.HasPrefix(d.ID, "game/") {
 		for _, entry := range games.Library {
 			if entry.ID != d.ID {

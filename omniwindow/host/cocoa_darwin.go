@@ -39,6 +39,7 @@ type rect struct {
 	S size
 }
 type window struct {
+	interpretingKey ui.KeyEvent
 	buttonParents   [3]objc.ID
 	buttonFrames    [3]rect
 	textContext     objc.ID
@@ -156,7 +157,7 @@ func runNative(ctx context.Context, options Options) error {
 			log.Printf("host paint: %v", err)
 		}
 	}
-	pointer := func(kind string) func(objc.ID, objc.SEL, objc.ID) {
+	pointer := func(kind string, explicitButton ...int) func(objc.ID, objc.SEL, objc.ID) {
 		return func(id objc.ID, _ objc.SEL, event objc.ID) {
 			guard(func() {
 				w := windows[id]
@@ -165,18 +166,38 @@ func runNative(ctx context.Context, options Options) error {
 				}
 				w.surface.Advance(time.Since(w.start))
 				p := objc.Send[point](event, sel("locationInWindow"))
-				if w.titlebarHidden && kind == "down" && event.Send(sel("buttonNumber")) == 0 {
-					if r, ok := w.surface.Bounds(w.content.DragRegion); ok && p.X >= r.X && p.X < r.X+r.W && float64(w.height)-p.Y >= r.Y && float64(w.height)-p.Y < r.Y+r.H {
+				button, clicks := 0, 0
+				// Tracking events (entered/exited) do not implement mouse-click accessors.
+				if kind == "down" || kind == "up" {
+					button = int(event.Send(sel("buttonNumber")))
+					clicks = int(event.Send(sel("clickCount")))
+				}
+				if len(explicitButton) > 0 {
+					button = explicitButton[0]
+				}
+				if w.titlebarHidden && kind == "down" && button == 0 {
+					region := w.content.DragRegion
+					if w.content.DragRegionID != nil {
+						region = w.content.DragRegionID()
+					}
+					if w.surface.CanStartWindowDrag(region, p.X, float64(w.height)-p.Y) {
 						w.native.Send(sel("performWindowDragWithEvent:"), event)
 						return
 					}
 				}
-				if err := w.surface.Pointer(ui.PointerEvent{X: p.X, Y: float64(w.height) - p.Y, Kind: kind, Button: int(event.Send(sel("buttonNumber")))}); err != nil {
+				flags := uint64(event.Send(sel("modifierFlags")))
+				handled, err := w.pointer(ui.PointerEvent{Clicks: clicks, Shift: flags&(1<<17) != 0, Ctrl: flags&(1<<18) != 0, Alt: flags&(1<<19) != 0, Command: flags&(1<<20) != 0, Super: flags&(1<<20) != 0, X: p.X, Y: float64(w.height) - p.Y, Kind: kind, Button: button})
+				if err != nil {
 					log.Print(err)
 				}
+				cursorName := map[string]string{"pointer": "pointingHandCursor", "text": "IBeamCursor", "resize-ew": "resizeLeftRightCursor", "resize-ns": "resizeUpDownCursor"}[w.surface.Cursor()]
+				if cursorName == "" || kind == "leave" {
+					cursorName = "arrowCursor"
+				}
+				objc.ID(objc.GetClass("NSCursor")).Send(sel(cursorName)).Send(sel("set"))
 				// Repaint only when input handling may have changed the frame;
 				// idle pointer moves over static content skip the full pass.
-				if w.surface.TakeDirty() {
+				if kind == "down" || kind == "up" || handled || w.surface.TakeDirty() {
 					repaint(w)
 				}
 			})
@@ -194,6 +215,11 @@ func runNative(ctx context.Context, options Options) error {
 				flags := uint64(event.Send(sel("modifierFlags")))
 				key := map[uint16]string{36: "Enter", 48: "Tab", 49: "Space", 51: "Backspace", 53: "Escape", 115: "Home", 116: "PageUp", 117: "Delete", 119: "End", 121: "PageDown", 123: "Left", 124: "Right", 125: "Down", 126: "Up", 109: "F10"}[code]
 				cmd := flags&(1<<20) != 0
+				if !up && cmd && code == 13 && w.content.HandleKey != nil {
+					w.content.HandleKey(ui.KeyEvent{Key: "W", Command: true, Super: true})
+					repaint(w)
+					return
+				}
 				if !up && cmd && code == 13 {
 					w.native.Send(sel("performClose:"), objc.ID(0))
 					return
@@ -225,26 +251,28 @@ func runNative(ctx context.Context, options Options) error {
 					repaint(w)
 					return
 				}
-				if !up && !cmd && flags&(1<<18) == 0 {
+				if !up && !cmd && flags&(1<<18) == 0 && key != "F10" {
 					if input, ok := w.surface.NativeText(); ok && input.Editable {
 						events := objc.ID(objc.GetClass("NSArray")).Send(sel("arrayWithObject:"), event)
+						w.interpretingKey = ui.KeyEvent{Shift: flags&(1<<17) != 0, Ctrl: flags&(1<<18) != 0, Alt: flags&(1<<19) != 0, Command: cmd, Super: cmd, Repeat: event.Send(sel("isARepeat")) != 0}
 						id.Send(sel("interpretKeyEvents:"), events)
+						w.interpretingKey = ui.KeyEvent{}
 						return
 					}
 				}
 				if key != "" {
-					if err := w.surface.Key(ui.KeyEvent{Key: key, Up: up, Shift: flags&(1<<17) != 0, Command: cmd, Ctrl: flags&(1<<18) != 0, Alt: flags&(1<<19) != 0, Super: cmd, Repeat: event.Send(sel("isARepeat")) != 0}); err != nil {
+					if err := w.key(ui.KeyEvent{Key: key, Up: up, Shift: flags&(1<<17) != 0, Command: cmd, Ctrl: flags&(1<<18) != 0, Alt: flags&(1<<19) != 0, Super: cmd, Repeat: event.Send(sel("isARepeat")) != 0}); err != nil {
 						log.Print(err)
 					}
 				}
-				if !up && !cmd && (key == "" || key == "Space") {
+				if !up && !cmd && flags&(1<<18) == 0 && (key == "" || key == "Space") {
 					chars := event.Send(sel("characters"))
 					text := objc.Send[string](chars, sel("UTF8String"))
-					if err := w.surface.TextInput(text); err != nil {
+					if err := w.textInput(text); err != nil {
 						log.Print(err)
 					}
 				}
-				if w.surface.TakeDirty() {
+				if w.content.HandleKey != nil || w.surface.TakeDirty() {
 					repaint(w)
 				}
 			})
@@ -279,11 +307,11 @@ func runNative(ctx context.Context, options Options) error {
 		{Cmd: sel("scrollWheel:"), Fn: wheel},
 		{Cmd: sel("mouseMoved:"), Fn: pointer("move")},
 		{Cmd: sel("mouseExited:"), Fn: pointer("leave")},
-		{Cmd: sel("rightMouseDown:"), Fn: pointer("down")},
-		{Cmd: sel("rightMouseUp:"), Fn: pointer("up")},
+		{Cmd: sel("rightMouseDown:"), Fn: pointer("down", 1)},
+		{Cmd: sel("rightMouseUp:"), Fn: pointer("up", 1)},
 		{Cmd: sel("mouseDown:"), Fn: pointer("down")}, {Cmd: sel("mouseDragged:"), Fn: pointer("move")}, {Cmd: sel("mouseUp:"), Fn: pointer("up")},
 		{Cmd: sel("keyDown:"), Fn: keyboard(false)}, {Cmd: sel("keyUp:"), Fn: keyboard(true)},
-	}, append(nativeTextMethods(repaint), canvasAccessibilityMethods()...)...))
+	}, append(append(nativeTextMethods(repaint), nativeEditMethods(repaint)...), canvasAccessibilityMethods()...)...))
 	if err != nil {
 		return err
 	}
@@ -309,6 +337,19 @@ func runNative(ctx context.Context, options Options) error {
 					return
 				}
 			})
+		}},
+		{Cmd: sel("windowShouldClose:"), Fn: func(_ objc.ID, _ objc.SEL, native objc.ID) bool {
+			allowed := false
+			guard(func() {
+				for _, w := range windows {
+					if w.native == native {
+						allowed = w.content.CanClose == nil || w.content.CanClose()
+						return
+					}
+				}
+				allowed = true
+			})
+			return allowed
 		}},
 		{Cmd: sel("windowWillClose:"), Fn: func(_ objc.ID, _ objc.SEL, n objc.ID) {
 			guard(func() {
@@ -359,7 +400,7 @@ func runNative(ctx context.Context, options Options) error {
 						w.textContext.Send(sel("discardMarkedText"))
 						w.discardingText = false
 						w.surface.SetActive(false)
-						_ = w.surface.Pointer(ui.PointerEvent{Kind: "cancel"})
+						_, _ = w.pointer(ui.PointerEvent{Kind: "cancel"})
 						repaint(w)
 					}
 				}
@@ -422,7 +463,9 @@ func runNative(ctx context.Context, options Options) error {
 						if apply != nil {
 							apply()
 						}
-						repaint(w)
+						if windows[w.view] == w {
+							repaint(w)
+						}
 					}
 					return nil
 				})
@@ -430,6 +473,29 @@ func runNative(ctx context.Context, options Options) error {
 					log.Printf("host background result: %v", err)
 				}
 			}()
+		}
+		services.NativeHandle = func() uintptr { return uintptr(w.native) }
+		services.Invalidate = func() {
+			if windows[w.view] == w {
+				repaint(w)
+			}
+		}
+		services.Show = func() {
+			if w.native != 0 {
+				w.native.Send(sel("deminiaturize:"), objc.ID(0))
+				w.native.Send(sel("makeKeyAndOrderFront:"), objc.ID(0))
+				app.Send(sel("activateIgnoringOtherApps:"), true)
+			}
+		}
+		services.Close = func() {
+			if w.native != 0 {
+				w.native.Send(sel("performClose:"), objc.ID(0))
+			}
+		}
+		services.SetTitle = func(title string) {
+			if w.native != 0 {
+				w.native.Send(sel("setTitle:"), stringID(title))
+			}
 		}
 		content, err := options.CreateWindow(id, dark, services)
 		if err != nil {
@@ -448,6 +514,9 @@ func runNative(ctx context.Context, options Options) error {
 			return err
 		}
 		w.width, w.height, w.surface = viewWidth, viewHeight, surface
+		if content.NativeContextMenus {
+			surface.SetContextMenuPresenter(func(items []ui.MenuItem, x, y float64) bool { return w.presentContextMenu(items, x, y, h) })
+		}
 		w.native = objc.ID(objc.GetClass("NSWindow")).Send(sel("alloc")).Send(sel("initWithContentRect:styleMask:backing:defer:"), rect{S: size{W: float64(viewWidth), H: float64(viewHeight)}}, uint64(1|2|4|8), uint64(2), false)
 		w.native.Send(sel("setCollectionBehavior:"), uint64(1<<7))
 		if content.MinWidth > 0 || content.MinHeight > 0 {
@@ -474,7 +543,17 @@ func runNative(ctx context.Context, options Options) error {
 				return err
 			}
 			w.web = web
-			web.HTML(content.WebView.HTML)
+			if content.WebView.URL != "" {
+				if err := web.LoadURL(content.WebView.URL); err != nil {
+					web.Close()
+					w.native.Send(sel("close"))
+					surface.Close()
+					content.close()
+					return err
+				}
+			} else {
+				web.HTML(content.WebView.HTML)
+			}
 			if content.WebView.OnStateReady != nil {
 				content.WebView.OnStateReady(ui.NewWebViewState(web))
 			}
@@ -550,8 +629,20 @@ func paint(w *window, h *Controller) error {
 			return err
 		}
 	}
-	if err := w.surface.Mount(w.content.View()); err != nil {
+	// Synchronous application actions may close this window while a native
+	// sheet's nested event loop is running. Do not mount or present afterward.
+	if windows[w.view] != w {
+		return nil
+	}
+	view := w.content.View()
+	if windows[w.view] != w {
+		return nil
+	}
+	if err := w.surface.Mount(view); err != nil {
 		return err
+	}
+	if w.content.AfterMount != nil {
+		w.content.AfterMount(w.surface)
 	}
 	w.surface.Advance(time.Since(w.start))
 	syncNativeInputFocus(w)

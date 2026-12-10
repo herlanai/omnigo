@@ -43,8 +43,8 @@ func TestGlassPaintIsOptInAndTranslucent(t *testing.T) {
 		if cool.RGBAAt(120, 52) == standard.RGBAAt(120, 52) || cool.RGBAAt(120, 52) == warm.RGBAAt(120, 52) {
 			t.Fatalf("dark=%v: glass surface did not differ from default paint or respond to its backdrop", dark)
 		}
-		if cool.RGBAAt(120, 18) == cool.RGBAAt(120, 35) {
-			t.Fatalf("dark=%v: missing glass edge highlight", dark)
+		if cool.RGBAAt(120, 16) == cool.RGBAAt(120, 35) || cool.RGBAAt(120, 35) != cool.RGBAAt(120, 78) {
+			t.Fatalf("dark=%v: expected a fine border around a uniform glass fill", dark)
 		}
 		if cool.RGBAAt(80, 134) != standard.RGBAAt(80, 134) {
 			t.Fatalf("dark=%v: glass paint changed the adjacent standard control", dark)

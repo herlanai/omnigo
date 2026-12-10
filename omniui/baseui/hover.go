@@ -7,6 +7,9 @@ type hoverOptions struct {
 	tooltip    bool
 }
 type hoverRuntime struct {
+	resumeOnMove                   bool
+	pointerDriven                  bool
+	pointerInside                  bool
 	open, waiting, want, dismissed bool
 	deadline                       time.Duration
 }
@@ -15,7 +18,7 @@ type hoverRuntime struct {
 // keyboard focus opens immediately. Escape dismisses until the anchor is left.
 func Tooltip(id, anchor, text string) *Element {
 	e := Popover(id, anchor, true, nil, Text(id+"/text", text)).Width(0).Padding(10).Role("tooltip")
-	e.hoverOptions = &hoverOptions{show: 500 * time.Millisecond, hide: 100 * time.Millisecond, tooltip: true}
+	e.hoverOptions = &hoverOptions{show: 500 * time.Millisecond, hide: 0, tooltip: true}
 	e.passive = true
 	return e
 }
@@ -98,10 +101,27 @@ func (s *Surface) syncHover() {
 			state = &hoverRuntime{}
 			s.hoverStates[e.id] = state
 		}
+		if e.hoverOptions.tooltip && s.tooltipsSuspended {
+			state.open = false
+			state.waiting = false
+			state.dismissed = true
+			continue
+		}
 		anchor, exists := s.index[e.anchor]
 		eligible := exists && !s.entries[anchor].disabled && s.inScope(s.entries[anchor]) && s.entries[anchor].clip.W > 0 && s.entries[anchor].clip.H > 0
 		focused := eligible && s.within(s.focus, e.anchor)
-		desired := eligible && (focused || s.pointerWithin(e.anchor))
+		if e.hoverOptions.tooltip {
+			focused = focused && s.focusVisible
+		}
+		pointerInside := eligible && s.pointerWithin(e.anchor)
+		state.pointerInside = pointerInside
+		if !pointerInside {
+			state.pointerDriven = false
+		}
+		if e.hoverOptions.tooltip && state.pointerDriven {
+			focused = false
+		}
+		desired := eligible && (focused || pointerInside)
 		if !e.hoverOptions.tooltip && eligible {
 			focused = focused || s.within(s.focus, e.id)
 			desired = desired || focused || s.pointerWithin(e.id)
@@ -207,4 +227,73 @@ func (s *Surface) NextWakeup() (time.Duration, bool) {
 		}
 	}
 	return delay, scheduled
+}
+
+// DismissTooltips closes noninteractive hints without disturbing focus or an
+// interactive HoverCard. Hosts call this when a native window loses activity.
+func (s *Surface) DismissTooltips() {
+	if s.closed {
+		return
+	}
+	changed := false
+	for _, e := range s.hoverCandidates {
+		if !e.hoverOptions.tooltip {
+			continue
+		}
+		state := s.hoverStates[e.id]
+		if state == nil {
+			state = &hoverRuntime{}
+			if s.hoverStates == nil {
+				s.hoverStates = map[string]*hoverRuntime{}
+			}
+			s.hoverStates[e.id] = state
+		}
+		changed = changed || state.open || state.waiting
+		state.open = false
+		state.waiting = false
+		state.dismissed = true
+	}
+	if changed {
+		s.touch()
+		s.relayout()
+	}
+}
+
+// A fresh pointer entry starts a new hover interaction even if keyboard focus
+// stayed on the same anchor while the pointer left the window.
+func (s *Surface) resumeTooltipPointerEntry() {
+	if s.tooltipsSuspended {
+		return
+	}
+	for _, e := range s.hoverCandidates {
+		if !e.hoverOptions.tooltip {
+			continue
+		}
+		if state := s.hoverStates[e.id]; state != nil && (state.resumeOnMove || !state.pointerInside) && s.pointerWithin(e.anchor) {
+			state.dismissed = false
+			state.resumeOnMove = false
+			state.pointerDriven = true
+		}
+	}
+}
+
+// SuspendTooltips suppresses hints throughout a native tracking loop without
+// changing control focus or HoverCards. Resuming keeps hints hidden until a
+// fresh pointer movement starts their ordinary show delay; leaving the anchor
+// is not required. Calls on a closed surface are harmless.
+func (s *Surface) SuspendTooltips(suspended bool) {
+	if s.closed || s.tooltipsSuspended == suspended {
+		return
+	}
+	s.tooltipsSuspended = suspended
+	s.DismissTooltips()
+	if !suspended {
+		for _, e := range s.hoverCandidates {
+			if e.hoverOptions.tooltip {
+				if state := s.hoverStates[e.id]; state != nil {
+					state.resumeOnMove = true
+				}
+			}
+		}
+	}
 }

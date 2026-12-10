@@ -179,6 +179,7 @@ func Collapsible(id, title string, open bool, change func(bool), children ...*El
 			change(!open)
 		}
 	}).Variant(Ghost)
+	trigger.label = title
 	trigger.alignStart = true
 	trigger.expanded = open
 	trigger.controls = id + "/content"
@@ -215,7 +216,12 @@ func Accordion(id string, items []AccordionItem, open map[string]bool, multiple 
 
 func Dialog(id, title string, open bool, close func(), children ...*Element) *Element {
 	header := Row(id+"/header", Heading(id+"/title", title, 3).Grow(1), Button(id+"/close", "Close", close).Variant(Ghost))
-	e := Card(id, append([]*Element{header}, children...)...).Padding(24).Gap(16).Width(440).Hidden(!open)
+	return Modal(id, title, open, close, append([]*Element{header}, children...)...)
+}
+
+// Modal provides native modal focus and dismissal with application-composed contents.
+func Modal(id, title string, open bool, close func(), children ...*Element) *Element {
+	e := Card(id, children...).Padding(24).Gap(16).Width(440).Hidden(!open)
 	e.kind = ModalKind
 	e.role = "dialog"
 	e.label = title
@@ -297,6 +303,9 @@ func Stepper(id, label string, value, min, max, step float64, change func(float6
 // CodeBlock preserves source bytes, blank lines and tabs in CopyText. Syntax
 // shaping, selection and incremental highlighting are not yet provided.
 type CodeBlockState struct {
+	// CopyIcon replaces the visible Copy caption with an accessible icon action.
+	// Nil preserves the default text button.
+	CopyIcon IconSource
 	Expanded bool
 	Scroll   ScrollState
 	// Wrap uses the shared rich text layout, preserving indentation and copy bytes.
@@ -316,7 +325,11 @@ func CodeBlock(id, title, source string, state *CodeBlockState, maxLines int, co
 	}
 	controls := []*Element{Text(id+"/title", title).FontSize(13).FontWeight(600).Grow(1)}
 	if copyText != nil {
-		controls = append(controls, Button(id+"/copy", "Copy", func() { copyText(source) }).Variant(Ghost).Size(ControlXS))
+		if state.CopyIcon == nil {
+			controls = append(controls, Button(id+"/copy", "Copy", func() { copyText(source) }).Variant(Ghost).Size(ControlXS))
+		} else {
+			controls = append(controls, IconButton(id+"/copy", "Copy", state.CopyIcon, func() { copyText(source) }).Variant(Ghost).Width(28).Height(28), Tooltip(id+"/copy-tooltip", id+"/copy", "Copy"))
+		}
 	}
 	if maxLines > 0 && len(lines) > maxLines {
 		label := "Expand"
@@ -369,6 +382,12 @@ func Meter(id, label string, value, min, max float64) *Element {
 }
 
 func inputTextInset(e *Element) float64 {
+	if e.inputInset != nil {
+		return *e.inputInset
+	}
+	if e.codeConfig != nil && e.codeConfig.Appearance != nil && e.codeConfig.Appearance.GutterWidth > 0 {
+		return e.codeConfig.Appearance.GutterWidth
+	}
 	if e.codeRows != nil {
 		return 52
 	}

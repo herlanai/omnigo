@@ -1,31 +1,100 @@
 package demos
 
 import (
+	"net/url"
+	"strings"
+
 	ui "github.com/herlanai/omnigo/omniui/baseui"
 	"github.com/herlanai/omnigo/omniui/plugins/markdown"
 )
 
 type markdownDemo struct {
-	state   markdown.State
-	source  *ui.TextBuffer
-	editing bool
-	wrap    bool
+	play         *markdownPlayback
+	unit         string
+	following    bool
+	feedback     string
+	state        markdown.State
+	editorHeight float64
+	anchor       string
+	editor       ui.CodeEditorState
+	split        ui.SplitState
+	editing      bool
+	wrap         bool
 }
 
-const markdownSample = "# Native Markdown\n\n阅读体验 · Native Go rendering\n\nReadable **strong text**, *emphasis*, `inline code` and an [interactive link](https://example.com/docs).\n\n> [!NOTE]\n> A native document with aligned tables, task indicators and wrapped code.\n\n## Checklist\n\n- [x] Read CommonMark and GFM\n- [x] Render 简体中文、繁體中文、日本語\n- [ ] Complete cross-block text selection\n\n| Feature | Alignment | Count |\n| :--- | :---: | ---: |\n| **Native controls** | Center | 128 |\n| Wrapped paragraphs with longer text | Center | 2,048 |\n\n```go\n// Toggle Wrap code to compare long lines.\nfunc greeting(name string) string {\n\treturn fmt.Sprintf(\"Hello, %s — welcome to a document rendered entirely with native Go controls.\", name)\n}\n```\n\n### Nested lists\n\n1. Edit the source\n   - Keep **inline formatting**\n   - Preserve the original code when copying\n2. Return to preview\n\n> A quotation keeps its own visual hierarchy.\n\n---\n\nA footnote reference[^1].\n\n[^1]: The source remains available for editing and copying.\n"
+var markdownUnits = []ui.Option{
+	{ID: "word", Label: "词"}, {ID: "character", Label: "字符"}, {ID: "sentence", Label: "句子"},
+	{ID: "line", Label: "行"}, {ID: "paragraph", Label: "段落"}, {ID: "immediate", Label: "即时"},
+}
+
+const markdownSample = "# 山间观测日志\n\n" +
+	"清晨六点，**第一束阳光**落在山脊上。我们记下了*风向*、温度和仪器编号 `R-04`。跳到[观测记录](#观测记录)。\n\n" +
+	"> 山谷里的雾还没散开，山顶已经能看清远处的步道。\n\n" +
+	"## 出发前\n\n- [x] 校准温度计\n- [ ] 回收山脚的记录仪\n\n" +
+	"1. 沿东侧步道上山\n   - 在林线处记录气温\n   - 在山脊处测量风速\n2. 将记录录入日志\n\n" +
+	"## 观测记录\n\n| 地点 | 风向 | 温度 |\n| :--- | :---: | ---: |\n| 林线 | 东北 | 8.4 °C |\n| 山脊 | 西北 | 5.1 °C |\n\n" +
+	"### 导出数据\n\n```go\nfunc writeReading(w io.Writer, station string, temp float64) error {\n\t_, err := fmt.Fprintf(w, \"station=%s temperature=%.1f°C instrument=R-04 location=east-ridge\\n\", station, temp)\n\treturn err\n}\n```\n\n---\n\n气温来自同一台记录仪。[^1]\n\n[^1]: 每次读数均在背阴处静置两分钟后采集。\n"
 
 func (d *Demo) markdownContent() *ui.Element {
 	if d.markdown == nil {
-		d.markdown = &markdownDemo{source: ui.NewTextBuffer(markdownSample)}
+		text := ui.NewTextBuffer(markdownSample)
+		text.Select(0, 0)
+		d.markdown = &markdownDemo{unit: "word", editorHeight: 590, editor: ui.CodeEditorState{Text: text}, split: ui.SplitState{Fraction: .5, MinFirst: 160, MinSecond: 160}}
 	}
 	m := d.markdown
-	controls := ui.Row("md/controls", ui.Button("md/edit", "Edit / preview", func() { m.editing = !m.editing }).Variant(ui.Outline), ui.Button("md/append", "Append text", func() { m.source.Set(m.source.String() + "\nNew **streamed** paragraph.\n") }).Variant(ui.Outline), ui.Checkbox("md/wrap", "Wrap code", m.wrap, func(v bool) { m.wrap = v }), ui.Button("md/copy", "Copy Markdown", func() { d.copyText(m.source.String()) }).Variant(ui.Outline), ui.Button("md/reset", "Reset", func() { m.source.Set(markdownSample); m.state.Reset() }).Variant(ui.Outline))
+	source := m.editor.Text
+	copySource := func(value string) { d.copyText(value); m.feedback = d.Message }
+	controls := ui.Row("md/controls",
+		ui.Button("md/stream", "流式重播", func() {
+			m.editing, m.following = false, true
+			m.feedback = ""
+			*d.Scroll = ui.ScrollState{}
+			m.state.Reset()
+			m.replay(d.RunTask)
+		}).Disabled(d.RunTask == nil),
+		ui.Tabs("md/unit", "显示单位", m.unit, markdownUnits, func(v string) { m.unit = v }),
+		ui.Checkbox("md/wrap", "代码换行", m.wrap, func(v bool) { m.wrap = v }),
+		ui.Toggle("md/edit", "编辑与预览", m.editing, func(v bool) {
+			m.stopPlayback()
+			m.editing, m.following = v, false
+			m.feedback = ""
+		}),
+	).Gap(10).BoxLayout(ui.BoxLayout{AlignItems: ui.BoxCenter})
+	document := source.String()
+	if m.play != nil {
+		document = m.play.source[:m.play.visible]
+	}
+	anchor := m.anchor
+	m.anchor = ""
+	view, err := m.state.View("md/document", document, markdown.Options{WrapCode: m.wrap, RevealHeading: anchor, OnLink: func(v string) {
+		if fragment, ok := strings.CutPrefix(v, "#"); ok {
+			m.anchor, _ = url.PathUnescape(fragment)
+			return
+		}
+		m.feedback = "链接：" + v
+	}, OnCopyCode: copySource})
+	if err != nil {
+		view = ui.Text("md/error", err.Error()).Role("alert")
+	}
+	var body *ui.Element
 	if m.editing {
-		return ui.Column("demo", controls, ui.Textarea("md/source", "Markdown source", m.source).Height(460))
+		editor := ui.CodeEditor("md/source", &m.editor, ui.CodeEditorOptions{Language: "text", Label: "Markdown 源码", SoftWrap: true, HideStatus: true, Height: m.editorHeight})
+		actions := ui.Row("md/actions",
+			ui.Button("md/append", "追加段落", func() { source.Set(source.String() + "\n新的**观测记录**。\n") }).Variant(ui.Outline),
+			ui.Button("md/copy", "复制 Markdown", func() { copySource(source.String()) }).Variant(ui.Outline),
+			ui.Button("md/reset", "还原示例", func() {
+				source.Set(markdownSample)
+				source.Select(0, 0)
+				m.state.Reset()
+				*d.Scroll = ui.ScrollState{}
+				m.editor.Scroll = ui.ScrollState{}
+			}).Variant(ui.Outline)).Gap(8)
+		left := ui.Column("md/left", actions, editor.Grow(1)).Gap(8)
+		body = ui.Resizable("md/split", &m.split, false, left, ui.ScrollArea("md/scroll", d.Scroll, view)).Width(0)
+	} else {
+		page := ui.Column("md/page", view).Padding(20).BoxLayout(ui.BoxLayout{FillWidth: true, MaxWidth: 760})
+		reading := ui.Column("md/reading", page).BoxLayout(ui.BoxLayout{AlignItems: ui.BoxCenter})
+		body = ui.ScrollArea("md/scroll", d.Scroll, reading).FollowTail(m.following)
 	}
-	view, e := m.state.View("md/document", m.source.String(), markdown.Options{WrapCode: m.wrap, OnLink: func(v string) { d.Message = "Link callback: " + v }, OnCopyCode: d.copyText})
-	if e != nil {
-		return ui.Column("demo", controls, ui.Text("md/error", e.Error()).Role("alert"))
-	}
-	return ui.Column("demo", controls, ui.ScrollArea("md/scroll", d.Scroll, view).Height(460))
+	return ui.Column("root", controls, body.Grow(1), ui.Text("md/feedback", m.feedback).Role("status").Muted(true).Hidden(m.feedback == "")).Padding(16).Gap(12)
 }

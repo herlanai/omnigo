@@ -50,6 +50,47 @@ func Window(key string, dark bool, services host.WindowServices) (host.ContentWi
 		d.AppearanceDirty = false
 		return nil
 	}
+	if key == "plugin/terminal" {
+		content.Title, content.Width, content.Height = "Terminal", 900, 600
+		content.DragRegion, content.TitleBarHidden = "", nil
+		d.pluginContent()
+		t := d.plugins.terminal
+		t.setTitle, t.onExit = services.SetTitle, services.Close
+		t.fit(900, 600)
+		content.BeforeRender = func(s *ui.Surface) error {
+			if r, ok := s.Bounds("root"); ok {
+				t.fit(r.W, r.H)
+			}
+			return nil
+		}
+		started := false
+		content.AfterMount = func(s *ui.Surface) {
+			if !started {
+				started = true
+				t.start(d.RunTask)
+			}
+			if t.focus {
+				s.Focus("terminal/view")
+				t.focus = false
+			}
+		}
+	}
+	if key == "markdown" {
+		content.Title, content.Width, content.Height = "Markdown", 960, 720
+		content.MinWidth, content.MinHeight = 620, 360
+		before := content.BeforeRender
+		content.BeforeRender = func(s *ui.Surface) error {
+			if d.markdown != nil {
+				if pane, ok := s.Bounds("md/split"); ok {
+					if actions, ok := s.Bounds("md/actions"); ok {
+						d.markdown.editorHeight = max(60, pane.H-actions.H-8)
+					}
+				}
+			}
+			return before(s)
+		}
+		content.DragRegion, content.TitleBarHidden = "", nil
+	}
 	if key == "web-view" {
 		d.webDemo = &webViewDemo{zoom: 1, dark: dark}
 		content.WebView = &host.WebViewOptions{HTML: webDocument(0, dark)}

@@ -1,0 +1,101 @@
+package baseui
+
+import "unicode/utf8"
+
+func (s *Surface) codePoint(item entry, x, y float64) int {
+	e := item.element
+	source := e.buffer.String()
+	metrics := s.textSurface(e)
+	rows := codeRowsAt(e, source, item.bounds.W, metrics)
+	row := max(0, min(len(rows)-1, int((y-item.bounds.Y-codeTextTop(e))/codeLineHeight(e, metrics))))
+	start, end := rows[row].Start, rows[row].End
+	local := x - item.bounds.X - inputTextInset(e)
+	left := 0.0
+	for at := start; at < end; {
+		_, n := utf8.DecodeRuneInString(source[at:])
+		right := codeTextWidth(metrics, source[start:at+n])
+		if local < (left+right)/2 {
+			return e.buffer.Snapshot().RuneOffset(at)
+		}
+		left = right
+		at += n
+	}
+	return e.buffer.Snapshot().RuneOffset(end)
+}
+func codeSelectionUnit(source []rune, at, unit int) (int, int) {
+	if unit >= 3 {
+		start, end := codeLineRange(source, at)
+		if end < len(source) {
+			end++
+		}
+		return start, end
+	}
+	if at == len(source) && at > 0 {
+		at--
+	}
+	if len(source) == 0 {
+		return 0, 0
+	}
+	class := codeWord(source[at])
+	a, z := at, at+1
+	for a > 0 && codeWord(source[a-1]) == class {
+		a--
+	}
+	for z < len(source) && codeWord(source[z]) == class {
+		z++
+	}
+	return a, z
+}
+func (s *Surface) codePointerDown(item entry, ev PointerEvent) bool {
+	if item.element.codeConfig == nil {
+		return false
+	}
+	state := item.element.codeConfig.foldState
+	if state == nil {
+		return false
+	}
+	state.pointerUnit = 0
+	if ev.Clicks < 2 {
+		return false
+	}
+	state.pointerUnit = min(3, ev.Clicks)
+	at := s.codePoint(item, ev.X, ev.Y)
+	a, z := codeSelectionUnit([]rune(state.Text.String()), at, state.pointerUnit)
+	state.pointerStart, state.pointerEnd = a, z
+	state.Text.Select(a, z)
+	state.goalValid = false
+	s.touch()
+	return true
+}
+func (s *Surface) codePointerDrag(item entry, x, y float64) bool {
+	if item.element.codeConfig == nil {
+		return false
+	}
+	state := item.element.codeConfig.foldState
+	if state == nil || state.pointerUnit < 2 {
+		return false
+	}
+	at := s.codePoint(item, x, y)
+	a, z := codeSelectionUnit([]rune(state.Text.String()), at, state.pointerUnit)
+	if at < state.pointerStart {
+		state.Text.Select(state.pointerEnd, a)
+	} else {
+		state.Text.Select(state.pointerStart, z)
+	}
+	s.touch()
+	return true
+}
+func (s *Surface) codeContextSelection(item entry, x, y float64) bool {
+	if item.element.codeConfig == nil || item.element.buffer == nil {
+		return false
+	}
+	at := s.codePoint(item, x, y)
+	b := item.element.buffer
+	a, z := b.Selection()
+	if at < min(a, z) || at > max(a, z) || a == z {
+		b.Select(at, at)
+	}
+	s.changeFocus(item.element.id)
+	s.touch()
+	return true
+}

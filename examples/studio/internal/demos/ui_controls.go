@@ -32,6 +32,8 @@ type uiControlDemo struct {
 	rangeValue    ui.RangeSliderState
 	rating        int
 	bold          bool
+
+	editorWrap, editorReadOnly bool
 }
 
 func (d *Demo) uiControlContent() *ui.Element {
@@ -79,7 +81,11 @@ func (d *Demo) uiControlContent() *ui.Element {
 		if s.editor.Text == nil {
 			s.editor.Text = ui.NewTextBuffer("package main\n\nimport \"fmt\"\n\nfunc main() {\n    // Native Go editor\n    fmt.Println(\"Hello, OmniGo\")\n}\n")
 		}
-		return ui.CodeEditor("editor", &s.editor, ui.CodeEditorOptions{Language: "go", Height: 260, OnChange: func(string) { d.Message = "Edited Go source" }})
+		return ui.Column("editor/demo", ui.Row("editor/tools",
+			ui.Checkbox("editor/wrap", "自动换行", s.editorWrap, func(v bool) { s.editorWrap = v }),
+			ui.Checkbox("editor/readonly", "只读", s.editorReadOnly, func(v bool) { s.editorReadOnly = v }),
+			ui.Text("editor/help", "⌘/ 或 Ctrl+/ 切换行注释").Muted(true)).Gap(16).BoxLayout(ui.BoxLayout{AlignItems: ui.BoxCenter}),
+			ui.CodeEditor("editor", &s.editor, ui.CodeEditorOptions{Language: "go", SoftWrap: s.editorWrap, ReadOnly: s.editorReadOnly, Height: 320})).Gap(10)
 	case "richtext-editor":
 		if s.rich == nil {
 			s.rich = ui.NewRichEditor("Select some text, then apply bold or italic. Formatting and text share undo history.")

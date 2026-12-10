@@ -3,7 +3,10 @@
 package host
 
 import (
+	"encoding/json"
 	"fmt"
+	"net/url"
+	"unsafe"
 
 	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
@@ -95,4 +98,62 @@ func (w *embeddedWeb) SetZoom(value float64) {
 	if !w.closed && value >= 0.5 && value <= 2 {
 		w.web.Send(sel("setPageZoom:"), value)
 	}
+}
+
+// LoadURL navigates an isolated WKWebView without privileged application bridges.
+func (w *embeddedWeb) LoadURL(raw string) error {
+	if w.closed {
+		return fmt.Errorf("webview closed")
+	}
+	u, e := url.Parse(raw)
+	if e != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
+		return fmt.Errorf("webview: absolute HTTP(S) URL required")
+	}
+	target := objc.ID(objc.GetClass("NSURL")).Send(sel("URLWithString:"), stringID(raw))
+	request := objc.ID(objc.GetClass("NSURLRequest")).Send(sel("requestWithURL:"), target)
+	w.web.Send(sel("loadRequest:"), request)
+	return nil
+}
+func (w *embeddedWeb) Reload() {
+	if !w.closed {
+		w.web.Send(sel("reloadFromOrigin"))
+	}
+}
+
+// Evaluate invokes done on the UI thread and never retains the returned native object.
+func (w *embeddedWeb) Evaluate(script string, done func(any, error)) {
+	if w.closed {
+		done(nil, fmt.Errorf("webview closed"))
+		return
+	}
+	block := objc.NewBlock(func(_ objc.Block, value, problem objc.ID) {
+		if problem != 0 {
+			done(nil, fmt.Errorf("javascript: %s", objc.Send[string](problem.Send(sel("localizedDescription")), sel("UTF8String"))))
+			return
+		}
+		if value == 0 {
+			done(nil, nil)
+			return
+		}
+		wrapped := objc.ID(objc.GetClass("NSArray")).Send(sel("arrayWithObject:"), value)
+		var nativeError objc.ID
+		data := objc.ID(objc.GetClass("NSJSONSerialization")).Send(sel("dataWithJSONObject:options:error:"), wrapped, uint64(0), &nativeError)
+		if data == 0 {
+			done(nil, fmt.Errorf("javascript: result is not JSON serializable"))
+			return
+		}
+		n := int(data.Send(sel("length")))
+		ptr := objc.Send[unsafe.Pointer](data, sel("bytes"))
+		bytes := append([]byte(nil), unsafe.Slice((*byte)(ptr), n)...)
+		var result []any
+		if e := json.Unmarshal(bytes, &result); e != nil {
+			done(nil, e)
+		} else if len(result) == 1 {
+			done(result[0], nil)
+		} else {
+			done(nil, nil)
+		}
+	})
+	w.web.Send(sel("evaluateJavaScript:completionHandler:"), stringID(script), block)
+	block.Release()
 }

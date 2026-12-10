@@ -9,6 +9,9 @@ func ActionRow(id, label string, action func(), children ...*Element) *Element {
 	hovered := false
 	e.onHover = func(ev PointerEvent, _ Rect) { hovered = ev.Kind != "cancel" }
 	e.paint = func(p *Painter, r Rect) {
+		if e.surfacePainter != nil {
+			return
+		}
 		c := p.Theme().Surface
 		if hovered {
 			c = p.Theme().Hover

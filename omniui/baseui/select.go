@@ -63,6 +63,7 @@ func Select(id, label string, state *SelectState, options []Option, onChange ...
 			}
 		}).Variant(Ghost).Disabled(o.Disabled).Role("option")
 		row.selected = o.ID == state.Value
+		row.menuStyled = true
 		row.alignStart = true
 		row.FontWeight(400)
 		row.OnKey(func(ev KeyEvent) bool {
@@ -86,7 +87,9 @@ func Select(id, label string, state *SelectState, options []Option, onChange ...
 		children = append(children, Text(id+"/empty", "No options"))
 	}
 	viewport := ScrollArea(id+"/scroll", &state.scroll, children...).Height(min(280, float64(max(1, len(options)))*40)).Gap(2)
+	viewport.menuStyled = true
 	popup := Popover(id+"/popup", trigger.id, state.Open, func() { state.Open = false }, viewport).Padding(6).Role("listbox")
+	popup.menuStyled = true
 	if first >= 0 {
 		popup.AutoFocus(id + "/option/" + options[first].ID)
 	}
@@ -170,6 +173,7 @@ func Combobox(id, label string, state *ComboboxState, options []Option, change f
 	for i, o := range filtered {
 		row := Button(id+"/option/"+o.ID, o.Label, func() { selectOption(o) }).Variant(Ghost).Disabled(o.Disabled).Role("option")
 		row.selected = i == active
+		row.menuStyled = true
 		row.alignStart = true
 		row.FontWeight(400)
 		rows = append(rows, row)
@@ -178,7 +182,9 @@ func Combobox(id, label string, state *ComboboxState, options []Option, change f
 		rows = append(rows, Text(id+"/empty", "No results found."))
 	}
 	viewport := ScrollArea(id+"/scroll", &state.scroll, rows...).Height(min(280, float64(max(1, len(rows)))*40)).Gap(2)
+	viewport.menuStyled = true
 	popup := Popover(id+"/popup", input.id, state.Open, func() { state.Open = false }, viewport).Padding(6).Role("listbox").AutoFocus(input.id)
+	popup.menuStyled = true
 	popup.allowAnchorFocus = true
 	if active >= 0 {
 		if state.lastActive != filtered[active].ID {

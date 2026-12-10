@@ -28,6 +28,19 @@ func digits(text string) string {
 	return b.String()
 }
 func (s *Surface) replaceInput(e *Element, text string) {
+	if e.inputMethod {
+		e.buffer.CancelComposition()
+		e.buffer.Set("")
+		if e.onText != nil {
+			if id := e.onText(text, s.now); id != "" {
+				s.Focus(id)
+			}
+		}
+		return
+	}
+	if e.codeConfig != nil && e.codeConfig.OnTextInput != nil && e.codeConfig.OnTextInput(text) {
+		return
+	}
 	if e.kind == InputKind {
 		text = strings.ReplaceAll(strings.ReplaceAll(text, "\n", ""), "\r", "")
 	}

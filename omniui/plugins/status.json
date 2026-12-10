@@ -273,12 +273,12 @@
       "implemented": [
         "Real macOS/Linux PTY child process, IO, resize, cancel and exit cleanup",
         "Bounded VT screen: chunked UTF-8, cursor movement, erase, SGR 16/256/RGB colors, alternate screen and resize",
-        "Native monospace viewport with committed text and basic key input"
+        "Focusable viewport with bounded scrollback, selection and IME preedit; Studio opens a login shell, resizes its PTY and follows its OSC title"
       ],
       "remaining": [
-        "Wide/combining characters, full VT modes and query responses, scroll regions and reflow",
-        "Selection, search, scrollback viewport, IME preedit, mouse reports and advanced key modes",
-        "Windows ConPTY and native interactive shell acceptance"
+        "Complete grapheme segmentation, VT modes and resize reflow",
+        "Search, mouse reporting and advanced keyboard protocols",
+        "Windows ConPTY and full-screen terminal app compatibility"
       ],
       "evidence": [
         "omniui/plugins/terminal/pty_unix_test.go",

@@ -25,24 +25,24 @@ func PanelWithMaterial(id string, material Material, children ...*ui.Element) *u
 
 // Panel groups content on a glass surface. Children keep their own appearance.
 func Panel(id string, children ...*ui.Element) *ui.Element {
-	return ui.Card(id, children...).Padding(20).Gap(14).CornerRadius(24).WithSurfacePainter(paint, false)
+	return ui.Card(id, children...).Padding(20).Gap(14).CornerRadius(14).WithSurfacePainter(paint, false)
 }
 
 // Button defaults to a neutral glass finish. Use ui.Primary for a filled action.
 func Button(id, label string, action func()) *ui.Element {
-	return ui.Button(id, label, action).Variant(ui.Outline).CornerRadius(32).WithSurfacePainter(paint, false)
+	return ui.Button(id, label, action).Variant(ui.Outline).CornerRadius(7).WithSurfacePainter(paint, false)
 }
 
 func Badge(id, label string) *ui.Element {
-	return ui.Badge(id, label).Variant(ui.Outline).CornerRadius(32).WithSurfacePainter(paint, false)
+	return ui.Badge(id, label).Variant(ui.Outline).CornerRadius(7).WithSurfacePainter(paint, false)
 }
 
 func Input(id, label string, buffer *ui.TextBuffer) *ui.Element {
-	return ui.Input(id, label, buffer).CornerRadius(32).WithSurfacePainter(paint, false)
+	return ui.Input(id, label, buffer).CornerRadius(7).WithSurfacePainter(paint, false)
 }
 
 func Textarea(id, label string, buffer *ui.TextBuffer) *ui.Element {
-	return ui.Textarea(id, label, buffer).CornerRadius(16).WithSurfacePainter(paint, false)
+	return ui.Textarea(id, label, buffer).CornerRadius(8).WithSurfacePainter(paint, false)
 }
 
 func Checkbox(id, label string, checked bool, change func(bool)) *ui.Element {
@@ -72,5 +72,5 @@ func Select(id, label string, state *ui.SelectState, options []ui.Option, change
 // Dialog applies the glass material to the panel. Supply glass controls for
 // any actions or fields that should also use the glass finish.
 func Dialog(id, title string, open bool, close func(), children ...*ui.Element) *ui.Element {
-	return ui.Dialog(id, title, open, close, children...).CornerRadius(24).WithSurfacePainter(paint, false)
+	return ui.Dialog(id, title, open, close, children...).CornerRadius(14).WithSurfacePainter(paint, false)
 }

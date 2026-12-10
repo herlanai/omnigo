@@ -28,7 +28,7 @@ func lines(s string) []string {
 // exceed the Myers budget become one coarse replacement, indicated by Coarse.
 func Compare(old, next string) Result {
 	a, b := lines(old), lines(next)
-	r := Result{OldLines: a, NewLines: b}
+	r := Result{OldLines: a, NewLines: b, Rows: make([]Row, 0, max(len(a), len(b)))}
 	prefix := 0
 	for prefix < len(a) && prefix < len(b) && a[prefix] == b[prefix] {
 		prefix++

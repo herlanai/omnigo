@@ -19,7 +19,7 @@ const (
 // strings stop at the line boundary, exactly as Go's scanner does.
 func scanCodeLine(line string, before lexicalState, language string) ([]codeRun, lexicalState) {
 	if language != "go" {
-		return []codeRun{{line, 0}}, lexNormal
+		return scanLanguageLine(line, before, language)
 	}
 	prefix := ""
 	if before == lexComment {
@@ -40,17 +40,7 @@ func scanCodeLine(line string, before lexicalState, language string) ([]codeRun,
 		if tok == token.EOF {
 			break
 		}
-		style := 0
-		switch {
-		case tok.IsKeyword():
-			style = 1
-		case tok == token.STRING || tok == token.CHAR:
-			style = 2
-		case tok == token.COMMENT:
-			style = 3
-		case tok == token.INT || tok == token.FLOAT || tok == token.IMAG:
-			style = 4
-		}
+		style := goCodeTokenStyle(tok, lit, source[min(len(source), file.Offset(pos)+len(lit)):])
 		start := file.Offset(pos)
 		length := len(lit)
 		if length == 0 {
@@ -100,6 +90,19 @@ func scanCodeLine(line string, before lexicalState, language string) ([]codeRun,
 func incrementalCode(old codeEditorCache, text, language string) codeEditorCache {
 	lines := strings.Split(text, "\n")
 	next := codeEditorCache{valid: true, language: language, lineCount: len(lines), lines: lines, rows: make([][]codeRun, len(lines)), states: make([]lexicalState, len(lines)), widths: make([]int, len(lines)), width: 400}
+	// Plain text has no lexical state. A single run arena references only the
+	// current document; rebuilding it avoids one clone/allocation per line and
+	// never retains obsolete snapshots through incrementally reused runs.
+	if language == "" || language == "text" {
+		arena := make([]codeRun, len(lines))
+		for i, line := range lines {
+			arena[i] = codeRun{text: line}
+			next.rows[i] = arena[i : i+1 : i+1]
+			next.widths[i] = utf8.RuneCountInString(line)
+			next.width = max(next.width, float64(next.widths[i])*9+64)
+		}
+		return next
+	}
 	prefix, suffix := 0, 0
 	if old.valid && old.language == language {
 		for prefix < min(len(lines), len(old.lines)) && lines[prefix] == old.lines[prefix] {

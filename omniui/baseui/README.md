@@ -303,3 +303,25 @@ Go 窗口的系统红绿灯由宿主负责。应用通过根包的
 `TitleBarHidden` 启用原生按钮，不需要导入 purego/objc。
 WindowButtons 仅在 macOS 隐藏标题栏时重排，恢复标题栏后返回原生位置。
 位置单位为内容区 DIP，Top 从内容区顶边计算；nil 保持原先隐藏按钮的行为。
+
+## 保留应用既有外观
+
+应用可通过公开样式参数保留原界面，不必采用控件的默认外观：
+
+- `Theme.FontFamily = "system-ui"` 在 macOS 使用原生系统字体与实际字重；代码/终端的 `FontFamily: "system-monospace"` 使用系统等宽字体。CoreText 提供字形指标、遮罩与中文回退，最终仍由 Go 画布合成；这不是完整字符串整形或所有输入源的验收。其他平台保留可用字体回退。
+- `CodeEditorOptions.Appearance` 指定文档背景、行号、选区、光标、缩进线及 gutter/padding，采用无表单边框的文档外观。`HideStatus` 允许应用自行提供状态栏。Tab 显示与光标/命中/IME 共用列宽计算，源文本中的 Tab 保留。
+- `Painter.StrokeEdges` 提供逐边边框；滚动容器也执行应用的 surface painter。`OverlayScrollbars` 与 `AutoHideScrollbars` 为显式选项，不改变通用滚动区默认值。
+- `Modal` 提供无内置标题的模态容器，`Backdrop` 可自定义遮罩；应用组合标题与关闭按钮。`InputTextInset` 同时影响文字、光标和 IME 几何，避免仅修改绘制导致裁切。
+- `CodeBlockState.CopyIcon` 可选择带无障碍名称与提示的图标复制按钮；nil 保留默认文字按钮。
+
+原生字体缓存限制单个 face 的字形数量和遮罩内存；关闭 face 时释放本机字体资源。系统字体保持在用户机器上，不随应用重新分发。
+
+### 文档展示与迁移交互回归
+
+`SelectableText(id, label, buffer)` 显示无输入框装饰的只读文档文字，按字体和换行自动测量高度；调用方保留 `TextBuffer`，使重建视图后选择与复制仍有效。它支持比例字体、中文、明暗主题和跨换行拖选，避免把展示文字当作固定高度的 `Textarea`。文字分行仍按字形宽度处理，不代表完整复杂文字整形。
+
+自定义标题栏的拖拽命中必须排除交互子控件；完整窗口事件验证与 `Surface` 控件测试分别进行。可见性或状态布尔值的断言不能替代原生鼠标、右键、键盘修饰键和窗口缩放验证。
+
+`Canvas(...).InputMethod(buffer, caret)` 为终端等外部文本模型接入原生输入法：`buffer` 跨帧保留预编辑，`caret` 是画布内的候选锚点，画布负责绘制预编辑；确认后通过 `OnTextInput` 交付一次并清空临时文本。取消不交付。`OnPaste` 可单独处理剪贴板协议，防止把中文确认文本误作括号粘贴；未设置时粘贴仍走普通文本编辑路径。
+
+自定义控件可以通过 `OnPointer` 接收带捕获的主指针事件，并通过 `OnCopySelection` 向原生剪贴板提供已提交的选择文本；这两个接口用于终端选区，不将终端屏幕内容伪装成可编辑缓冲区。

@@ -63,6 +63,8 @@ func supportedEffort(model ModelOption, effort string) string {
 }
 
 type ModelSelectorOptions struct {
+	Compact     bool
+	FontSize    float64
 	Placeholder string
 	Disabled    bool
 }
@@ -153,6 +155,12 @@ func ModelSelector(id string, state *ModelSelectorState, models []ModelOption, c
 	} else {
 		pick.children[0].Disabled(true)
 	}
+	if config.Compact {
+		pick.children[0].Height(32).FontWeight(400).CornerRadius(16)
+	}
+	if config.FontSize > 0 {
+		pick.children[0].FontSize(config.FontSize)
+	}
 	children := []*Element{pick}
 	var current *ModelOption
 	for i := range models {
@@ -182,7 +190,7 @@ func ModelSelector(id string, state *ModelSelectorState, models []ModelOption, c
 			}
 		}).Disabled(m.Disabled))
 	}
-	return Row(id, children...).Role("group").Label("Model and effort").Disabled(config.Disabled)
+	return Row(id, children...).Gap(8).Role("group").Label("Model and effort").Disabled(config.Disabled)
 }
 
 type PromptAttachment struct{ ID, Name, Path, Description string }

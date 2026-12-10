@@ -52,7 +52,7 @@ macOS arm64 输出 `build/studio/Omni Studio.app`、`build/studio/omnigo-studio-
 
 新增消息、工作流、问卷/确认、来源、模型/输入框、导航、图表、抽屉和通知演示全部使用 Go 控件。86 项均为 partial，0 pending 不表示完整对齐；高级缺口仍在审计清单中。通知窗口后台暂停已接入 macOS key-window 事件，系统 IME/辅助技术及真实窗口全状态验收尚未完成。
 
-Terminal 演示现提供 Pending/Running/Success/Failure 切换及输出折叠；Terminal 和 CodeBlock 的 Copy 动作接入 macOS 文本剪贴板。`plugin/terminal` 是另一个尚未实现的 PTY/VT 插件，不再映射到 Forma Terminal 的日志演示。其他插件也只允许显式演示映射。
+Terminal 演示现提供 Pending/Running/Success/Failure 切换及输出折叠；Terminal 和 CodeBlock 的 Copy 动作接入 macOS 文本剪贴板。打开插件分类的 `plugin/terminal` 会在用户主目录启动登录 shell，键盘焦点直接进入真实 PTY。窗口缩放会更新终端行列数，shell 可以设置窗口标题，输入 `exit` 会关闭该演示窗口。Markdown 打开时显示完整示例；点击「流式重播」可按词、字符、句子、行、段落或收到的数据块显示当前文档。可切换代码换行，或在「编辑与预览」中拖动分栏并实时编辑；Code editor 支持用 ⌘/ 或 Ctrl+/ 批量切换选中行的注释。
 
 插件实现统一位于 `omniui/plugins`，Studio 清单从其 `status.json` 生成。新增可运行的 Borderbeam、Glass、Scene3D、Game 演示，以及原有 Loading。网络、数据库、PTY 等服务插件的部分实现不会被显示为同名基础控件演示。16 项均为 partial，Chromium 的 CEF 宿主现已直接移植并通过 macOS 浏览器实测，Windows 原生验收及 Linux 宿主仍未完成；Terminal 尚未提供完整 VT 视口。
 

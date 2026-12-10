@@ -93,3 +93,13 @@ func (a *Application) Activate(ctx context.Context) (<-chan error, error) {
 	}
 	return h.Activate(ctx)
 }
+
+// Dispatch schedules an application callback on the UI goroutine. Never wait
+// for the result from another UI callback.
+func (a *Application) Dispatch(ctx context.Context, fn func() error) (<-chan error, error) {
+	h := a.host.Load()
+	if h == nil {
+		return nil, ErrNotReady
+	}
+	return h.Post(ctx, fn)
+}

@@ -29,7 +29,10 @@ type TextBuffer struct {
 
 func NewTextBuffer(text string) *TextBuffer {
 	b := &TextBuffer{}
-	b.text = strings.ToValidUTF8(text, "�")
+	b.text = text
+	if !utf8.ValidString(text) {
+		b.text = strings.ToValidUTF8(text, "�")
+	}
 	b.document = rope.New(b.text)
 	b.anchor = b.document.Summary().Runes
 	b.caret = b.anchor

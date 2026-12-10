@@ -1,6 +1,6 @@
 # OmniUI Glass 控件
 
-`glass` 是可单独导入的 Go 控件包。它借鉴 [Glisse](https://github.com/0kzh/glisse) 的半透明材质、胶囊轮廓和方向性亮边。可以在一个布局里同时使用 `glass` 和 `baseui`。
+`glass` 是可单独导入的 Go 控件包。其半透明材质最初借鉴了 [Glisse](https://github.com/0kzh/glisse)。当前控件使用均匀填色、细边框和小圆角。可以在一个布局里同时使用 `glass` 和 `baseui`。
 
 ```go
 import (
@@ -36,11 +36,11 @@ view := func() *ui.Element {
 | 浏览与辅助 | `Breadcrumb`、`Pagination`、`ContextMenu`、`HoverCard` |
 | 数值 | `Slider`、`Progress` |
 
-`PanelWithMaterial` 提供 `Regular`（磨砂）、`Clear`（清透折射）和 `Opaque`（实色）三种材质，可按应用的透明度偏好选择。
+`PanelWithMaterial` 提供 `Regular`（磨砂）、`Clear`（清透）和 `Opaque`（实色）三种材质，可按应用的透明度偏好选择。
 
 `Panel` 和 `Dialog` 的子控件各自决定外观。`SegmentedControl` 和 `Select` 也会为自己创建的选项绘制玻璃材质。布局、键盘导航、文本编辑和无障碍语义由 `baseui` 提供。
 
-材质根据当前 Surface 主题自动选择明暗配色，并在 Go CPU 渲染器中将渐变色和亮边与已绘制背景做 alpha 合成。现阶段的光学效果包括透明度和边缘高光，面板和弹层会采样当前 Go 画布，做分离式模糊并沿圆角边缘偏移采样，形成折射效果。超过画布快照预算时使用半透明渐变。建议将材质用于有明暗变化的背景，文字和暗色版式沿用当前主题的前景色。
+磨砂面板会采样并模糊当前 Go 画布，再叠加主题底色。清透面板直接透出背景细节，实色面板使用主题表面色。滑块和进度条使用 4 DIP 细轨道，滑块的交互范围沿用基础控件。
 
 ```sh
 CGO_ENABLED=0 go run ./examples/glass-gallery

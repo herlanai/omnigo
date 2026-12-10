@@ -84,11 +84,20 @@ func optionKey(ev KeyEvent, index int, options []Option) int {
 // shortcuts, typeahead and keyboard navigation. Shortcut text is descriptive;
 // application-wide shortcut registration remains the application's responsibility.
 func DropdownMenu(id, label string, state *MenuState, items []MenuItem) *Element {
-	if state == nil {
-		panic("baseui: nil menu state")
+	return DropdownMenuAnchor(id, Button(id+"/trigger", label, nil).Variant(Outline), state, items)
+}
+
+// DropdownMenuAnchor attaches a menu to an application-owned native control.
+// Existing trigger activation is replaced by opening/closing the menu; its
+// child content, accessible label, styles and disabled state are preserved.
+func DropdownMenuAnchor(id string, anchor *Element, state *MenuState, items []MenuItem) *Element {
+	if state == nil || anchor == nil {
+		panic("baseui: nil menu state or anchor")
 	}
 	validateMenu(items, 0)
-	trigger := Button(id+"/trigger", label, func() { state.Open = !state.Open; state.Path = nil }).Variant(Outline)
+	copy := *anchor
+	trigger := &copy
+	trigger.activate = func() { state.Open = !state.Open; state.Path = nil }
 	trigger.controls = id + "/popup"
 	trigger.expanded = state.Open
 	trigger.OnKey(func(ev KeyEvent) bool {
@@ -155,7 +164,8 @@ func menuView(id string, trigger *Element, state *MenuState, items []MenuItem) *
 				text += "   " + item.Shortcut
 			}
 
-			row := Button(rowID, text, activate).Variant(Ghost).Disabled(item.Disabled).Role("menuitem").FontWeight(400)
+			row := Button(rowID, text, activate).Label(item.Label).Variant(Ghost).Disabled(item.Disabled).Role("menuitem").FontWeight(400)
+			row.menuStyled = true
 			row.alignStart = true
 			row.textIndent = 20
 			if len(item.Children) > 0 {
@@ -213,7 +223,9 @@ func menuView(id string, trigger *Element, state *MenuState, items []MenuItem) *
 		if depth > 0 {
 			close = func() { state.Path = state.Path[:min(len(state.Path), depth-1)] }
 		}
+		viewport.menuStyled = true
 		popup := Popover(prefix+"/popup", anchor, state.Open, close, viewport).Width(260).Padding(6).Role("menu")
+		popup.menuStyled = true
 		first := nextOption(options, len(options)-1, 1)
 		if first >= 0 {
 			popup.AutoFocus(prefix + "/item/" + entries[first].ID)

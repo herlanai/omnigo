@@ -5,6 +5,7 @@ import (
 	"golang.org/x/image/font/gofont/gomono"
 	"golang.org/x/image/font/gofont/gomonobold"
 	"golang.org/x/image/font/opentype"
+	"slices"
 	"strings"
 	"sync"
 	"unicode"
@@ -18,10 +19,29 @@ type TextSpan struct {
 	codeStyle                  int
 }
 type RichTextState struct {
-	Link    int
-	pressed int
-	armed   bool
+	layoutCache *richLayoutCache
+	Link        int
+	pressed     int
+	armed       bool
 }
+
+// Cached geometry contains immutable data only: no handlers or native faces.
+// Two widths cover intrinsic measurement followed by the actual painted box.
+type richLayoutCache struct {
+	spans              []TextSpan
+	size, lineHeight   float64
+	align              TextAlignment
+	whitespace, noWrap bool
+	fonts              [6]*opentype.Font
+	layouts            [2]richLayout
+	next               int
+}
+type richLayout struct {
+	valid       bool
+	width, w, h float64
+	fragments   []richFragment
+}
+
 type RichTextOptions struct {
 	Size   float64
 	State  *RichTextState
@@ -136,6 +156,24 @@ func RichText(id string, spans []TextSpan, o RichTextOptions) *Element {
 			indices[i] = found
 		}
 	}
+	var cache *richLayoutCache
+	bytes := 0
+	var fonts [6]*opentype.Font
+	for _, span := range spans {
+		bytes += len(span.Text) + len(span.Link)
+		style := richStyle(span)
+		fonts[style] = richFont(style)
+	}
+	// Bound retained data per paragraph, including pathological streaming input.
+	if bytes <= 65536 && len(spans) <= 1024 {
+		cache = state.layoutCache
+		if cache == nil || cache.size != o.Size || cache.lineHeight != o.LineHeight || cache.align != o.Align || cache.whitespace != o.PreserveWhitespace || cache.noWrap != o.NoWrap || cache.fonts != fonts || !slices.Equal(cache.spans, spans) {
+			cache = &richLayoutCache{spans: spans, size: o.Size, lineHeight: o.LineHeight, align: o.Align, whitespace: o.PreserveWhitespace, noWrap: o.NoWrap, fonts: fonts}
+			state.layoutCache = cache
+		}
+	} else {
+		state.layoutCache = nil
+	}
 	lineHeight := o.Size * o.LineHeight
 	cachedWidth := -1.
 	var fragments []richFragment
@@ -146,6 +184,20 @@ func RichText(id string, spans []TextSpan, o RichTextOptions) *Element {
 			return
 		}
 		cachedWidth = width
+		if cache != nil {
+			for _, entry := range cache.layouts {
+				if entry.valid && entry.width == width {
+					fragments, measuredW, measuredH = entry.fragments, entry.w, entry.h
+					return
+				}
+			}
+			defer func() {
+				if len(fragments) <= 8192 {
+					cache.layouts[cache.next] = richLayout{true, width, measuredW, measuredH, fragments}
+					cache.next = (cache.next + 1) % len(cache.layouts)
+				}
+			}()
+		}
 		fragments = nil
 		measuredW = 0
 		x, y := 0., 0.

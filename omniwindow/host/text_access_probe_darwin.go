@@ -8,6 +8,7 @@ import (
 	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 	ui "github.com/herlanai/omnigo/omniui/baseui"
+	"strings"
 	"time"
 )
 
@@ -19,9 +20,12 @@ func CheckTextAccessibility() error {
 	result := make(chan error, 1)
 	buffer := ui.NewTextBuffer("A😀B")
 	presses := 0
+	composition := ui.NewTextBuffer("")
+	var committed []string
+	var canvasKeys, globalKeys []ui.KeyEvent
 	err := Run(ctx, Options{InitialWindow: "input-check", CreateWindow: func(string, bool, WindowServices) (ContentWindowOptions, error) {
-		return ContentWindowOptions{Title: "Native input and accessibility check", Width: 500, Height: 240, View: func() *ui.Element {
-			return ui.Column("root", ui.Input("input", "Text input", buffer), ui.Button("button", "Apply", func() { presses++ }), ui.Button("disabled", "Unavailable", func() { presses += 100 }).Disabled(true))
+		return ContentWindowOptions{Title: "Native input and accessibility check", Width: 500, Height: 240, HandleKey: func(e ui.KeyEvent) bool { globalKeys = append(globalKeys, e); return false }, View: func() *ui.Element {
+			return ui.Column("root", ui.Input("input", "Text input", buffer), ui.Canvas("canvas", "External text model", func(*ui.Painter, ui.Rect) {}).Height(40).InputMethod(composition, ui.Rect{X: 20, Y: 10, W: 8, H: 20}).OnTextInput(func(value string) { committed = append(committed, value) }).OnKey(func(e ui.KeyEvent) bool { canvasKeys = append(canvasKeys, e); return true }), ui.Button("button", "Apply", func() { presses++ }), ui.Button("disabled", "Unavailable", func() { presses += 100 }).Disabled(true))
 		}}, nil
 	}, OnReady: func(h *Controller) {
 		go func() {
@@ -112,6 +116,60 @@ func CheckTextAccessibility() error {
 					return fmt.Errorf("native keyboard event did not reach text client (context=%x responder=%x view=%x key=%d event=%x)", w.view.Send(sel("inputContext")), w.native.Send(sel("firstResponder")), w.view, w.native.Send(sel("isKeyWindow")), event)
 				}
 				w.surface.CancelComposition()
+				// Focus by real mouse events, then type through keyDown/interpretKeyEvents.
+				bounds, _ := w.surface.Bounds("canvas")
+				for _, kind := range []uint64{1, 2} {
+					event := objc.ID(objc.GetClass("NSEvent")).Send(sel("mouseEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:clickCount:pressure:"), kind, point{X: bounds.X + 10, Y: float64(w.height) - bounds.Y - 10}, uint64(0), float64(0), int64(w.native.Send(sel("windowNumber"))), objc.ID(0), int64(0), int64(1), float32(1))
+					selector := "mouseDown:"
+					if kind == 2 {
+						selector = "mouseUp:"
+					}
+					w.view.Send(sel(selector), event)
+				}
+				if w.surface.Focused() != "canvas" || w.native.Send(sel("firstResponder")) != w.view {
+					return fmt.Errorf("native canvas focus failed: %q", w.surface.Focused())
+				}
+				keyEvent := func(chars string, code uint16, flags uint64) {
+					event := objc.ID(objc.GetClass("NSEvent")).Send(sel("keyEventWithType:location:modifierFlags:timestamp:windowNumber:context:characters:charactersIgnoringModifiers:isARepeat:keyCode:"), uint64(10), point{}, flags, float64(0), int64(w.native.Send(sel("windowNumber"))), objc.ID(0), stringID(chars), stringID(chars), false, code)
+					w.view.Send(sel("keyDown:"), event)
+				}
+				keyEvent("a", 0, 0)
+				if len(committed) == 0 && w.view.Send(sel("hasMarkedText")) == 0 {
+					return fmt.Errorf("canvas native printable key lost")
+				}
+				w.surface.CancelComposition()
+				committed = nil
+				keyEvent("\r", 36, 0)
+				keyEvent("c", 8, 1<<18)
+				enter, ctrl := false, false
+				for _, e := range canvasKeys {
+					enter = enter || e.Key == "Enter"
+					ctrl = ctrl || (e.Ctrl && strings.EqualFold(e.Key, "c"))
+				}
+				if !enter || !ctrl || len(globalKeys) < 2 {
+					return fmt.Errorf("canvas native terminal keys lost: %+v", canvasKeys)
+				}
+				w.view.Send(sel("setMarkedText:selectedRange:replacementRange:"), stringID("拼😀"), nsRange{Location: 1, Length: 2}, nsRange{Location: nsNotFound})
+				if len(committed) != 0 || w.view.Send(sel("hasMarkedText")) == 0 {
+					return fmt.Errorf("canvas composition committed prematurely")
+				}
+				selected = objc.Send[nsRange](w.view, sel("selectedRange"))
+				if selected.Location != 1 || selected.Length != 2 {
+					return fmt.Errorf("canvas UTF16 selected range: %+v", selected)
+				}
+				r = objc.Send[rect](w.view, sel("firstRectForCharacterRange:actualRange:"), nsRange{Location: 0, Length: 3}, &actual)
+				if r.S.H <= 0 || r.S.W <= 0 {
+					return fmt.Errorf("canvas candidate rectangle missing")
+				}
+				w.view.Send(sel("insertText:replacementRange:"), stringID("拼音"), nsRange{Location: nsNotFound})
+				if len(committed) != 1 || committed[0] != "拼音" || composition.String() != "" || w.view.Send(sel("hasMarkedText")) != 0 {
+					return fmt.Errorf("canvas native commit failed: %q, buffer=%q", committed, composition.String())
+				}
+				w.view.Send(sel("setMarkedText:selectedRange:replacementRange:"), stringID("取消"), nsRange{Location: 2}, nsRange{Location: nsNotFound})
+				w.view.Send(sel("doCommandBySelector:"), sel("cancelOperation:"))
+				if len(committed) != 1 || w.view.Send(sel("hasMarkedText")) != 0 {
+					return fmt.Errorf("canvas cancellation delivered text")
+				}
 				// Hold a native reference across destruction: stale callbacks must become inert.
 				button.Send(sel("retain"))
 				defer button.Send(sel("release"))

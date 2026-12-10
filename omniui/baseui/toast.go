@@ -170,9 +170,13 @@ func (s *Surface) syncNotifications() {
 	if s.closed {
 		return
 	}
+	if len(s.frameCandidates.notifications) == 0 && len(s.notificationManagers) == 0 {
+		return
+	}
 	seen := map[*ToastManager]bool{}
 	changed := false
-	for _, item := range s.entries {
+	for _, index := range s.frameCandidates.notifications {
+		item := s.entries[index]
 		m := item.element.notifications
 		if m == nil {
 			continue

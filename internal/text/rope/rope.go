@@ -102,7 +102,9 @@ func split(n *node, at int) (*node, *node) {
 	return a, b
 }
 func New(s string) Text {
-	s = strings.ToValidUTF8(s, "�")
+	if !utf8.ValidString(s) {
+		s = strings.ToValidUTF8(s, "�")
+	}
 	var root *node
 	for len(s) > 0 {
 		end := min(ChunkBytes, len(s))
@@ -173,7 +175,9 @@ func (t Text) String() string { return t.Slice(0, t.Len()) }
 func (t Text) Replace(start, end int, s string) Text {
 	start = t.boundary(start)
 	end = max(start, t.boundary(end))
-	s = strings.ToValidUTF8(s, "�")
+	if !utf8.ValidString(s) {
+		s = strings.ToValidUTF8(s, "�")
+	}
 	if end-start == len(s) && t.Slice(start, end) == s {
 		return t
 	}

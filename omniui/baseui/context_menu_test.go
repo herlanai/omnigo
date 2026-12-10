@@ -53,3 +53,50 @@ func TestDisabledContextMenuAndSnapshot(t *testing.T) {
 		t.Fatal("disabled context menu opened")
 	}
 }
+
+func TestContextMenuRestoresNestedInputFocus(t *testing.T) {
+	s := surface(t)
+	state := &ContextMenuState{}
+	scroll := &ScrollState{}
+	buffer := NewTextBuffer("")
+	committed := ""
+	view := func() *Element {
+		canvas := Canvas("input", "Terminal", func(*Painter, Rect) {}).Height(200).InputMethod(buffer, Rect{H: 20}).OnTextInput(func(text string) { committed += text })
+		return ContextMenu("context", ScrollArea("viewport", scroll, canvas).Height(200), state, []MenuItem{{ID: "paste", Label: "Paste", Shortcut: "⌘V"}})
+	}
+	mount(t, s, view())
+	s.Pointer(PointerEvent{Kind: "down", Button: 1, X: 30, Y: 30})
+	mount(t, s, view())
+	found := false
+	for _, item := range s.Accessibility() {
+		if item.Role == "menuitem" {
+			found = true
+			if item.Label != "Paste" {
+				t.Fatal("shortcut leaked into accessible label", item.Label)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("missing menu")
+	}
+	s.Key(KeyEvent{Key: "Enter"})
+	mount(t, s, view())
+	if s.Focused() != "input" {
+		t.Fatal("lost nested input focus", s.Focused())
+	}
+	s.TextInput("typed after menu")
+	if committed != "typed after menu" {
+		t.Fatal("typing lost after context menu", committed)
+	}
+	s.Pointer(PointerEvent{Kind: "down", Button: 1, X: 30, Y: 30})
+	mount(t, s, view())
+	s.Key(KeyEvent{Key: "Escape"})
+	mount(t, s, view())
+	if s.Focused() != "input" {
+		t.Fatal("Escape lost nested input focus", s.Focused())
+	}
+	s.TextInput(" after Escape")
+	if committed != "typed after menu after Escape" {
+		t.Fatal("typing lost after Escape", committed)
+	}
+}

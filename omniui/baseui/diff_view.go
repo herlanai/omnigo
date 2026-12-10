@@ -13,8 +13,15 @@ type DiffHunk struct{ OldStart, OldEnd, NewStart, NewEnd int }
 
 // DiffState is UI-goroutine confined. SetText invalidates the computed diff.
 // Large comparisons use a bounded coarse replacement instead of quadratic memory.
+// DiffToolbarIcons opts individual toolbar actions into compact icon buttons.
+// Nil sources retain their existing text controls; icon catalogs stay optional.
+type DiffToolbarIcons struct{ Previous, Next, Layout, Revert, Undo IconSource }
+
 type DiffState struct {
+	ToolbarIcons       *DiffToolbarIcons
 	Old, New           string
+	FontFamily         string
+	FontSize           float64
 	Unified            bool
 	Current            int
 	Scroll             ScrollState
@@ -75,6 +82,12 @@ func (s *DiffState) Undo() bool {
 	s.compute()
 	return true
 }
+func (s *DiffState) rowHeight() float64 {
+	if s.FontSize > 0 {
+		return max(18, s.FontSize*1.8)
+	}
+	return 24
+}
 func (s *DiffState) move(delta int) {
 	s.compute()
 	if len(s.hunks) == 0 {
@@ -92,12 +105,19 @@ func (s *DiffState) move(delta int) {
 			line++
 		}
 	}
-	s.Scroll.Y = float64(line) * 24
+	s.Scroll.Y = float64(line) * s.rowHeight()
 }
 
 // DiffView paints visible lines only. Both sides share a scroll viewport and line grid.
 // It is a read-only comparison; changes are made through explicit revert actions.
+// DiffReview displays an immutable comparison with active hunk navigation.
+func DiffReview(id string, s *DiffState, height float64) *Element {
+	return diffView(id, s, height, nil, true)
+}
 func DiffView(id string, s *DiffState, height float64, onChange func(string)) *Element {
+	return diffView(id, s, height, onChange, false)
+}
+func diffView(id string, s *DiffState, height float64, onChange func(string), readOnly bool) *Element {
 	if s == nil {
 		panic("baseui: nil diff state")
 	}
@@ -110,20 +130,33 @@ func DiffView(id string, s *DiffState, height float64, onChange func(string)) *E
 			onChange(s.New)
 		}
 	}
+	icons := DiffToolbarIcons{}
+	if s.ToolbarIcons != nil {
+		icons = *s.ToolbarIcons
+	}
+	action := func(key, label string, icon IconSource, variant Variant, disabled bool, run func()) *Element {
+		if icon == nil {
+			return Button(key, label, run).Variant(variant).Disabled(disabled)
+		}
+		button := IconButton(key, label, icon, run).Width(32).Height(32).CornerRadius(6).Variant(Ghost).Disabled(disabled)
+		button.iconOptions.Size = 18
+		return Column(key+"/with-tooltip", button, Tooltip(key+"/tooltip", key, label)).Width(32).Height(32).Gap(0)
+	}
 	toolbar := Row(id+"/actions",
-		Button(id+"/previous", "Previous", func() { s.move(-1) }).Variant(Outline).Disabled(len(s.hunks) == 0),
-		Button(id+"/next", "Next", func() { s.move(1) }).Variant(Outline).Disabled(len(s.hunks) == 0),
-		Button(id+"/layout", "Unified / split", func() { s.Unified = !s.Unified; s.Scroll.Y = 0 }).Variant(Ghost),
-		Button(id+"/revert", "Revert hunk", func() {
+		action(id+"/previous", "Previous", icons.Previous, Outline, len(s.hunks) == 0, func() { s.move(-1) }),
+		action(id+"/next", "Next", icons.Next, Outline, len(s.hunks) == 0, func() { s.move(1) }),
+		action(id+"/layout", "Unified / split", icons.Layout, Ghost, false, func() { s.Unified = !s.Unified; s.Scroll.Y = 0 }),
+		action(id+"/revert", "Revert hunk", icons.Revert, Outline, readOnly || len(s.hunks) == 0, func() {
 			if s.Revert(s.Current) {
 				changed()
 			}
-		}).Variant(Outline).Disabled(len(s.hunks) == 0),
-		Button(id+"/undo", "Undo", func() {
+		}),
+		action(id+"/undo", "Undo", icons.Undo, Ghost, readOnly || len(s.undo) == 0, func() {
 			if s.Undo() {
 				changed()
 			}
-		}).Variant(Ghost).Disabled(len(s.undo) == 0))
+		}))
+
 	// Wrap the actions so narrow native windows preserve every action.
 	toolbar.Wrap(true).Gap(6)
 	rows := s.rows
@@ -143,16 +176,22 @@ func DiffView(id string, s *DiffState, height float64, onChange func(string)) *E
 		}
 		rows = s.unifiedRows
 	}
+	rowHeight := s.rowHeight()
+	fontSize := s.FontSize
+	if fontSize <= 0 {
+		fontSize = 12
+	}
+	_, _, ascent := MonospaceFamilyMetrics(s.FontFamily, fontSize)
 	canvas := Canvas(id+"/lines", "Line differences", func(p *Painter, r Rect) {
 		theme := p.Theme()
-		start := max(0, int(s.Scroll.Y/24))
-		end := min(len(rows), start+int(height/24)+3)
+		start := max(0, int(s.Scroll.Y/rowHeight))
+		end := min(len(rows), start+int(height/rowHeight)+3)
 		for i := start; i < end; i++ {
 			row := rows[i]
-			y := r.Y + float64(i)*24
+			y := r.Y + float64(i)*rowHeight
 			different := row.Old < 0 || row.New < 0 || (a[row.Old] != b[row.New])
 			cell := func(x, w float64, number int, lines []string, sign string) {
-				box := Rect{X: x, Y: y, W: w, H: 24}
+				box := Rect{X: x, Y: y, W: w, H: rowHeight}
 				if different {
 					c := color.NRGBA{R: 254, G: 226, B: 226, A: 255}
 					if sign == "+" {
@@ -174,7 +213,7 @@ func DiffView(id string, s *DiffState, height float64, onChange func(string)) *E
 
 				q := *p
 				q.clip = intersect(p.clip, box)
-				q.StyledText(x+8, y+17, fmt.Sprintf("%s %4d  %s", sign, number+1, text), TextSpan{Monospace: true}, 12, c)
+				q.MonospaceText(x+8, y+(rowHeight-fontSize)/2+ascent, fmt.Sprintf("%s %4d  %s", sign, number+1, text), s.FontFamily, false, fontSize, c)
 			}
 			if unified {
 				if row.New >= 0 {
@@ -196,7 +235,7 @@ func DiffView(id string, s *DiffState, height float64, onChange func(string)) *E
 				cell(r.X+w+12, w, row.New, b, right)
 			}
 		}
-	}).Height(max(24, float64(len(rows))*24))
+	}).Height(max(rowHeight, float64(len(rows))*rowHeight))
 
 	return Column(id, toolbar, Text(id+"/summary", fmt.Sprintf("%d changes · old / new", len(s.hunks))).Muted(true), ScrollArea(id+"/scroll", &s.Scroll, canvas).HorizontalScroll(true).Height(height))
 }

@@ -179,3 +179,48 @@ func TestApplicationImagesAndAlertMarkers(t *testing.T) {
 		}
 	}
 }
+
+func TestReusedParserDoesNotKeepReferenceDefinitions(t *testing.T) {
+	var state State
+	if _, err := state.View("doc", "[label][ref]\n\n[ref]: https://example.com", Options{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := state.View("doc", "[label][ref]", Options{}); err != nil {
+		t.Fatal(err)
+	}
+	fresh, err := Parse("[label][ref]")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := state.doc.Source(), fresh.Source(); got != want {
+		t.Fatal(got)
+	}
+	// An unresolved reference must be plain text after changing the source.
+	spans := state.doc.inline(state.doc.root.FirstChild(), false)
+	for _, span := range spans {
+		if span.Link != "" {
+			t.Fatalf("stale reference: %+v", span)
+		}
+	}
+}
+
+func TestRevealFormattedHeading(t *testing.T) {
+	source := strings.Repeat("Read this paragraph.\n\n", 40) + "## **文档** and `code`"
+	var state State
+	doc, err := state.View("md", source, Options{RevealHeading: "#文档-and-code"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := ui.NewSurface(380, 180, ui.NewTheme(false))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	scroll := &ui.ScrollState{}
+	if err := s.Mount(ui.ScrollArea("doc", scroll, doc).Height(150)); err != nil {
+		t.Fatal(err)
+	}
+	if scroll.Y <= 0 {
+		t.Fatal("formatted heading not revealed")
+	}
+}
