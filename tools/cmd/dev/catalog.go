@@ -72,15 +72,19 @@ func catalog() error {
 		plugin["description"] = "已实现：" + joinItems(plugin["implemented"]) + "。尚缺：" + joinItems(plugin["remaining"])
 		if id == "game" || id == "scene3d" {
 			plugin["group"] = "games"
+			plugin["description"] = "沿三条轨道接住水晶，在落点偏远时扩展接球板。"
 			plugin["title"] = "接水晶 · 2D"
 			plugin["genre"] = "动作街机"
 			if id == "scene3d" {
 				plugin["title"] = "接水晶 · 3D"
 				plugin["genre"] = "透视动作"
+				plugin["description"] = "在三条轨道上接水晶，或打开 Game Lab 编辑场景、绘制地块和试玩关卡。"
 			}
-			plugin["description"] = "沿三条轨道接住水晶，在落点偏远时扩展接球板。"
 		}
 		entries = append(entries, plugin)
+	}
+	for _, c := range games.Controls {
+		entries = append(entries, record{"id": c.ID, "title": c.Title, "group": "game-controls", "kind": "control", "description": c.Description, "symbol": c.Symbol, "status": "partial", "implementation": "omniui/plugins/game/" + c.Path})
 	}
 	for _, g := range games.Library {
 		entries = append(entries, record{"id": g.ID, "title": g.Title, "group": "games", "genre": g.Genre, "description": g.Rules, "kind": "game", "status": "playable", "implementation": "examples/studio/games"})

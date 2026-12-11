@@ -6,7 +6,7 @@ Most applications use root `omnigo.New`, `omnigo.Bind`, `app.ConfigureMainWindow
 
 - Call Run from the process main thread. The current Cocoa backend is single-use per process.
 - Window factories, View, BeforeRender, Close and titlebar getters run on the UI goroutine. They must not block on Host.Open/SetTitleBar, which queue work to that same goroutine.
-- Services.RunTask runs work in a worker and dispatches the returned callback to the live content window. Workers must cooperate with application cancellation; arbitrary Go work is not forcibly terminated.
+- Services.RunTask runs work in a worker and dispatches the returned callback to the live content window. Pass WindowServices.Context to cancellable operations. It ends on failed creation, window close or host shutdown. The host drops late completions and logs worker panics. Workers must cooperate with cancellation.
 - Each content window owns a Surface and application callbacks; the framework owns native handles, timers and a shared reusable RGBA framebuffer. Application Close runs before Surface teardown.
 - Content windows currently have fixed canvas dimensions. The shell supports initial/minimum size and titlebar options. This is not the full nativewindow API or complete golet parity.
 - HTML fixtures and WebView state consumers are supplied by the application. Embedded positioning uses the actual parent view height.

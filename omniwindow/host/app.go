@@ -16,6 +16,9 @@ import (
 var started atomic.Bool
 
 type WindowServices struct {
+	// Context is cancelled before Close, on failed creation or on host shutdown.
+	// Workers may use it from any goroutine.
+	Context          context.Context
 	SupportsTitleBar bool
 	// UI-thread capabilities scoped to this live native content window.
 	NativeHandle   func() uintptr
@@ -74,7 +77,9 @@ func (c ContentWindowOptions) close() {
 		c.Close()
 	}
 }
-func (c ContentWindowOptions) normalized() (ContentWindowOptions, error) {
+
+// Normalize validates content and returns a copy with host defaults applied.
+func (c ContentWindowOptions) Normalize() (ContentWindowOptions, error) {
 	if c.View == nil {
 		return c, errors.New("host: content View is required")
 	}

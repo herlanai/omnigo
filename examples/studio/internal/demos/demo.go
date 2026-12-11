@@ -14,6 +14,9 @@ import (
 var IDs = append([]string{glassControlsID, "shortcuts", "text-storage", "i18n", "date-picker", "data-table"}, append(append(advancedIDs, uiControlIDs...), []string{"tooltip", "hover-card", "context-menu", "input-otp", "file-tree", "aspect-ratio", "combobox", "command", "direction", "dropdown-menu", "popover", "resizable", "scroll-area", "sheet", "skeleton", "accordion", "alert", "alert-dialog", "badge", "button", "button-group", "calendar", "card", "carousel", "checkbox", "code-block", "collapsible", "dialog", "empty", "field", "form", "native-select", "input", "input-group", "kbd", "label", "pagination", "progress", "radio-group", "select", "separator", "slider", "spinner", "switch", "table", "tabs", "textarea", "toggle", "toggle-group", "typography", "markdown", "icon", "loading", "plugin/borderbeam", "plugin/glass", "plugin/scene3d", "plugin/game", "plugin/terminal", "plugin/omnibrowser", "plugin/sqlite", "plugin/dsh-go"}...)...)
 
 func init() {
+	for _, c := range games.Controls {
+		IDs = append(IDs, c.ID)
+	}
 	for _, entry := range games.Library {
 		IDs = append(IDs, entry.ID)
 	}
@@ -29,6 +32,7 @@ func Supported(id string) bool {
 }
 
 type Demo struct {
+	gameControl       *controlPreview
 	play              games.Session
 	shortcuts         *shortcutDemo
 	textStorage       *textStorageDemo
@@ -266,6 +270,16 @@ func (d *Demo) content() *ui.Element {
 	return ui.Empty("missing", "Not implemented", "This capability remains in the migration audit.")
 }
 func (d *Demo) View() *ui.Element {
+	if strings.HasPrefix(d.ID, "game-control/") {
+		for _, c := range games.Controls {
+			if c.ID == d.ID {
+				if d.gameControl == nil {
+					d.gameControl = newControlPreview(c.ID)
+				}
+				return ui.Column("root", d.windowHeader(ui.Heading("heading", c.Title, 1)), ui.Text("instructions", c.Description).Wrap(true), ui.ScrollArea("control-scroll", &d.PreviewScroll, d.gameControl.view(c.ID)).Grow(1)).Gap(16).Padding(24)
+			}
+		}
+	}
 	if d.ID == "plugin/terminal" {
 		return d.pluginContent()
 	}

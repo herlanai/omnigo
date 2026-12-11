@@ -13,14 +13,14 @@ import (
 )
 
 func TestContentAndOptionsValidation(t *testing.T) {
-	if _, err := (ContentWindowOptions{}).normalized(); err == nil {
+	if _, err := (ContentWindowOptions{}).Normalize(); err == nil {
 		t.Fatal("missing content accepted")
 	}
-	c, err := (ContentWindowOptions{View: func() *ui.Element { return ui.Text("t", "Hello") }}).normalized()
+	c, err := (ContentWindowOptions{View: func() *ui.Element { return ui.Text("t", "Hello") }}).Normalize()
 	if err != nil || c.Width != 1040 || c.Height != 840 {
 		t.Fatal(c, err)
 	}
-	if _, err := (ContentWindowOptions{Width: 100000, View: c.View}).normalized(); err == nil {
+	if _, err := (ContentWindowOptions{Width: 100000, View: c.View}).Normalize(); err == nil {
 		t.Fatal("oversize")
 	}
 	if err := Run(nil, Options{}); err == nil {
@@ -61,13 +61,13 @@ func TestContentWindowNativeChromeOptions(t *testing.T) {
 	for _, m := range [][2]int{{-1, 0}, {0, -1}, {801, 0}, {0, 601}} {
 		c := base
 		c.MinWidth, c.MinHeight = m[0], m[1]
-		if _, err := c.normalized(); err == nil {
+		if _, err := c.Normalize(); err == nil {
 			t.Fatal("accepted invalid minimum", m)
 		}
 	}
 	layout := &WindowButtonLayout{Left: 16, Top: 17}
 	base.MinWidth, base.MinHeight, base.WindowButtons = 400, 300, layout
-	c, err := base.normalized()
+	c, err := base.Normalize()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +80,7 @@ func TestContentWindowNativeChromeOptions(t *testing.T) {
 	}
 	for _, spacing := range []float64{-1, 1, 15} {
 		base.WindowButtons = &WindowButtonLayout{Spacing: spacing}
-		if _, err := base.normalized(); err == nil {
+		if _, err := base.Normalize(); err == nil {
 			t.Fatal("accepted overlapping buttons")
 		}
 	}

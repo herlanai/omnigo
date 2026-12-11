@@ -71,3 +71,22 @@ func TestPanicCleanupContinues(t *testing.T) {
 		t.Fatal("second run accepted")
 	}
 }
+
+func TestCancelDuringLastStart(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	var registry omniui.Registry
+	stopped := false
+	err := registry.Register(omniui.Extension{Descriptor: omniui.Descriptor{ID: "test.cancel", Version: "1", Kind: omniui.Service},
+		Start: func(context.Context) error { cancel(); return nil },
+		Stop:  func(ctx context.Context) error { stopped = true; return ctx.Err() },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	app := New(Options{Registry: &registry, Extensions: []string{"test.cancel"}})
+	err = app.Run(ctx, driverFunc(func(context.Context) error { t.Fatal("driver started after cancellation"); return nil }))
+	if !errors.Is(err, context.Canceled) || !stopped {
+		t.Fatal(err, stopped)
+	}
+}

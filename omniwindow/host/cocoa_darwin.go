@@ -39,6 +39,7 @@ type rect struct {
 	S size
 }
 type window struct {
+	cancel          context.CancelFunc
 	interpretingKey ui.KeyEvent
 	buttonParents   [3]objc.ID
 	buttonFrames    [3]rect
@@ -370,9 +371,10 @@ func runNative(ctx context.Context, options Options) error {
 							w.timer = nil
 						}
 						w.frameToken++
+						w.cancel()
 						closeNativeText(w)
 						closeAccessibility(w)
-						w.content.close()
+						guard(w.content.close)
 						_ = w.surface.Close()
 						if w.web != nil {
 							w.web.Close()
@@ -391,6 +393,7 @@ func runNative(ctx context.Context, options Options) error {
 						}
 						w.releaseButtonParents()
 						w.native.Send(sel("autorelease"))
+						w.native = 0
 						break
 					}
 				}
@@ -461,34 +464,33 @@ func runNative(ctx context.Context, options Options) error {
 			return fmt.Errorf("host: no window factory configured")
 		}
 		w := &window{dark: dark, start: time.Now()}
-		services := WindowServices{SupportsTitleBar: true, WriteClipboard: func(value string) bool { return board.WriteText(ctx, value) == nil }}
-		services.RunTask = func(work func() func()) {
-			go func() {
-				apply := work()
-				_, err := h.post(h.ctx, func() error {
-					if windows[w.view] == w {
-						if apply != nil {
-							apply()
-						}
-						if windows[w.view] == w {
-							repaint(w)
-						}
-					}
-					return nil
-				})
-				if err != nil && h.ctx.Err() == nil {
-					log.Printf("host background result: %v", err)
-				}
-			}()
-		}
-		services.NativeHandle = func() uintptr { return uintptr(w.native) }
-		services.Invalidate = func() {
+		life, cancel := context.WithCancel(h.ctx)
+		w.cancel = cancel
+		opened := false
+		defer func() {
+			if !opened {
+				cancel()
+			}
+		}()
+		services := WindowServices{Context: life, SupportsTitleBar: true, WriteClipboard: func(value string) bool { return board.WriteText(life, value) == nil }}
+		services.RunTask = h.taskRunner(life, func() {
 			if windows[w.view] == w {
+				repaint(w)
+			}
+		})
+		services.NativeHandle = func() uintptr {
+			if life.Err() != nil {
+				return 0
+			}
+			return uintptr(w.native)
+		}
+		services.Invalidate = func() {
+			if life.Err() == nil && windows[w.view] == w {
 				repaint(w)
 			}
 		}
 		services.Show = func() {
-			if w.native != 0 {
+			if life.Err() == nil && w.native != 0 {
 				w.native.Send(sel("deminiaturize:"), objc.ID(0))
 				w.native.Send(sel("makeKeyAndOrderFront:"), objc.ID(0))
 				w.layoutWindowButtons()
@@ -496,12 +498,12 @@ func runNative(ctx context.Context, options Options) error {
 			}
 		}
 		services.Close = func() {
-			if w.native != 0 {
+			if life.Err() == nil && w.native != 0 {
 				w.native.Send(sel("performClose:"), objc.ID(0))
 			}
 		}
 		services.SetTitle = func(title string) {
-			if w.native != 0 {
+			if life.Err() == nil && w.native != 0 {
 				w.native.Send(sel("setTitle:"), stringID(title))
 			}
 		}
@@ -509,7 +511,14 @@ func runNative(ctx context.Context, options Options) error {
 		if err != nil {
 			return err
 		}
-		content, err = content.normalized()
+		closeContent := content.Close
+		content.Close = func() {
+			cancel()
+			if closeContent != nil {
+				closeContent()
+			}
+		}
+		content, err = content.Normalize()
 		if err != nil {
 			content.close()
 			return err
@@ -575,6 +584,13 @@ func runNative(ctx context.Context, options Options) error {
 			w.native.Send(sel("close"))
 			return err
 		}
+		if life.Err() != nil {
+			if windows[w.view] == w {
+				w.native.Send(sel("close"))
+			}
+			return life.Err()
+		}
+		opened = true
 		w.native.Send(sel("center"))
 		w.native.Send(sel("makeKeyAndOrderFront:"), objc.ID(0))
 		w.layoutWindowButtons()
@@ -652,6 +668,9 @@ func paint(w *window, h *Controller) error {
 	}
 	if w.content.AfterMount != nil {
 		w.content.AfterMount(w.surface)
+		if windows[w.view] != w {
+			return nil
+		}
 	}
 	w.surface.Advance(time.Since(w.start))
 	syncNativeInputFocus(w)

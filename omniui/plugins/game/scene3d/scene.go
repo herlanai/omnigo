@@ -64,16 +64,10 @@ func (r *Renderer) Render(scene Scene, c Camera, width, height int) (*image.NRGB
 	if width < 1 || height < 1 || width > 2048 || height > 2048 || len(scene.Triangles) > 1000000 {
 		return nil, stats, errors.New("scene3d: render budget exceeded")
 	}
-	if !valid(c.Position) || !valid(c.Target) || !valid(c.Up) || !finite(c.FOV) || !finite(c.Near) || !finite(c.Far) || c.FOV <= 0 || c.FOV >= math.Pi || c.Near <= 0 || c.Far <= c.Near {
-		return nil, stats, errors.New("scene3d: invalid camera")
+	right, up, forward, tangent, err := c.Basis()
+	if err != nil {
+		return nil, stats, err
 	}
-	forward := c.Target.Sub(c.Position).unit()
-	right := forward.Cross(c.Up).unit()
-	up := right.Cross(forward)
-	if right.Dot(right) == 0 || forward.Dot(forward) == 0 {
-		return nil, stats, errors.New("scene3d: degenerate camera")
-	}
-	tangent := math.Tan(c.FOV / 2)
 	aspect := float64(width) / float64(height)
 	bounds := image.Rect(0, 0, width, height)
 	if r.target == nil || r.target.Rect != bounds {
@@ -231,4 +225,22 @@ func scanSpan(a, b, c Vec3, y float64, lo, hi int) (int, int) {
 		a = v
 	}
 	return max(lo, int(math.Floor(left))-1), min(hi, int(math.Ceil(right))+1)
+}
+
+// Basis validates the camera and returns orthonormal view axes and tan(FOV/2).
+func (c Camera) Basis() (right, up, forward Vec3, tangent float64, err error) {
+	if !valid(c.Position) || !valid(c.Target) || !valid(c.Up) || !finite(c.FOV) || !finite(c.Near) || !finite(c.Far) || c.FOV <= 0 || c.FOV >= math.Pi || c.Near <= 0 || c.Far <= c.Near {
+		return Vec3{}, Vec3{}, Vec3{}, 0, errors.New("scene3d: invalid camera")
+	}
+	forward = c.Target.Sub(c.Position).unit()
+	right = forward.Cross(c.Up).unit()
+	up = right.Cross(forward)
+	if !valid(right) || !valid(up) || !valid(forward) || right.Dot(right) == 0 || forward.Dot(forward) == 0 {
+		return Vec3{}, Vec3{}, Vec3{}, 0, errors.New("scene3d: degenerate camera")
+	}
+	tangent = math.Tan(c.FOV / 2)
+	if tangent <= 0 || !finite(tangent) {
+		err = errors.New("scene3d: invalid field of view")
+	}
+	return
 }

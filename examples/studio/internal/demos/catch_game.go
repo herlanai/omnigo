@@ -1,20 +1,31 @@
 package demos
 
 import (
+	"embed"
 	"fmt"
-	"github.com/herlanai/omnigo/examples/studio/games/art"
 	"image/color"
 	"math"
 	"strings"
 	"time"
 
+	"github.com/herlanai/omnigo/examples/studio/games/art"
 	ui "github.com/herlanai/omnigo/omniui/baseui"
 	"github.com/herlanai/omnigo/omniui/plugins/game"
-	"github.com/herlanai/omnigo/omniui/plugins/scene3d"
+	"github.com/herlanai/omnigo/omniui/plugins/game/scene3d"
+	"github.com/herlanai/omnigo/omniui/plugins/game/scene3d/gltf"
+	"github.com/herlanai/omnigo/omniui/plugins/game/ui"
 )
+
+//go:embed crystals.gltf
+var crystals embed.FS
 
 // The simulation uses lane units in both presentations. Y increases toward the player.
 type catchGame struct {
+	lab            *gameLab
+	showLab        bool
+	preview        *gameui.Viewer
+	inspecting     bool
+	previewErr     error
 	root           game.Node[game.Point]
 	player, gem    *game.Node[game.Point]
 	input          game.InputMap
@@ -95,6 +106,20 @@ var (
 )
 
 func (g *catchGame) view(spatial bool) *ui.Element {
+	if spatial && g.showLab {
+		return g.lab.view(func() { g.lab.quiet(); g.showLab = false })
+	}
+	if spatial && g.inspecting {
+		back := ui.Button("model/back", "Back to game", func() { g.inspecting = false })
+		if g.previewErr != nil {
+			return ui.Column("plugin", back, ui.Text("model/error", g.previewErr.Error()).Wrap(true))
+		}
+		v := g.preview
+		return ui.Column("plugin",
+			ui.Text("model/help", "Drag to orbit the crystal cluster, or use arrow keys. Home resets the view.").Wrap(true),
+			v.View("model/view", "Crystal cluster"),
+			ui.Row("model/tools", back, ui.Button("model/out", "−", func() { v.Zoom(1 / 1.2) }), ui.Button("model/in", "+", func() { v.Zoom(1.2) }), ui.Button("model/reset", "Reset", v.Reset)).Gap(6)).Gap(10)
+	}
 	label := "Start"
 	if g.running {
 		label = "Pause"
@@ -134,7 +159,7 @@ func (g *catchGame) view(spatial bool) *ui.Element {
 			g.command(key)
 		}
 	})
-	return ui.Column("plugin", ui.Text("game/help", "Catch the amber crystals. Use ←/→ or A/D to move. Press Space to widen the paddle briefly.").Wrap(true), canvas, ui.Row("game/actions",
+	panel := ui.Column("plugin", ui.Text("game/help", "Catch the amber crystals. Use ←/→ or A/D to move. Press Space to widen the paddle briefly.").Wrap(true), canvas, ui.Row("game/actions",
 		ui.Button("pause", label, func() { g.running = !g.running; g.loop.Reset() }),
 		ui.Button("game/left", "Left", func() { g.command("button/left") }).Variant(ui.Outline),
 		ui.Button("game/right", "Right", func() { g.command("button/right") }).Variant(ui.Outline),
@@ -149,6 +174,37 @@ func (g *catchGame) view(spatial bool) *ui.Element {
 			g.gem.Local = game.Point{}
 			g.player.Local.X = 1
 		}).Variant(ui.Outline)).Gap(6)).Gap(10)
+	if !spatial {
+		return panel
+	}
+	return ui.Column("spatial", panel, ui.Row("game/modes", ui.Button("model/open", "Inspect glTF model", func() {
+		g.running = false
+		g.loop.Reset()
+		g.input.Reset()
+		g.inspecting = true
+		if g.preview == nil {
+			g.preview = new(gameui.Viewer)
+			mesh, err := gltf.Load(crystals, "crystals.gltf")
+			if err == nil {
+				err = g.preview.SetMesh(mesh)
+			}
+			g.previewErr = err
+		}
+	}).Variant(ui.Outline), ui.Button("lab/open", "Game Lab", func() {
+		g.running = false
+		g.loop.Reset()
+		g.input.Reset()
+		if g.lab == nil {
+			lab, err := newLab(crystals)
+			if err != nil {
+				g.inspecting = true
+				g.previewErr = err
+				return
+			}
+			g.lab = lab
+		}
+		g.showLab = true
+	})).Gap(6)).Gap(8)
 }
 func (g *catchGame) loopStarted() bool { return g.gem.Local.Y > 0 || g.caught+g.missed > 0 }
 

@@ -10,9 +10,9 @@ import (
 	"testing/fstest"
 	"time"
 
-	"github.com/herlanai/omnigo/omniwindow/host"
-	"github.com/herlanai/omnigo/omniweb"
 	"github.com/herlanai/omnigo/internal/runtime/lifecycle"
+	"github.com/herlanai/omnigo/omniweb"
+	"github.com/herlanai/omnigo/omniwindow/host"
 )
 
 func TestApplicationOwnsResourcesBindingsAndShutdown(t *testing.T) {
@@ -103,5 +103,22 @@ func TestApplicationNativeOnlyAndConfigurationValidation(t *testing.T) {
 		if err := a.ConfigureMainWindow(WindowOptions{URL: url}); err == nil {
 			t.Fatal(url)
 		}
+	}
+}
+
+func TestInvalidStartupConfiguration(t *testing.T) {
+	assets := fstest.MapFS{}
+	if _, err := New(Options{Assets: assets, InitialWindow: "missing"}); err == nil {
+		t.Fatal("missing factory")
+	}
+	if _, err := New(Options{Assets: assets, Lifecycle: LifecycleOptions{Extensions: []string{"missing.extension"}}}); err == nil {
+		t.Fatal("missing extension")
+	}
+	app, err := New(Options{Assets: assets, GoWindow: func(WindowEnvironment) (ContentWindowOptions, error) { return ContentWindowOptions{}, nil }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = app.ConfigureMainWindow(WindowOptions{Title: "Conflict", Width: 800, Height: 600}); err == nil {
+		t.Fatal("second primary window")
 	}
 }

@@ -201,19 +201,25 @@
     {
       "id": "scene3d",
       "status": "partial",
-      "implementation": "omniui/plugins/scene3d",
+      "implementation": "omniui/plugins/game/scene3d",
       "symbol": "Render",
       "implemented": [
         "Perspective CPU triangles, six frustum clipping planes and depth test",
         "Camera validation and pixel/triangle budgets",
-        "Indexed mesh instances, affine transforms, transformed collision bounds and reusable render targets"
+        "Indexed mesh instances, affine transforms, transformed collision bounds and reusable render targets",
+        "Static glTF/GLB import and optional gameui orbit preview",
+        "CPU terrain, planar shadows, skybox, fog, bloom, camera rigs, box contacts and programmable skeletal animation"
       ],
       "remaining": [
-        "Lighting, OBJ, orbit input and full reference View"
+        "PBR lighting, OBJ, glTF animation import and full reference View"
       ],
       "evidence": [
-        "omniui/plugins/scene3d/scene_test.go",
-        "omniui/plugins/scene3d/model_test.go"
+        "omniui/plugins/game/scene3d/scene_test.go",
+        "omniui/plugins/game/scene3d/model_test.go",
+        "omniui/plugins/game/scene3d/gltf/load_test.go",
+        "omniui/plugins/game/ui/controls_test.go",
+        "omniui/plugins/game/scene3d/world_test.go",
+        "examples/studio/internal/demos/game_lab_test.go"
       ],
       "reference": {
         "directory": "/Users/bittime/dev/golet/backend/plugins/scene3d",

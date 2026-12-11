@@ -31,6 +31,10 @@ OmniGo is a Go desktop application framework under active development. Compose w
 | **Optional extensions** | Select Markdown, terminal, database, browser, and other plugins according to their documented implementation status. |
 | **Inspectable performance** | CPU-rendered Go controls, direct RGBA presentation on macOS, benchmarks, and native validation commands. |
 
+[Window state and testing](docs/window-state.md) · [Typed signals and lazy memos](omniui/state) · [Headless Go window tests](apptest/window_test.go)
+
+[2D and 3D game runtime](omniui/plugins/game) · [Game controls and glTF loading](omniui/plugins/game/ui) · [Game Lab and level editors](docs/game-lab.md) · [Metal rendering and benchmarks](omniui/plugins/game/gpu)
+
 <a id="quick-start"></a>
 
 ## Quick start

@@ -4,13 +4,13 @@ package gpu
 
 import (
 	"fmt"
-	"github.com/ebitengine/purego"
-	"github.com/ebitengine/purego/objc"
 	"image"
 	"image/color"
 	"structs"
-	"sync"
 	"unsafe"
+
+	"github.com/ebitengine/purego/objc"
+	native "github.com/herlanai/omnigo/internal/metal"
 )
 
 // The native shader is compiled by Metal at runtime; no external shader compiler
@@ -44,10 +44,6 @@ type parameters struct {
 }
 type metal struct{ device, queue, pipeline objc.ID }
 
-var metalOnce sync.Once
-var metalError error
-var createDevice func() objc.ID
-
 func sel(s string) objc.SEL { return objc.RegisterName(s) }
 func ns(s string) objc.ID {
 	return objc.ID(objc.GetClass("NSString")).Send(sel("stringWithUTF8String:"), s)
@@ -59,23 +55,12 @@ func nativeError(stage string, e objc.ID) error {
 	return fmt.Errorf("gpu: %s failed", stage)
 }
 func openRenderer() (renderer, error) {
-	metalOnce.Do(func() {
-		_, metalError = purego.Dlopen("/System/Library/Frameworks/Foundation.framework/Foundation", purego.RTLD_NOW|purego.RTLD_GLOBAL)
-		if metalError != nil {
-			return
-		}
-		var lib uintptr
-		lib, metalError = purego.Dlopen("/System/Library/Frameworks/Metal.framework/Metal", purego.RTLD_NOW|purego.RTLD_GLOBAL)
-		if metalError == nil {
-			purego.RegisterLibFunc(&createDevice, lib, "MTLCreateSystemDefaultDevice")
-		}
-	})
-	if metalError != nil {
-		return nil, metalError
+	if err := native.Load(); err != nil {
+		return nil, err
 	}
 	pool := objc.ID(objc.GetClass("NSAutoreleasePool")).Send(sel("new"))
 	defer pool.Send(sel("drain"))
-	m := &metal{device: createDevice()}
+	m := &metal{device: native.Device()}
 	if m.device == 0 {
 		return nil, ErrUnavailable
 	}

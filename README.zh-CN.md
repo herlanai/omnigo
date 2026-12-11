@@ -31,6 +31,10 @@ OmniGo 是一个正在积极开发的 Go 桌面应用框架。通过声明式配
 | **按需扩展** | 选择 Markdown、终端、数据库、浏览器等可选插件，按各插件的实现范围使用。 |
 | **可检查的性能** | Go 控件使用 CPU 绘制，macOS 直接提交 RGBA；提供基准与原生验证入口。 |
 
+[窗口状态、异步任务与测试](docs/window-state.md) · [类型化信号和派生值缓存](omniui/state) · [无窗口交互测试](apptest/window_test.go)
+
+[2D 与 3D 游戏运行时](omniui/plugins/game) · [游戏控件与 glTF 模型加载](omniui/plugins/game/ui) · [Game Lab 与关卡编辑器](docs/game-lab.md) · [Metal 游戏渲染与性能基准](omniui/plugins/game/gpu)
+
 <a id="quick-start"></a>
 
 ## 快速开始

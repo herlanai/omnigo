@@ -2,7 +2,7 @@
 
 所有插件的规范路径为 `github.com/herlanai/omnigo/omniui/plugins/<name>`，按应用实际需要导入。该目录没有统一导入全部插件的注册器，不会因导入 `baseui` 而链接 SQLite、WebSocket、PTY 或 AppKit。用户指定的新目录覆盖此前仓库规则中的可选控件插件路径约定。
 
-**16 个目录均有部分代码，但没有任何插件达到 golet 全量对齐。** 完整能力与缺口逐项保留在 [status.json](status.json)。Chromium 已按用户明确要求直接移植 Golet 的 CEF 浏览器与配套工具，保留 MIT 许可证和署名，macOS 实际浏览器测试已通过；Terminal 有真实 Unix PTY，但尚无完整 VT 模拟器和交互视口。这些边界不能由测试、目录数量或跨平台构建代替。
+**兼容性审计中的插件均为部分实现。** 完整能力与缺口逐项保留在 [status.json](status.json)。Chromium 已按用户明确要求直接移植 Golet 的 CEF 浏览器与配套工具，保留 MIT 许可证和署名，macOS 实际浏览器测试已通过；Terminal 有真实 Unix PTY，但尚无完整 VT 模拟器和交互视口。这些边界不能由测试、目录数量或跨平台构建代替。
 
 | 插件 | 本批实际能力 | 主要缺口 |
 | --- | --- | --- |
@@ -11,11 +11,14 @@
 | chromium | CEF 原生浏览器、标签页、导航、主题、Chrome 扩展、CDP、助手、打包与 Studio 启动 | Windows/Intel 原生验收、Linux 宿主、布局内嵌视图 |
 | dsh-go | Go Panel、omnix Agent、工具审批、会话历史、取消与预算 | 虚拟列表、原生设备验收、持久化恢复、完整 skills/subagent/plan 能力 |
 | fetch | 有界流式 HTTP、重定向策略、取消 | OmniWeb 客户端和页面生命周期 |
-| game | 固定步长、暂停、相机和整数缩放 | 输入累积、手柄、完整 View |
+| [game](game) | 固定步长、场景树、动作映射、图集动画、地块、粒子、资源缓存、性能采样 | 手柄后端 |
+| [gameui](game/ui) | 模型查看、摇杆、精灵、背包装备、技能、小地图、场景和地图编辑器 | CPU 模型预览 |
+| [gameaudio](../../docs/game-lab.md) | PCM 音乐与音效、声像与距离衰减、macOS 播放 | 其他系统设备、HRTF |
+| [gamegpu](game/gpu) | Metal 网格实例化和 2D 精灵批量绘制 | 直接呈现、其他 GPU 后端 |
 | glass | 真实 CPU 背景采样、模糊/折射、透明度回退 | 融合面板、GPU、原生材质、滚动边缘 |
 | loading | Ring、Dots、Bars、Clock、Ripple、Orbit、Pulse | 其余样式及参考关键帧 |
 | permissionflow | macOS 两类权限查询及屏幕录制请求 | 其他权限、引导面板、Windows |
-| scene3d | 透视、六平面裁剪、深度测试 | 网格/实例、光照、OBJ、轨道控制、缓存 |
+| scene3d | 静态 glTF/GLB、CPU 光照与特效、相机、盒碰撞、运行时骨骼蒙皮 | glTF 动画导入、完整 PBR |
 | sfsymbols | AppKit 系统符号转自有位图 | 完整样式/主题和实机验收 |
 | [sqlite](sqlite/README.md) | GORM 模型迁移、泛型 CRUD、分页筛选、事务、原生 SQL、Studio 交互演示 | 前端桥、完整选项/资源策略 |
 | terminal | macOS/Linux PTY、有限 VT 屏幕、颜色/光标/备用屏和原生输入视口 | 完整 VT、宽字符、选择/搜索/IME、Windows ConPTY |

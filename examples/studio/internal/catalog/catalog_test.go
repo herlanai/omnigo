@@ -110,3 +110,24 @@ func TestGameCategoryLaunches(t *testing.T) {
 		t.Fatalf("game entries: %d", count)
 	}
 }
+
+func TestGameControlLaunchers(t *testing.T) {
+	byID := map[string]Entry{}
+	for _, entry := range Entries() {
+		if entry.Group == "game-controls" {
+			byID[entry.ID] = entry
+		}
+	}
+	if len(byID) != len(games.Controls) {
+		t.Fatal("outdated control catalog")
+	}
+	for _, c := range games.Controls {
+		e := byID[c.ID]
+		if e.Demo != c.ID || e.Title != c.Title || e.Symbol == nil || *e.Symbol != c.Symbol || !HasDemo(c.ID) || e.Implementation == nil || *e.Implementation != "omniui/plugins/game/"+c.Path {
+			t.Fatal(c.ID, e)
+		}
+		if _, err := os.Stat("../../../../" + *e.Implementation); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

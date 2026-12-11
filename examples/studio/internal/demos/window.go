@@ -17,6 +17,14 @@ func Window(key string, dark bool, services host.WindowServices) (host.ContentWi
 	d.RunTask = services.RunTask
 	d.WriteClipboard = services.WriteClipboard
 	content := host.ContentWindowOptions{Title: "Omni Studio — " + key, Width: 1040, Height: 840, View: d.View, Close: d.Close, DragRegion: "heading", TitleBarHidden: func() bool { return d.TitleBarHidden }}
+	for _, c := range games.Controls {
+		if key == c.ID {
+			content.Title = "Omni Studio — " + c.Title
+			content.Width, content.Height = 760, 600
+			content.MinWidth, content.MinHeight = 580, 420
+			break
+		}
+	}
 	for _, entry := range games.Library {
 		if key == entry.ID {
 			content.Title = "Omni Studio — " + entry.Title

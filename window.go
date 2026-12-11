@@ -20,6 +20,9 @@ func (a *Application) ConfigureMainWindow(options WindowOptions) error {
 	if a.used {
 		return errors.New("omnigo: configure the primary window before Run")
 	}
+	if a.options.GoWindow != nil {
+		return errors.New("omnigo: choose Window or GoWindow for the primary window")
+	}
 	if a.window != nil {
 		return errors.New("omnigo: primary window already configured")
 	}
@@ -102,4 +105,32 @@ func (a *Application) Dispatch(ctx context.Context, fn func() error) (<-chan err
 		return nil, ErrNotReady
 	}
 	return h.Post(ctx, fn)
+}
+
+// Task runs work with the window lifetime and delivers its value or error
+// on the UI goroutine while the window is live. Call from a UI callback.
+// Use env.RunTask directly for work that needs no typed result.
+func Task[T any](env WindowEnvironment, work func(context.Context) (T, error), apply func(T, error)) error {
+	if env.Context == nil || env.RunTask == nil {
+		return ErrNotReady
+	}
+	if err := env.Context.Err(); err != nil {
+		return err
+	}
+	if work == nil || apply == nil {
+		return errors.New("omnigo: task requires work and completion")
+	}
+	ctx := env.Context
+	env.RunTask(func() func() {
+		if ctx.Err() != nil {
+			return nil
+		}
+		value, err := work(ctx)
+		return func() {
+			if ctx.Err() == nil {
+				apply(value, err)
+			}
+		}
+	})
+	return nil
 }

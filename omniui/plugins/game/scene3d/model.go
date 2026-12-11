@@ -75,3 +75,19 @@ func (a Bounds) Transformed(t Transform) Bounds {
 		math.Abs(t.X.Z)*h.X + math.Abs(t.Y.Z)*h.Y + math.Abs(t.Z.Z)*h.Z}
 	return Bounds{c.Sub(e), c.Add(e)}
 }
+
+// FaceCount returns the number of triangles in a mesh.
+func (m *Mesh) FaceCount() int { return len(m.faces) }
+
+// Bounds returns the local axis-aligned extent of the mesh vertices.
+func (m *Mesh) Bounds() (Bounds, bool) {
+	if m == nil || len(m.vertices) == 0 {
+		return Bounds{}, false
+	}
+	lo, hi := m.vertices[0], m.vertices[0]
+	for _, p := range m.vertices[1:] {
+		lo = Vec3{min(p.X, lo.X), min(p.Y, lo.Y), min(p.Z, lo.Z)}
+		hi = Vec3{max(p.X, hi.X), max(p.Y, hi.Y), max(p.Z, hi.Z)}
+	}
+	return Bounds{lo, hi}, true
+}

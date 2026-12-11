@@ -116,13 +116,24 @@ func New(options Options) (*Application, error) {
 			}
 		}
 	}
+	ids := make([]string, len(options.Lifecycle.Extensions), len(options.Lifecycle.Extensions)+len(options.Services))
+	copy(ids, options.Lifecycle.Extensions)
 	for _, service := range options.Services {
 		if err := registry.Register(omniui.Extension{Descriptor: omniui.Descriptor{ID: service.ID, Version: "1", Kind: omniui.Service}, Start: service.Start, Stop: service.Stop}); err != nil {
 			return nil, err
 		}
-		options.Lifecycle.Extensions = append(append([]string(nil), options.Lifecycle.Extensions...), service.ID)
+		ids = append(ids, service.ID)
 	}
+	if options.Lifecycle.Registry == nil && len(options.Lifecycle.Extensions) > 0 {
+		if _, err := registry.Resolve(ids, options.Lifecycle.Permissions); err != nil {
+			return nil, err
+		}
+	}
+	options.Lifecycle.Extensions = ids
 	options.Lifecycle.Registry = registry
+	if options.InitialWindow != "" && options.CreateWindow == nil {
+		return nil, errors.New("omnigo: InitialWindow requires CreateWindow")
+	}
 	if options.Assets == nil && (options.InitialWindow == "" || options.CreateWindow == nil) {
 		return nil, errors.New("omnigo: assets or an initial Go content window are required")
 	}
@@ -130,9 +141,6 @@ func New(options Options) (*Application, error) {
 	options.Lifecycle.Permissions = append([]string(nil), options.Lifecycle.Permissions...)
 	app := &Application{ready: make(chan struct{}), done: make(chan struct{}), paths: paths, options: options, routes: http.NewServeMux(), router: rpc.New(32, 64<<10), lifecycle: lifecycle.New(options.Lifecycle)}
 	if options.Window != nil {
-		if options.GoWindow != nil {
-			return nil, errors.New("omnigo: choose Window or GoWindow for the primary window")
-		}
 		if err := app.ConfigureMainWindow(*options.Window); err != nil {
 			return nil, err
 		}

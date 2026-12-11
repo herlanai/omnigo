@@ -5,7 +5,7 @@ import (
 	"image/color"
 
 	ui "github.com/herlanai/omnigo/omniui/baseui"
-	"github.com/herlanai/omnigo/omniui/plugins/scene3d"
+	"github.com/herlanai/omnigo/omniui/plugins/game/scene3d"
 )
 
 func maze() Session {

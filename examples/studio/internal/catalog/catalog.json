@@ -1927,19 +1927,25 @@
     "symbol": "Check"
   },
   {
-    "description": "沿三条轨道接住水晶，在落点偏远时扩展接球板。",
+    "description": "在三条轨道上接水晶，或打开 Game Lab 编辑场景、绘制地块和试玩关卡。",
     "evidence": [
-      "omniui/plugins/scene3d/scene_test.go",
-      "omniui/plugins/scene3d/model_test.go"
+      "omniui/plugins/game/scene3d/scene_test.go",
+      "omniui/plugins/game/scene3d/model_test.go",
+      "omniui/plugins/game/scene3d/gltf/load_test.go",
+      "omniui/plugins/game/ui/controls_test.go",
+      "omniui/plugins/game/scene3d/world_test.go",
+      "examples/studio/internal/demos/game_lab_test.go"
     ],
     "genre": "透视动作",
     "group": "games",
     "id": "plugin/scene3d",
-    "implementation": "omniui/plugins/scene3d",
+    "implementation": "omniui/plugins/game/scene3d",
     "implemented": [
       "Perspective CPU triangles, six frustum clipping planes and depth test",
       "Camera validation and pixel/triangle budgets",
-      "Indexed mesh instances, affine transforms, transformed collision bounds and reusable render targets"
+      "Indexed mesh instances, affine transforms, transformed collision bounds and reusable render targets",
+      "Static glTF/GLB import and optional gameui orbit preview",
+      "CPU terrain, planar shadows, skybox, fog, bloom, camera rigs, box contacts and programmable skeletal animation"
     ],
     "kind": "plugin",
     "reference": {
@@ -1947,7 +1953,7 @@
       "goFiles": 8
     },
     "remaining": [
-      "Lighting, OBJ, orbit input and full reference View"
+      "PBR lighting, OBJ, glTF animation import and full reference View"
     ],
     "status": "partial",
     "symbol": "Render",
@@ -2099,6 +2105,106 @@
     ],
     "status": "partial",
     "symbol": "Dial"
+  },
+  {
+    "description": "加载 glTF 水晶模型，拖动旋转，使用按钮缩放和复位。",
+    "group": "game-controls",
+    "id": "game-control/model",
+    "implementation": "omniui/plugins/game/ui/viewer.go",
+    "kind": "control",
+    "status": "partial",
+    "symbol": "gameui.Viewer",
+    "title": "3D 模型查看器"
+  },
+  {
+    "description": "拖动摇杆，观察方向数值和地图标记。松开后自动回中。",
+    "group": "game-controls",
+    "id": "game-control/stick",
+    "implementation": "omniui/plugins/game/ui/controls.go",
+    "kind": "control",
+    "status": "partial",
+    "symbol": "gameui.Stick · MiniMap",
+    "title": "虚拟摇杆与小地图"
+  },
+  {
+    "description": "使用图集播放像素水晶动画，暂停后可逐帧检查。",
+    "group": "game-controls",
+    "id": "game-control/sprite",
+    "implementation": "omniui/plugins/game/ui/controls.go",
+    "kind": "control",
+    "status": "partial",
+    "symbol": "gameui.Sprite · game.Clip",
+    "title": "精灵动画"
+  },
+  {
+    "description": "切换技能，观察生命值和冷却状态。可手动推进模拟时间。",
+    "group": "game-controls",
+    "id": "game-control/hud",
+    "implementation": "omniui/plugins/game/ui/hud.go",
+    "kind": "control",
+    "status": "partial",
+    "symbol": "gameui.HealthBar · SkillBar",
+    "title": "生命值与技能栏"
+  },
+  {
+    "description": "点击背包中的物品进行装备，再点击装备槽卸下。可查看模型资源列表。",
+    "group": "game-controls",
+    "id": "game-control/gear",
+    "implementation": "omniui/plugins/game/ui/hud.go",
+    "kind": "control",
+    "status": "partial",
+    "symbol": "gameui.Inventory",
+    "title": "背包与装备"
+  },
+  {
+    "description": "拖动水晶并旋转选中的物体，切换到 Play 试玩。",
+    "group": "game-controls",
+    "id": "game-control/scene",
+    "implementation": "omniui/plugins/game/ui/editor.go",
+    "kind": "control",
+    "status": "partial",
+    "symbol": "gameui.SceneEditor",
+    "title": "3D 场景编辑器"
+  },
+  {
+    "description": "选择地块，拖动绘制、擦除或撤销。切换到 Scene 查看地面变化。",
+    "group": "game-controls",
+    "id": "game-control/tiles",
+    "implementation": "omniui/plugins/game/ui/editor.go",
+    "kind": "control",
+    "status": "partial",
+    "symbol": "gameui.MapEditor",
+    "title": "地块地图编辑器"
+  },
+  {
+    "description": "用摇杆移动角色，跳跃时观察粒子、碰撞和性能采样。可开启空间音效。",
+    "group": "game-controls",
+    "id": "game-control/play",
+    "implementation": "omniui/plugins/game/ui/hud.go",
+    "kind": "control",
+    "status": "partial",
+    "symbol": "gameui.Profile · gameaudio.Mixer",
+    "title": "角色、音效与性能"
+  },
+  {
+    "description": "导出当前场景和地图布局，编辑 JSON 后导入并切回场景检查。",
+    "group": "game-controls",
+    "id": "game-control/data",
+    "implementation": "omniui/plugins/game/ui/level.go",
+    "kind": "control",
+    "status": "partial",
+    "symbol": "gameui.Level",
+    "title": "关卡导入与导出"
+  },
+  {
+    "description": "在 macOS 上启动 GPU 预览，观察共享网格实例和叠加的图集精灵。",
+    "group": "game-controls",
+    "id": "game-control/metal",
+    "implementation": "omniui/plugins/game/gpu/game.go",
+    "kind": "control",
+    "status": "partial",
+    "symbol": "gamegpu.Renderer",
+    "title": "Metal 混合渲染"
   },
   {
     "description": "黑先白后，点击交叉点落子。双方连续停着后共同标记死子，按面积计分，白贴 7.5 点。",

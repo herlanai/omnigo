@@ -114,3 +114,29 @@ func TestExpandCatchAndCooldown(t *testing.T) {
 		t.Fatal("failed to recharge")
 	}
 }
+
+func TestCrystalInspector(t *testing.T) {
+	g := newCatchGame()
+	s, err := ui.NewSurface(720, 540, ui.NewTheme(false))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	for _, id := range []string{"model/open", "model/in", "model/reset", "model/back", "pause"} {
+		if err = s.Mount(g.view(true)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err = s.Render(); err != nil {
+			t.Fatal(err)
+		}
+		if !s.Focus(id) {
+			t.Fatal(id, g.previewErr)
+		}
+		if err = s.Key(ui.KeyEvent{Key: "Enter"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if g.inspecting || !g.running {
+		t.Fatal("failed to return to play")
+	}
+}

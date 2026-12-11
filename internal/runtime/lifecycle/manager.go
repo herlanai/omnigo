@@ -91,5 +91,8 @@ func (a *Manager) Run(ctx context.Context, driver Driver) (err error) {
 		}
 		started++
 	}
+	if err := lifetime.Err(); err != nil {
+		return err
+	}
 	return guarded(driver.Run, lifetime)
 }
