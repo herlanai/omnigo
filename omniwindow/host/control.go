@@ -19,7 +19,8 @@ func (h *Controller) control(fn func()) {
 		h.wake()
 	}
 }
-func (h *Controller) drain() {
+func (h *Controller) drain() { h.drainBatch() }
+func (h *Controller) drainBatch() bool {
 	h.mu.Lock()
 	controls := h.controls
 	h.controls = nil
@@ -27,7 +28,7 @@ func (h *Controller) drain() {
 	for _, fn := range controls {
 		fn()
 	}
-	h.queue.Drain(64)
+	return h.queue.Drain(64) == 64
 }
 
 // createUI reconciles a creation that completes after its worker stops waiting.

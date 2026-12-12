@@ -45,6 +45,12 @@ func run() error {
 			return
 		case <-painted:
 		}
+		// A Go content window can mount its first view before OnReady.
+		if err := app.WhenReady(ctx); err != nil {
+			activation <- err
+			cancel()
+			return
+		}
 		done, err := app.Activate(ctx)
 		if err == nil {
 			select {

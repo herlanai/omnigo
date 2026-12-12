@@ -46,6 +46,7 @@ func (p *Painter) Image(r Rect, src image.Image, radius float64) {
 		return
 	}
 	direct, _ := src.(*image.NRGBA)
+	premultiplied, _ := src.(*image.RGBA)
 	radius = max(0, min(radius, min(r.W, r.H)/2))
 	// Blit the fully covered interior of pixel-aligned opaque bitmaps.
 	// Fractional clips and the rounded silhouette use the usual coverage rules.
@@ -55,18 +56,18 @@ func (p *Painter) Image(r Rect, src image.Image, radius float64) {
 		scale = 1
 	}
 	left, top, width, height := r.X*scale, r.Y*scale, r.W*scale, r.H*scale
-	if direct != nil && left == math.Trunc(left) && top == math.Trunc(top) &&
+	if (direct != nil || premultiplied != nil) && left == math.Trunc(left) && top == math.Trunc(top) &&
 		width == math.Trunc(width) && height == math.Trunc(height) &&
 		width <= 16384 && height <= 16384 && width*height >= 4096 &&
 		math.Mod(width, float64(b.Dx())) == 0 && math.Mod(height, float64(b.Dy())) == 0 {
 		covered := p.wholePixels(r.inset(radius))
-		if !covered.Empty() && direct.Opaque() {
+		if !covered.Empty() && ((direct != nil && direct.Opaque()) || (premultiplied != nil && premultiplied.Opaque())) {
 			interior = covered
 			dest := image.Rect(int(left), int(top), int(left+width), int(top+height))
 			if dest.Size() == b.Size() {
-				draw.Draw(p.image, interior, direct, b.Min.Add(interior.Min.Sub(dest.Min)), draw.Src)
+				draw.Draw(p.image, interior, src, b.Min.Add(interior.Min.Sub(dest.Min)), draw.Src)
 			} else {
-				xdraw.NearestNeighbor.Scale(p.image.SubImage(interior).(*image.RGBA), dest, direct, b, draw.Src, nil)
+				xdraw.NearestNeighbor.Scale(p.image.SubImage(interior).(*image.RGBA), dest, src, b, draw.Src, nil)
 			}
 		}
 	}

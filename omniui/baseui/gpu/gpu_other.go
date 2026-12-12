@@ -1,4 +1,4 @@
-//go:build !darwin || (!amd64 && !arm64)
+//go:build (!darwin && !windows && (!linux || android)) || (!amd64 && !arm64)
 
 package gpu
 

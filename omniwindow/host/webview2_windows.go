@@ -112,7 +112,10 @@ func comText(object uintptr, slot int, text string) error {
 }
 
 func runNative(parent context.Context, o Options) error {
-	if o.Window.URL == "" || o.InitialWindow != "" || o.CreateWindow != nil {
+	if o.Window.URL == "" {
+		return runSoftware(parent, o)
+	}
+	if o.InitialWindow != "" || o.CreateWindow != nil {
 		return errors.New("host: WebView2 supports a Web main window only")
 	}
 	if !started.CompareAndSwap(false, true) {

@@ -158,7 +158,7 @@ func (o Options) normalized() (Options, error) {
 }
 
 // Run owns the native loop and must be entered from the process main thread.
-// The AppKit backend is single-use per process. Other platforms return an error.
+// Native hosts are single-use per process. Web shells may require build tags.
 func Run(ctx context.Context, options Options) error {
 	if ctx == nil {
 		return errors.New("host: nil context")

@@ -8,9 +8,9 @@ Most applications use root `omnigo.New`, `omnigo.Bind`, `app.ConfigureMainWindow
 - Window factories, View, BeforeRender, Close and titlebar getters run on the UI goroutine. They must not block on Host.Open/SetTitleBar, which queue work to that same goroutine.
 - Services.RunTask runs work in a worker and dispatches the returned callback to the live content window. Pass WindowServices.Context to cancellable operations. It ends on failed creation, window close or host shutdown. The host drops late completions and logs worker panics. Workers must cooperate with cancellation.
 - Each content window owns a Surface and application callbacks; the framework owns native handles, timers and a shared reusable RGBA framebuffer. Application Close runs before Surface teardown.
-- Content windows currently have fixed canvas dimensions. The shell supports initial/minimum size and titlebar options. This is not the full nativewindow API or complete golet parity.
+- Cocoa content windows currently have fixed canvas dimensions. Win32/X11 software windows relayout on resize. The shell supports initial/minimum size and titlebar options. This is not the full nativewindow API or complete golet parity.
 - HTML fixtures and WebView state consumers are supplied by the application. Embedded positioning uses the actual parent view height.
-- macOS amd64/arm64 is implemented; only ARM64 native evidence is available. Windows/Linux return ErrUnsupported here; their separate software driver remains in omniwindow/nativewindow.
+- macOS amd64/arm64 is implemented; only ARM64 native evidence is available. Windows and Linux amd64/arm64 Go content windows use the Win32/X11 software driver by default. The shell URL selects the Web runtime only when compiled with its opt-in tag. Mixing a Web shell with a Go factory and embedding a WebView in Go content remain unsupported on these platforms. Go windows use system chrome. Check SupportsTitleBar before requesting custom chrome.
 
 Public-API examples: `go run ./examples/desktop-counter`; `go run ./examples/desktop-smoke` briefly opens a window and verifies rendering/closure without sleeps. Titlebar and WebView probes remain available through the public package and Studio diagnostic commands. Unit tests guard the absence of framework-to-Studio dependencies.
 
@@ -76,8 +76,7 @@ sent to a remote service. This does not establish Windows/Linux WebView support.
 Build with `CGO_ENABLED=0 go build -tags omnigo_webkitgtk` to select the
 GTK4/WebKitGTK 6 backend on linux/amd64 or linux/arm64. It dynamically requires
 libgtk-4.so.1, libwebkitgtk-6.0.so.4, GLib and GObject, plus a usable desktop display.
-Missing libraries/symbols/display produce an error. The default Linux build still
-uses ErrUnsupported for this host; no silent fallback is performed.
+Missing libraries/symbols/display produce an error. A Linux build without the tag returns ErrUnsupported for Web shell URLs.
 
 The current path creates one Web main window, loads the existing HTTP resource
 server, rejects cross-origin top-level navigation and new windows, dispatches
@@ -108,8 +107,9 @@ Native unary/batch RPC is available through `NativeExchange` and the canonical
 TypeScript `NativeTransport`. Incoming message sources must match the application
 origin; cancellation and window shutdown cancel pending RPC. Profiles persist in
 the user's cache directory. Custom titlebars, Go content factories and native
-desktop service methods are not implemented by this backend. This is opt-in and
-has cross-build evidence only: no Windows test environment was available locally.
+desktop service methods are not implemented by this backend. This opt-in backend passed page, Unicode HTTP and native RPC probes on
+Windows 11 ARM64 in Parallels with both ARM64 and emulated x64 binaries.
+Native x64 hardware remains untested.
 The Windows CI job deploys a pinned Microsoft loader and requires real JavaScript
 → Go → JavaScript completion; its result has not been observed yet.
 

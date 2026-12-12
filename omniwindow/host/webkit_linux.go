@@ -1,4 +1,4 @@
-//go:build linux && (amd64 || arm64) && omnigo_webkitgtk
+//go:build linux && !android && (amd64 || arm64) && omnigo_webkitgtk
 
 package host
 
@@ -69,7 +69,10 @@ func loadGTK() (*gtkAPI, error) {
 	return a, nil
 }
 func runNative(ctx context.Context, o Options) error {
-	if o.Window.URL == "" || o.InitialWindow != "" || o.CreateWindow != nil {
+	if o.Window.URL == "" {
+		return runSoftware(ctx, o)
+	}
+	if o.InitialWindow != "" || o.CreateWindow != nil {
 		return fmt.Errorf("host: experimental WebKitGTK supports a Web main window only")
 	}
 	if o.Window.TitleBarStyle != "" && o.Window.TitleBarStyle != omniwindow.TitleBarDefault {

@@ -174,13 +174,13 @@ type Options struct {
 	Name  string
 }
 type adapter interface {
-	read([]string) ([]map[string][]byte, error)
+	read(context.Context, []string) ([]map[string][]byte, error)
 	write([]map[string][]byte) error
 	close()
 }
 
 // Clipboard and its adapters belong to the UI goroutine. Writes eagerly
-// materialize providers before touching system ownership; the OS owns copies.
+// materialize providers before touching system ownership; the adapter owns the materialized snapshot.
 type Clipboard struct {
 	backend adapter
 	closed  bool
@@ -239,7 +239,7 @@ func (c *Clipboard) Read(ctx context.Context, formats ...string) (Data, error) {
 			return Data{}, err
 		}
 	}
-	values, err := c.backend.read(normalized)
+	values, err := c.backend.read(ctx, normalized)
 	if err != nil {
 		return Data{}, err
 	}

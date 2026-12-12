@@ -195,3 +195,54 @@ updater race/子进程测试；没有新增 Windows/Linux 原生运行证据。
 - 独立临时 Go module 验证 New、窗口选项、后台服务、Query、DesktopBridge、
   TypeScript 生成和宿主就绪前的错误约定；迁移后的目录生成器运行成功，输出不变。
 - 本轮没有变更原生窗口行为，未新增原生交互或跨平台实机验收证据。
+
+## Windows、Linux GoWindow 与 GPU 图层（2026-12-12）
+
+- `sh scripts/check.sh` 通过。覆盖 Go 测试、vet、race、40 个 TypeScript SDK 测试、六个默认桌面目标和四个带 Web 后端标签的目标。桌面构建使用 `CGO_ENABLED=0`。
+- Linux arm64 在 Docker 的 Ubuntu 24.04.4 用户空间内运行 Xvfb。真实 X11 窗口及子窗口生命周期、根包 `TestNativeGoWindow`、明暗主题输入及重排测试通过。根包探针检查 UI 线程、原生句柄、后台返回、同名子窗复用、关闭顺序及上下文取消。控件事件使用确定性输入，未验证实体键鼠、混合 DPI、XIM 服务器、原生 Wayland 或真实桌面合成器。
+- Apple Silicon 上的 Metal 和 OpenCL 硬件像素测试通过。Linux arm64 的 PoCL CPU 设备执行同一 OpenCL 内核通过。覆盖裁剪、渐变、抗锯齿圆角、透明混合、空批次、尺寸变化及读回帧独立性。生产 OpenCL 路径只选择 GPU。Windows 与 Linux 物理显卡未运行。
+- 独立 Go 模块引用公开 API，构建 GPU 示例与窗口 API 的 darwin、windows、linux × amd64、arm64 六个目标。普通计数器在 Windows 和 Linux 的依赖树均不包含 GPU 包。
+- CLI 生成独立 Go 和 WebView 项目，校验 MIT 文件与根目录一致，分别构建 Linux arm64 ELF 和 Windows amd64 PE。没有在 Windows 上运行，也未验证生成的 Web 主窗口。远程 CI 尚未执行。
+
+在目标桌面中验证公开 Go 窗口可运行以下命令。Windows 可在 Git Bash 中执行，Linux 无图形桌面时可使用 `xvfb-run -a`。
+
+```sh
+CGO_ENABLED=0 OMNIGO_NATIVE_TEST=1 go test -count=1 -timeout=90s -v . ./omniwindow/nativewindow -run '^TestNative(WindowLifecycle|OwnedChildLifecycle|GoWindow)$'
+```
+
+## 桌面输入、剪贴板与图标第二批验证（2026-12-12）
+
+Linux arm64 使用独立虚拟机中的 Ubuntu 24.04.4 用户空间、Xvfb 和 xclip。虚拟机不联网，不共享桌面剪贴板。完整测试通过后，又在三次独立冷启动中分别执行 11 项测试，全部通过。可按[剪贴板验证命令](../omniwindow/clipboard/README.md)在隔离的 X11 会话复测。
+
+| 测试 | 通过范围 |
+| --- | --- |
+| TestNativeX11Selection | 独立连接与同一连接读取文本、HTML、空值、中文、表情及大文本，处理所有权切换、清除、超时与再次读取 |
+| TestXClipInterop | xclip 双向复制、TARGETS 查询和 INCR 分块，包含 935000 字节的 UTF-8 样本 |
+| TestNativeX11Editor | 独立 X11 客户端读取窗口图标属性并发送 Ctrl+X、Ctrl+V、Ctrl+Z、Ctrl+Z。输入框按顺序清空、粘贴和两次撤销 |
+| TestSoftwareInputRectangle | 补充平面字符、组合输入、取消和只读焦点下的插入点坐标 |
+| TestNativeGoWindow 等 | 窗口与子窗口生命周期、后台派发、重复打开、取消及资源回收 |
+
+Windows 与 Linux 的 amd64 和 arm64 均通过窗口、剪贴板和宿主包的平台 vet、宿主测试程序构建与独立 Go 模块构建。独立项目使用 `nativewindow.Options.Icon`、`TextInputRect` 与 `clipboard.Open`。仓库 `sh scripts/check.sh` 全量通过。工作流已加入 X11 互操作测试与 Windows 的 WM_GETICON、WM_CHAR 和关闭否决探针，未取得远程 CI 结果。
+
+以上测试未在 Windows 运行。Windows 的候选框、跨屏 DPI 及任务栏展示仍需真实环境确认。Xvfb 不覆盖真实 Linux 窗口管理器、桌面图标展示、XIM、原生 Wayland 或读屏器。剪贴板由 X11 应用持有，关闭应用后是否保留内容取决于剪贴板管理器。
+
+## Windows 11 ARM64 虚拟机回归（2026-12-12）
+
+在 Parallels Desktop 的 Windows 11 ARM64（10.0.22621）交互式会话中，分别运行 CGO_ENABLED=0 的 ARM64 和 amd64 程序。后者使用系统 x64 兼容模式。两组程序均完成以下验证。
+
+- Win32 主窗口、子窗口、重复打开、UI 回调、关闭否决、退出清理与图标句柄读回通过。向测试窗口投递 WM_CHAR，输入框接收到中文与代理对表情。没有更改系统剪贴板。
+- 在窗口报告的 96 DPI 下，将客户区调整为 423 × 217，确认绘制尺寸与 GetClientRect 一致。窗口失焦时移动插入点，恢复焦点后，ImmGetCompositionWindow 与 ImmGetCandidateWindow 的读回值匹配新坐标和避让区域。
+- desktop-smoke 首次出现主动取消后返回 context canceled。修复宿主退出处理及示例的就绪顺序后，重新验证激活请求和正常退出通过。仍保留超时、回调错误和底层窗口取消语义。
+- 使用带有效 Microsoft 签名的 WebView2Loader.dll（SDK 1.0.2903.40）和已安装的运行库。webview-smoke 通过页面 JavaScript、Unicode HTTP 往返及关闭测试，native-rpc-smoke 通过原生消息往返及关闭测试。
+- 显卡为 Parallels Display Adapter（WDDM）。显式 OpenCL 探针失败，两种架构均返回平台枚举错误 -1001。默认 gpu.Open 选中 Direct3D 11 的硬件驱动路径，测试另行指定 WARP 软件设备。两者均通过裁剪、透明混合、圆角、渐变、抗锯齿、空批次、独立帧、大小变化和相同容量下改变行宽的像素测试。独立 Go 模块运行 GPU 图层示例，完成画布绘制与设备关闭。
+- 两种 Windows 架构的 GPU、窗口和宿主包 vet 通过。仓库 sh scripts/check.sh 通过，含 Go 测试、vet、竞态检查、40 项 SDK 测试、六个桌面构建及可选 Web 后端构建。工作流增加 WARP 和桌面示例回归，远程执行结果待确认。Linux 的退出改动已交叉构建，本批未在 X11 重跑。
+
+在带 IMM 的交互式 Windows 环境中，可用 Git Bash 复测。Web 探针需要在两个程序旁部署同架构的加载器。GPU 运行命令见[后端说明](../omniui/baseui/gpu/README.md)。
+
+```sh
+export CGO_ENABLED=0 OMNIGO_NATIVE_TEST=1
+go test -p 1 -v -count=1 -timeout=90s . ./omniwindow/nativewindow ./omniwindow/host -run '^TestNative(GoWindow|WindowLifecycle|OwnedChildLifecycle|Win32Editor|Win32CaretAndResize)$'
+go run ./examples/desktop-smoke
+```
+
+以上结果不涵盖原生 x64 机器、物理显卡、中文输入法实际选词、跨屏 DPI、任务栏外观、用户剪贴板交互或 UIA 读屏。尚无整窗 GPU 直呈或性能倍数结论。

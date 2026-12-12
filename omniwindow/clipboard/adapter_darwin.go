@@ -3,6 +3,7 @@
 package clipboard
 
 import (
+	"context"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -101,7 +102,7 @@ func (m *macAdapter) write(items []map[string][]byte) error {
 	}
 	return nil
 }
-func (m *macAdapter) read(wanted []string) ([]map[string][]byte, error) {
+func (m *macAdapter) read(_ context.Context, wanted []string) ([]map[string][]byte, error) {
 	pool := objc.ID(objc.GetClass("NSAutoreleasePool")).Send(selector("new"))
 	defer pool.Send(selector("drain"))
 	array := m.board.Send(selector("pasteboardItems"))

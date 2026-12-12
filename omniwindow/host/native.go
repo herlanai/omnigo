@@ -11,7 +11,7 @@ import (
 	"github.com/herlanai/omnigo/omniwindow"
 )
 
-var ErrUnsupported = errors.New("host requires macOS amd64 or arm64; Windows/Linux WebView hosts are unavailable (software windows: omniwindow/nativewindow)")
+var ErrUnsupported = errors.New("host: capability unavailable on this platform or build")
 
 type Controller struct {
 	nativeExchange  func(context.Context, []byte) ([]byte, error)

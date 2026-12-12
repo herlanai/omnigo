@@ -57,6 +57,17 @@ func TestDesktopProjectsPublicBuild(t *testing.T) {
 			if err := json.Unmarshal(data, &c); err != nil {
 				t.Fatal(err)
 			}
+			if c.WebView != (kind == "webview") {
+				t.Fatal("wrong host selection", kind)
+			}
+			expected, err := os.ReadFile(filepath.Join(framework, "LICENSE"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			license, err := os.ReadFile(filepath.Join(dir, "licenses", "OmniGo-LICENSE.txt"))
+			if err != nil || !bytes.Equal(expected, license) {
+				t.Fatal("starter must preserve the current framework license", err)
+			}
 			for _, path := range c.Bundle.Licenses {
 				if _, err := os.Stat(filepath.Join(dir, path)); err != nil {
 					t.Fatal(err)

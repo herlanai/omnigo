@@ -3,6 +3,7 @@
 package clipboard
 
 import (
+	"context"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -154,7 +155,7 @@ func (w *winAdapter) write(items []map[string][]byte) error {
 	}
 	return nil
 }
-func (w *winAdapter) read(wanted []string) ([]map[string][]byte, error) {
+func (w *winAdapter) read(_ context.Context, wanted []string) ([]map[string][]byte, error) {
 	if ucall("OpenClipboard", w.owner) == 0 {
 		return nil, errors.New("clipboard: system clipboard busy")
 	}

@@ -55,7 +55,9 @@ type memoryAdapter struct {
 	err            error
 }
 
-func (m *memoryAdapter) read([]string) ([]map[string][]byte, error) { return m.data, m.err }
+func (m *memoryAdapter) read(context.Context, []string) ([]map[string][]byte, error) {
+	return m.data, m.err
+}
 func (m *memoryAdapter) write(data []map[string][]byte) error {
 	if m.err != nil {
 		return m.err

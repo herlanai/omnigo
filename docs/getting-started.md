@@ -31,7 +31,11 @@ omni build
 omni package
 ```
 
-同一个 `omnigo.json` 配置工具链、构建、监视目录与 bundle。默认 darwin/arm64；
+同一个 `omnigo.json` 配置工具链、构建、监视目录与 bundle。macOS 默认 darwin/arm64，Windows 和 Linux 的 amd64、arm64 主机生成本机目标。
+Go 模板在 Linux 上需要 libX11.so.6 和 DISPLAY。Windows 运行 `build/app.exe`，Linux 运行 `build/app`。
+WebView 模板设置 `"webview": true`，构建时自动选择 Windows 的 WebView2 或 Linux 的 WebKitGTK 标签。请另行部署与架构匹配的 WebView2Loader.dll 及 Runtime，或 GTK4/WebKitGTK 6。
+以下打包流程适用于 macOS。Windows 当前使用 `omni build` 后运行可执行文件。
+
 `dev` 要求宿主与目标相同，`package` 要求 macOS 宿主。
 输出 `releases/0.1.0/Notes.app` 与 `Notes-darwin-arm64.dmg`。再次打包需更换
 bundle.destination，旧发布不会被覆盖。图标为按应用名称生成的起步图案，正式

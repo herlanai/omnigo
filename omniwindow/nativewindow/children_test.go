@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/herlanai/omnigo/omniwindow"
 	"github.com/herlanai/omnigo/internal/runtime/dispatch"
+	"github.com/herlanai/omnigo/omniwindow"
 )
 
 type childFake struct {
@@ -167,5 +167,30 @@ func TestRootAndChildRejectInvalidFramesAndReleaseResources(t *testing.T) {
 				t.Fatal("child resource or presentation")
 			}
 		})
+	}
+}
+
+func TestChildClosingOrderAndFailedCreation(t *testing.T) {
+	var order []string
+	b := &childFake{name: "root", order: &order}
+	calls := 0
+	w, _ := New(Options{
+		OnInvalidate: func() { calls++ },
+		Closing:      func() { order = append(order, "closing root") },
+		Ready: func(p *Window) error {
+			p.Invalidate()
+			p.Invalidate()
+			_, err := p.NewChild(Options{Ready: func(*Window) error { return errors.New("rejected") }, Closing: func() { order = append(order, "failed child") }})
+			if err == nil {
+				t.Fatal("accepted failed child")
+			}
+			_, err = p.NewChild(Options{Closing: func() { order = append(order, "closing child") }})
+			return err
+		}})
+	if err := w.run(context.Background(), func(omniwindow.WindowOptions) (backend, error) { return b, nil }); err != nil {
+		t.Fatal(err)
+	}
+	if calls != 1 || len(order) != 6 || order[0] != "failed child" || order[1] != "root/child" || order[2] != "closing child" || order[3] != "root/child" || order[4] != "closing root" || order[5] != "root" {
+		t.Fatal(calls, order)
 	}
 }

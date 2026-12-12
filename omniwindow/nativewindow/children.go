@@ -43,11 +43,9 @@ func (w *Window) NewChild(o Options) (*Window, error) {
 	child.driver = b
 	child.used.Store(true)
 	child.root.children = append(child.root.children, child)
-	if child.options.Ready != nil {
-		if err = child.options.Ready(child); err != nil {
-			child.root.destroyChild(child)
-			return nil, err
-		}
+	if err = child.ready(); err != nil {
+		child.root.destroyChild(child)
+		return nil, err
 	}
 	b.wake()
 	return child, nil
@@ -68,9 +66,14 @@ func (w *Window) destroyChild(target *Window) {
 		}
 		child.mu.Lock()
 		b := child.driver
-		child.driver = nil
 		child.closed = true
 		child.queue.Close()
+		child.mu.Unlock()
+		if child.options.Closing != nil {
+			child.options.Closing()
+		}
+		child.mu.Lock()
+		child.driver = nil
 		child.mu.Unlock()
 		if b != nil {
 			b.close()

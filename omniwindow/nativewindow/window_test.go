@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/herlanai/omnigo/omniwindow"
 	"github.com/herlanai/omnigo/internal/runtime/dispatch"
+	"github.com/herlanai/omnigo/omniwindow"
 )
 
 type fakeBackend struct {
@@ -105,7 +105,8 @@ func TestNativeOptionsAndPixelBounds(t *testing.T) {
 	}
 	source := image.NewRGBA(image.Rect(2, 3, 4, 5))
 	source.SetRGBA(3, 4, color.RGBA{R: 10, G: 20, B: 30, A: 255})
-	pixel := bgra(source.SubImage(image.Rect(3, 4, 4, 5)).(*image.RGBA))
+	pixel := make([]byte, 4)
+	bgra(pixel, source.SubImage(image.Rect(3, 4, 4, 5)).(*image.RGBA))
 	if string(pixel) != string([]byte{30, 20, 10, 255}) {
 		t.Fatal(pixel)
 	}

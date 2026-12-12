@@ -59,3 +59,20 @@ func TestWindowsWebView2OptInSelectsRealHost(t *testing.T) {
 		}
 	}
 }
+
+func TestDefaultSoftwareHostSelection(t *testing.T) {
+	for _, system := range []string{"windows", "linux"} {
+		for _, arch := range []string{"amd64", "arm64"} {
+			c := build.Default
+			c.GOOS, c.GOARCH, c.CgoEnabled, c.BuildTags = system, arch, false, nil
+			p, err := c.ImportDir(".", 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			files := strings.Join(p.GoFiles, " ")
+			if !strings.Contains(files, "desktop_software.go") || !strings.Contains(files, "software.go") || strings.Contains(files, "unsupported.go") {
+				t.Fatalf("%s/%s: %s", system, arch, files)
+			}
+		}
+	}
+}

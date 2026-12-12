@@ -78,3 +78,27 @@ func TestBuildRejectsInvalidConfigurationBeforeExecution(t *testing.T) {
 		}
 	}
 }
+
+func TestWebViewTargetTags(t *testing.T) {
+	for _, tc := range []struct{ os, flag, tag string }{
+		{"windows", "true", "omnigo_webview2"}, {"linux", "true", "omnigo_webkitgtk"},
+		{"windows", "false", ""}, {"linux", "false", ""}, {"darwin", "true", ""},
+	} {
+		dir := t.TempDir()
+		config := filepath.Join(dir, "omnigo.json")
+		data := `{"package":".","output":"out","goos":"` + tc.os + `","goarch":"arm64","webview":` + tc.flag + `}`
+		if err := os.WriteFile(config, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+		_, err := Build(t.Context(), config, io.Discard, func(_ context.Context, _ string, argv, env []string, _ io.Writer) error {
+			args := strings.Join(argv, " ")
+			if (tc.tag == "" && strings.Contains(args, "-tags")) || (tc.tag != "" && !strings.Contains(args, "-tags "+tc.tag+" ")) {
+				t.Fatal(tc, args)
+			}
+			return os.WriteFile(argv[4], []byte("app"), 0700)
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+}

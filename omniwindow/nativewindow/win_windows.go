@@ -56,6 +56,9 @@ type paintStruct struct {
 	Reserved        [32]byte
 }
 type winHost struct {
+	icons                                     [2]uintptr
+	caret                                     image.Rectangle
+	pixels                                    []byte
 	owner                                     uintptr
 	visible, hiddenByParent, explicitlyHidden bool
 	fullscreen                                bool
@@ -121,7 +124,8 @@ func windowProc(hwnd uintptr, msg uint32, wp, lp uintptr) uintptr {
 			break
 		}
 		return 0
-	case 7:
+	case 7: // WM_SETFOCUS can follow a caret update while the window was inactive.
+		w.positionIME()
 		push(Event{Kind: "focus"})
 		return 0
 	case 8:
@@ -142,7 +146,7 @@ func windowProc(hwnd uintptr, msg uint32, wp, lp uintptr) uintptr {
 			w.tracking = call("TrackMouseEvent", uintptr(unsafe.Pointer(&t))) != 0
 		}
 		x, y := xy()
-		push(Event{Kind: "move", X: x, Y: y})
+		push(winPointer("move", x, y, 0, wp))
 		return 0
 	case 0x2a3:
 		w.tracking = false
@@ -161,7 +165,7 @@ func windowProc(hwnd uintptr, msg uint32, wp, lp uintptr) uintptr {
 			call("SetFocus", hwnd)
 			call("SetCapture", hwnd)
 		}
-		push(Event{Kind: kind, X: x, Y: y, Button: button})
+		push(winPointer(kind, x, y, button, wp))
 		if kind == "up" {
 			// ReleaseCapture synchronously emits WM_CAPTURECHANGED; enqueue
 			// the release before cancellation so a completed click activates.
@@ -195,6 +199,8 @@ func windowProc(hwnd uintptr, msg uint32, wp, lp uintptr) uintptr {
 			push(Event{Kind: "text", Text: text})
 		}
 		return 0
+	case 0x10d: // WM_IME_STARTCOMPOSITION
+		w.positionIME()
 	case 0x10f:
 		ic := immcall("ImmGetContext", hwnd)
 		if ic == 0 {
@@ -272,8 +278,23 @@ func openOwnedWindow(o omniwindow.WindowOptions, owner uintptr) (backend, error)
 }
 func (w *winHost) wake()         { call("PostMessageW", w.hwnd, 0x8001, 0, 0) }
 func (w *winHost) pending() bool { return len(w.events) > 0 }
-func (w *winHost) close()        { winRegistry.Delete(w.hwnd); call("DestroyWindow", w.hwnd) }
+func (w *winHost) close() {
+	winRegistry.Delete(w.hwnd)
+	call("DestroyWindow", w.hwnd)
+	for _, icon := range w.icons {
+		if icon != 0 {
+			call("DestroyIcon", icon)
+		}
+	}
+}
 func (w *winHost) next(timeout int) ([]Event, error) {
+	// The root alone pumps the shared native queue. A child must never
+	// consume a wakeup intended for the root or a sibling.
+	if w.owner != 0 {
+		events := w.events
+		w.events = nil
+		return events, nil
+	}
 	if len(w.events) == 0 {
 		ms := uintptr(0xffffffff)
 		if timeout >= 0 {
@@ -297,7 +318,12 @@ func (w *winHost) next(timeout int) ([]Event, error) {
 	return events, nil
 }
 func (w *winHost) present(img *image.RGBA) error {
-	pixels := bgra(img)
+	size := img.Rect.Dx() * img.Rect.Dy() * 4
+	if cap(w.pixels) < size {
+		w.pixels = make([]byte, size)
+	}
+	pixels := w.pixels[:size]
+	bgra(pixels, img)
 	type info struct {
 		Size                   uint32
 		W, H                   int32
@@ -321,9 +347,9 @@ func (w *winHost) present(img *image.RGBA) error {
 }
 
 // HWND returns the Win32 handle during UI callbacks only. Never retain it after Closing.
-func (w *Window) HWND() uintptr {
-	if driver, ok := w.driver.(*winHost); ok {
-		return driver.hwnd
-	}
-	return 0
+func (w *Window) HWND() uintptr          { return w.NativeHandle() }
+func (w *winHost) nativeHandle() uintptr { return w.hwnd }
+
+func winPointer(kind string, x, y float64, button int, flags uintptr) Event {
+	return Event{Kind: kind, X: x, Y: y, Button: button, Shift: flags&4 != 0, Ctrl: flags&8 != 0, Command: flags&8 != 0, Alt: call("GetKeyState", 0x12)&0x8000 != 0, Super: call("GetKeyState", 0x5b)&0x8000 != 0 || call("GetKeyState", 0x5c)&0x8000 != 0}
 }

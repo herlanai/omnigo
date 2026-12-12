@@ -257,6 +257,13 @@ func (w *xhost) close() {
 	}
 }
 func (w *xhost) next(timeout int) ([]Event, error) {
+	// The root alone pumps the shared native queue. A child must never
+	// consume a wakeup intended for the root or a sibling.
+	if !w.ownsConnection {
+		events := w.events
+		w.events = nil
+		return events, nil
+	}
 	a := &w.api
 	if a.pending(w.display) == 0 && len(w.events) == 0 {
 		fds := []unix.PollFd{{Fd: int32(a.fd(w.display)), Events: unix.POLLIN}, {Fd: int32(w.pipe[0]), Events: unix.POLLIN}}
@@ -315,7 +322,7 @@ func (w *xhost) next(timeout int) ([]Event, error) {
 			}
 			w.events = append(w.events, Event{Kind: "blur"})
 		case 6:
-			w.events = append(w.events, Event{Kind: "move", X: float64(e.i32(64)), Y: float64(e.i32(68))})
+			w.events = append(w.events, xPointer("move", &e, 0))
 		case 4, 5:
 			x, y := float64(e.i32(64)), float64(e.i32(68))
 			button := e.u32(84)
@@ -347,7 +354,7 @@ func (w *xhost) next(timeout int) ([]Event, error) {
 			if typ == 5 {
 				kind = "up"
 			}
-			w.events = append(w.events, Event{Kind: kind, X: x, Y: y, Button: b})
+			w.events = append(w.events, xPointer(kind, &e, b))
 		case 2, 3:
 			var symbol uintptr
 			var status int32
@@ -385,6 +392,7 @@ func (w *xhost) next(timeout int) ([]Event, error) {
 	w.events = nil
 	return events, nil
 }
+
 // xkeyNames maps X keysyms to baseui key names. Read-only after init; key
 // events arrive on one goroutine but the table is safe to share regardless.
 var xkeyNames = map[uintptr]string{0xff08: "Backspace", 0xff09: "Tab", 0xfe20: "Tab", 0xff0d: "Enter", 0xff1b: "Escape", 32: "Space", 0xff50: "Home", 0xff51: "Left", 0xff52: "Up", 0xff53: "Right", 0xff54: "Down", 0xff55: "PageUp", 0xff56: "PageDown", 0xff57: "End", 0xffff: "Delete", 0xffc7: "F10"}
@@ -401,12 +409,12 @@ func xkey(k uintptr) string {
 func (w *xhost) present(frame *image.RGBA) error {
 	a := &w.api
 	width, height := frame.Rect.Dx(), frame.Rect.Dy()
-	pixels := bgra(frame)
-	data := a.malloc(uintptr(len(pixels)))
+	size := width * height * 4
+	data := a.malloc(uintptr(size))
 	if data == nil {
 		return fmt.Errorf("nativewindow: framebuffer allocation failed")
 	}
-	copy(unsafe.Slice((*byte)(data), len(pixels)), pixels)
+	bgra(unsafe.Slice((*byte)(data), size), frame)
 	img := a.createImage(w.display, w.visual, uint32(w.depth), 2, 0, data, uint32(width), uint32(height), 32, int32(width*4))
 	if img == nil {
 		a.free(data)
@@ -450,4 +458,10 @@ func (w *xhost) visibility(visible bool) {
 		}
 	}
 	w.api.flush(w.display)
+}
+func (w *xhost) nativeHandle() uintptr { return w.window }
+
+func xPointer(kind string, e *xevent, button int) Event {
+	state := e.u32(80)
+	return Event{Kind: kind, Button: button, X: float64(e.i32(64)), Y: float64(e.i32(68)), Shift: state&1 != 0, Ctrl: state&4 != 0, Command: state&4 != 0, Alt: state&8 != 0, Super: state&64 != 0}
 }

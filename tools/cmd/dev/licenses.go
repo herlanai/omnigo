@@ -28,6 +28,9 @@ func licenses(ctx context.Context, destination string) error {
 		}
 		return nil
 	}
+	if err := copyTree("LICENSE", filepath.Join(destination, "OmniGo-LICENSE.txt")); err != nil {
+		return err
+	}
 	for _, item := range [][2]string{{"omniui/plugins/chromium", "golet-chromium-port"}, {"omniui/icon/lucide", "lucide-static-1.71.0"}, {"omniui/baseui/fonts/inter", "inter-4.1"}, {"omniui/plugins/omnibrowser/render/fonts", "noto-sans-sc"}} {
 		if err := copyLicenses(item[0], item[1]); err != nil {
 			return err

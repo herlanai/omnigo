@@ -26,20 +26,29 @@ func Platform(goos, goarch string) PlatformSupport {
 		if goarch == "arm64" {
 			p.Evidence = "AppKit/WKWebView/native RPC and NSTextInputClient/NSAccessibility probes passed on arm64; manual VoiceOver and full input-source coverage pending"
 		}
-	case "windows", "linux":
+	case "windows":
 		p.CoreBuild = true
 		p.NativeWindow = "experimental-win32-software"
-		if goos == "linux" {
-			p.NativeWindow = "experimental-x11-software"
+		p.Evidence = "Win32 GoWindow, input and resize probes passed on Windows 11 ARM64 in Parallels"
+		if goarch == "amd64" {
+			p.Evidence += " under x64 emulation. Native x64 hardware pending"
 		}
-		p.Evidence = "Optional omniwindow/nativewindow driver; cross-build only, no native runtime verification. Web main-window backend disabled in this build; opt in with omnigo_webview2 (Windows) or omnigo_webkitgtk (Linux)"
-		if goos == "windows" && experimentalWebView2 {
+		if experimentalWebView2 {
 			p.WebView = "experimental-webview2"
-			p.Evidence = "Opt-in Win32/WebView2 main window and native RPC; matching loader/runtime required; native Windows verification pending"
+			p.Evidence += ". WebView2 page and native RPC probes passed in the same environment. Matching loader and runtime required"
+		} else {
+			p.Evidence += ". Web main windows require omnigo_webview2"
 		}
-		if goos == "linux" && experimentalWebKitGTK {
+	case "linux":
+		p.CoreBuild = true
+		p.NativeWindow = "experimental-x11-software"
+		p.Evidence = "Experimental X11 GoWindow host. Web main windows require omnigo_webkitgtk"
+		if goarch == "arm64" {
+			p.Evidence += ". Window lifecycle and editor probes passed under Xvfb"
+		}
+		if experimentalWebKitGTK {
 			p.WebView = "experimental-webkitgtk6"
-			p.Evidence = "Opt-in GTK4/WebKitGTK 6 Web main window; runtime libraries/display required; native validation pending; Go content windows and desktop services unsupported"
+			p.Evidence = "Opt-in GTK4/WebKitGTK 6 Web main window; runtime libraries/display required; native validation pending; mixed Web and Go windows and desktop services unsupported"
 		}
 	}
 	return p

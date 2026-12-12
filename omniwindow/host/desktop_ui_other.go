@@ -4,8 +4,6 @@ package host
 
 import "github.com/herlanai/omnigo/omniwindow"
 
-func OnUIThread() bool                          { return false }
-func ActiveNativeWindow() uintptr               { return 0 }
 func ConfigureDesktop(DesktopCallbacks) error   { return ErrUnsupported }
 func SetApplicationMenu([]NativeMenuItem) error { return ErrUnsupported }
 func SetDockMenu([]NativeMenuItem) error        { return ErrUnsupported }

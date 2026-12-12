@@ -9,6 +9,7 @@ require (
 	github.com/dop251/goja v0.0.0-20261110204830-f493a2b600d6
 	github.com/ebitengine/purego v0.11.1
 	github.com/herlanai/omnix v0.1.5
+	github.com/jezek/xgb v1.1.1
 	github.com/liustack/sqlite v0.1.7
 	github.com/srwiley/oksvg v0.0.0-20221011165216-be6e8873101c
 	github.com/srwiley/rasterx v0.0.0-20210519020934-456a8d69b780

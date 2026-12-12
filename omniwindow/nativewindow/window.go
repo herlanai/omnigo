@@ -31,15 +31,22 @@ type Event struct {
 // Paint must return an opaque RGBA framebuffer matching the client size in pixels.
 // Tick is called only when NextFrame requests a timer, never by a polling loop.
 type Options struct {
-	Window    omniwindow.WindowOptions
-	Event     func(Event) error
-	Paint     func(width, height int) (*image.RGBA, error)
-	NextFrame func() (time.Duration, bool)
-	Tick      func() error
-	Ready     func(*Window) error
+	Window omniwindow.WindowOptions
+	// Icon is a borrowed image, read on the UI thread during window creation.
+	Icon image.Image
+	// TextInputRect supplies the active caret in client pixels for Windows IME.
+	// Return an empty rectangle when no editable control is focused.
+	TextInputRect func() image.Rectangle
+	Event         func(Event) error
+	Paint         func(width, height int) (*image.RGBA, error)
+	NextFrame     func() (time.Duration, bool)
+	Tick          func() error
+	Ready         func(*Window) error
 	// Closing runs on the UI thread before the native window is destroyed, including Ready failure.
 	Closing     func()
 	ShouldClose func() bool
+	// OnInvalidate runs once on the UI thread for coalesced Invalidate requests.
+	OnInvalidate func()
 }
 type backend interface {
 	next(int) ([]Event, error)
@@ -54,6 +61,7 @@ type Window struct {
 	now            func() time.Time
 	options        Options
 	used           atomic.Bool
+	invalidated    atomic.Bool
 	mu             sync.Mutex
 	driver         backend
 	queue          *dispatch.Queue
@@ -135,6 +143,9 @@ func (w *Window) run(ctx context.Context, open func(omniwindow.WindowOptions) (b
 		for len(w.children) > 0 {
 			w.destroyChild(w.children[0])
 		}
+		if w.options.Closing != nil {
+			w.options.Closing()
+		}
 	}()
 	stop := context.AfterFunc(ctx, func() {
 		w.mu.Lock()
@@ -144,13 +155,8 @@ func (w *Window) run(ctx context.Context, open func(omniwindow.WindowOptions) (b
 		}
 	})
 	defer stop()
-	if w.options.Closing != nil {
-		defer w.options.Closing()
-	}
-	if w.options.Ready != nil {
-		if err := w.options.Ready(w); err != nil {
-			return err
-		}
+	if err := w.ready(); err != nil {
+		return err
 	}
 
 	for {
@@ -186,17 +192,37 @@ func (w *Window) run(ctx context.Context, open func(omniwindow.WindowOptions) (b
 func validSize(w, h int) bool {
 	return w > 0 && h > 0 && w <= 16384 && h <= 16384 && int64(w)*int64(h) <= 64_000_000
 }
-func bgra(img *image.RGBA) []byte {
-	out := make([]byte, img.Rect.Dx()*img.Rect.Dy()*4)
+
+// bgra writes into the backend's presentation buffer, respecting subimage stride.
+func bgra(out []byte, img *image.RGBA) {
+	rowSize := img.Rect.Dx() * 4
 	for y := 0; y < img.Rect.Dy(); y++ {
-		for x := 0; x < img.Rect.Dx(); x++ {
-			s := img.PixOffset(img.Rect.Min.X+x, img.Rect.Min.Y+y)
-			d := (y*img.Rect.Dx() + x) * 4
-			out[d] = img.Pix[s+2]
-			out[d+1] = img.Pix[s+1]
-			out[d+2] = img.Pix[s]
-			out[d+3] = 255
+		src := img.Pix[y*img.Stride : y*img.Stride+rowSize]
+		dst := out[y*rowSize : (y+1)*rowSize]
+		for i := 0; i+3 < len(src); i += 4 {
+			dst[i], dst[i+1], dst[i+2], dst[i+3] = src[i+2], src[i+1], src[i], 255
 		}
 	}
-	return out
+}
+
+// Invalidate schedules a frame without consuming a dispatch queue slot.
+// Concurrent requests coalesce until the owning UI thread starts the frame.
+func (w *Window) Invalidate() {
+	if w.invalidated.Swap(true) {
+		return
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if !w.closed && w.driver != nil {
+		w.driver.wake()
+	}
+}
+
+// NativeHandle returns the borrowed HWND or X11 window ID on the UI thread.
+// The caller must not retain the handle after window teardown.
+func (w *Window) NativeHandle() uintptr {
+	if b, ok := w.driver.(interface{ nativeHandle() uintptr }); ok {
+		return b.nativeHandle()
+	}
+	return 0
 }

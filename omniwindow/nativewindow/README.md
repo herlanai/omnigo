@@ -21,13 +21,13 @@ PowerShell 请用 `$env:CGO_ENABLED="0"` / `$env:OMNIGO_NATIVE_TEST="1"` 设置�
 
 ## 边界与验收
 
-本轮证据是单元测试、race/vet 和四个 Windows/Linux 目标的编译，**没有 Windows/Linux 实机运行结果**。本地没有可用的目标系统或虚拟机；原生探针默认跳过，必须在对应桌面环境显式执行。
+Linux arm64 已通过 Ubuntu 24.04 容器内 Xvfb 的主窗口、子窗口和根包 GoWindow 生命周期测试。Windows 11 ARM64（Parallels）上的 ARM64 程序和 x64 兼容程序均通过相同测试。原生 Windows x64 及 Linux amd64 待验收。详见[验证记录](../../docs/validation.md)。
 
-这不是完整桌面框架或 Studio 跨平台宿主。仍缺少：WebView2 / WebKitGTK、原生 Wayland、系统剪贴板/菜单/托盘/对话框、拖放、无障碍、触摸、每屏 DPI 与正确候选窗光标定位、窗口状态持久化。没有 GPU 或性能倍数声明。Windows 当前使用系统 DPI 虚拟化；Linux 使用像素坐标，不能宣称 Retina/多屏 DIP 对齐。
+这不是完整桌面框架或 Studio 跨平台宿主。原生 Wayland、系统菜单、托盘、对话框、拖放、无障碍、触摸、每屏 DPI 和窗口状态持久化仍需开发。Web 主窗口和[剪贴板](../clipboard)由各自的模块提供。没有 GPU 或性能倍数声明。Windows 当前使用系统 DPI 虚拟化；Linux 使用像素坐标，不能宣称 Retina/多屏 DIP 对齐。
 
 Linux 在 Wayland 会话中需要 XWayland；无 DISPLAY 时明确报错。软件输出暂限 24/32 深度、32bpp little-endian RGB visual。XIM 初始化遵循进程环境并设置 LC_CTYPE；应在应用启动阶段创建窗口，避免其他 goroutine 同时更改 locale。输入框默认 Inter 字体不覆盖 CJK，需要调用方提供合适字体。
 
-自定义标题栏（包括 HiddenInset）、TrafficLightPosition、URL 会明确返回不支持，避免静默忽略参数。macOS HiddenInset 仍由现有 Cocoa 宿主实现。此接口当前是一窗口一个事件循环，不是完整多窗口应用管理器。
+自定义标题栏（包括 HiddenInset）、TrafficLightPosition、URL 会明确返回不支持，避免静默忽略参数。macOS HiddenInset 仍由现有 Cocoa 宿主实现。主窗口及其所有子窗口共用事件循环。
 
 ## API 依据
 
@@ -54,4 +54,10 @@ Linux 在 Wayland 会话中需要 XWayland；无 DISPLAY 时明确报错。软�
 
 父窗隐藏/最小化会隐藏可见子窗；父窗恢复后只恢复由父窗隐藏的子窗，保留用户主动隐藏的状态。单树最多 128 个子窗口，子窗有独立派发、控件状态、绘制与定时截止时间。此前“X11 仅一个窗口”的限制现改为“一个共享事件循环/连接下的一棵窗口树”。
 
-确定事件测试覆盖销毁顺序、失败清理、关闭后派发拒绝与显式时钟；新增 opt-in `TestNativeOwnedChildLifecycle` 可在 Windows/Linux 本机验证创建/帧提交/关闭，目前没有目标系统实机结果。Cocoa 公共驱动、完整模态关系、跨屏/全屏/置顶组合及多父窗多窗口树策略仍未完成，不能据此宣称 golet childwindow 全覆盖。
+确定事件测试覆盖销毁顺序、失败清理、关闭后派发拒绝与显式时钟；新增 opt-in `TestNativeOwnedChildLifecycle` 可在 Windows/Linux 本机验证创建/帧提交/关闭，Linux arm64 Xvfb 及 Windows 11 ARM64 虚拟机已通过。Cocoa 公共驱动、完整模态关系、跨屏/全屏/置顶组合及多父窗多窗口树策略仍未完成，不能据此宣称 golet childwindow 全覆盖。
+
+## Go 窗口图标与输入位置
+
+根包的 `Options.Icon` 支持最大 4096 × 4096 的 PNG，用于 Go 主窗口与子窗口。直接使用本包时可传入 `nativewindow.Options.Icon`，类型为 `image.Image`。创建时等比缩放并居中，Windows 按系统大小创建两种 HICON 并在销毁后释放。X11 使用 16、32、64、128 四个尺寸写入 `_NET_WM_ICON`。安装包、系统任务栏分组与应用启动器仍需各自配置。
+
+Windows 可通过 `Options.TextInputRect` 提供客户区插入点。GoWindow 自动使用控件的 UTF-16 选区和布局信息。驱动在重绘时更新插入点，在恢复焦点和组合开始时重新请求 IMM 显示位置。候选列表使用 [CFS_EXCLUDE](https://learn.microsoft.com/en-us/windows/win32/api/imm/ns-imm-candidateform)，组合文本使用 [CFS_POINT](https://learn.microsoft.com/en-us/windows/win32/api/imm/ns-imm-compositionform)。输入法可自行调整位置，仍需验证实际中文输入源及跨屏缩放。

@@ -15,6 +15,7 @@ import (
 )
 
 type Config struct {
+	WebView   bool                `json:"webview,omitempty"`
 	Mobile    *mobilebuild.Config `json:"mobile,omitempty"`
 	Toolchain string              `json:"toolchain,omitempty"`
 	Dev       *DevOptions         `json:"dev,omitempty"`
@@ -122,7 +123,16 @@ func Build(ctx context.Context, configPath string, output io.Writer, run Runner)
 		}
 	}
 	env = append(env, "CGO_ENABLED=0", "GOOS="+c.GOOS, "GOARCH="+c.GOARCH)
-	if err = run(ctx, dir, []string{"go", "build", "-trimpath", "-o", binary, c.Package}, env, output); err != nil {
+	args := []string{"go", "build", "-trimpath", "-o", binary}
+	if c.WebView {
+		switch c.GOOS {
+		case "windows":
+			args = append(args, "-tags", "omnigo_webview2")
+		case "linux":
+			args = append(args, "-tags", "omnigo_webkitgtk")
+		}
+	}
+	if err = run(ctx, dir, append(args, c.Package), env, output); err != nil {
 		return "", fmt.Errorf("appbuild: compile: %w", err)
 	}
 	info, err := os.Lstat(binary)

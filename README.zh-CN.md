@@ -39,7 +39,7 @@ OmniGo 是一个正在积极开发的 Go 桌面应用框架。通过声明式配
 
 ## 快速开始
 
-**Go 1.26+**。先克隆仓库，再运行一个原生计数器。以下原生应用入口当前支持 macOS。
+**Go 1.26+**。先克隆仓库，再运行一个原生计数器。GoWindow 在 macOS 使用 AppKit，Windows 使用 Win32，Linux 使用 X11（需要 libX11.so.6 和 DISPLAY）。后两个平台仍在实验阶段。详见[桌面研发计划](docs/desktop-roadmap.md)和 [GPU 图层示例](examples/gpu-layers)。
 
 ```sh
 git clone https://github.com/herlanai/omnigo.git
@@ -163,5 +163,9 @@ sh scripts/check.sh
 ```
 
 检查包括 Go 测试、vet、race、TypeScript SDK 测试与六个桌面目标的 CGO 禁用构建。贡献时请遵循 [仓库规则](AGENTS.md)，使用确定事件与显式时钟验证交互，并提供等价负载的性能证据。
+
+## 许可
+
+OmniGo 采用 [MIT 许可](LICENSE)。分发框架副本或其中的实质部分时，请保留版权和许可声明。第三方代码、字体和素材继续适用各自的许可。
 
 配图来自 [`examples/control-showcase`](examples/control-showcase)，明暗图均为实际 Go 渲染输出。第三方组件、字体与资源的许可及署名随各自目录保留，分发说明见 [第三方声明](examples/studio/THIRD_PARTY_NOTICES.md)。

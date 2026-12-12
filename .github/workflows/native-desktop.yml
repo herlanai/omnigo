@@ -21,7 +21,7 @@ jobs:
           go-version-file: go.mod
       - name: Install X11 test environment
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y xvfb libx11-6
+        run: sudo apt-get update && sudo apt-get install -y xvfb xauth libx11-6 xclip
       - name: Run real native window probes
         shell: bash
         env:
@@ -29,18 +29,36 @@ jobs:
           OMNIGO_NATIVE_TEST: '1'
         run: |
           set -euo pipefail
+          common=(TestNativeWindowLifecycle TestNativeOwnedChildLifecycle TestNativeGoWindow)
           if [ "$RUNNER_OS" = Linux ]; then
-            xvfb-run -a go test -json -count=1 -timeout=90s ./omniwindow/nativewindow -run '^TestNative(WindowLifecycle|OwnedChildLifecycle)$' | tee native-results.jsonl
+            export OMNIGO_ISOLATED_X11=1
+            # The editor and interop tests both use the isolated CLIPBOARD.
+            xvfb-run -a go test -p 1 -json -count=1 -timeout=90s . ./omniwindow/nativewindow ./omniwindow/host ./omniwindow/clipboard -run '^Test(Native(WindowLifecycle|OwnedChildLifecycle|GoWindow|X11Editor|X11Selection)|XClipInterop)$' | tee native-results.jsonl
+            xvfb-run -a go run ./examples/desktop-smoke
+            common+=(TestNativeX11Editor TestNativeX11Selection TestXClipInterop)
           else
-            go test -json -count=1 -timeout=90s ./omniwindow/nativewindow -run '^TestNative(WindowLifecycle|OwnedChildLifecycle)$' | tee native-results.jsonl
+            OMNIGO_TEST_D3D11=warp go test -p 1 -json -count=1 -timeout=90s . ./omniwindow/nativewindow ./omniwindow/host ./omniui/baseui/gpu -run '^Test(Native(WindowLifecycle|OwnedChildLifecycle|GoWindow|Win32Editor)|D3D11NativePixels)$' | tee native-results.jsonl
+            go run ./examples/desktop-smoke
+            common+=(TestNativeWin32Editor TestD3D11NativePixels)
           fi
-          go run ./tools/cmd/nativeprobe require native-results.jsonl TestNativeWindowLifecycle TestNativeOwnedChildLifecycle
+          go run ./tools/cmd/nativeprobe require native-results.jsonl "${common[@]}"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: native-results-${{ matrix.os }}
           path: native-results.jsonl
           if-no-files-found: error
+  opencl:
+    name: OpenCL pixel parity on CPU ICD
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: sudo apt-get update && sudo apt-get install -y pocl-opencl-icd ocl-icd-libopencl1
+      - run: CGO_ENABLED=0 OMNIGO_TEST_OPENCL=cpu go test -count=1 -v ./omniui/baseui/gpu -run '^TestOpenCLNativePixels$'
   webkitgtk:
     name: Experimental GTK4 WebKit page roundtrip
     runs-on: ubuntu-24.04

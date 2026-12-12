@@ -10,7 +10,16 @@ func TestPlatformSupportDoesNotConfuseBuildAndNative(t *testing.T) {
 			t.Fatal("bad target", key)
 		}
 		seen[key] = true
-		if p.OS != "darwin" && (p.NativeWindow == "unavailable" || p.WebView != "unavailable") {
+		wantWeb := "unavailable"
+		switch {
+		case p.OS == "darwin":
+			wantWeb = "experimental-wkwebview"
+		case p.OS == "windows" && experimentalWebView2:
+			wantWeb = "experimental-webview2"
+		case p.OS == "linux" && experimentalWebKitGTK:
+			wantWeb = "experimental-webkitgtk6"
+		}
+		if p.NativeWindow == "unavailable" || p.WebView != wantWeb {
 			t.Fatal("software driver missing or unimplemented WebView advertised", p)
 		}
 	}

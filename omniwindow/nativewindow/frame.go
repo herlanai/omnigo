@@ -2,6 +2,7 @@ package nativewindow
 
 import (
 	"errors"
+	"image"
 	"time"
 )
 
@@ -14,6 +15,12 @@ type frameState struct {
 }
 
 func (w *Window) drainFrame() {
+	if w.invalidated.Swap(false) {
+		w.frame.dirty = true
+		if w.options.OnInvalidate != nil {
+			w.options.OnInvalidate()
+		}
+	}
 	drained := w.queue.Drain(64)
 	if drained > 0 {
 		w.frame.dirty = true
@@ -56,6 +63,11 @@ func (w *Window) renderFrame(now time.Time) error {
 		}
 		if frame == nil || frame.Bounds().Dx() != f.width || frame.Bounds().Dy() != f.height {
 			return errors.New("nativewindow: framebuffer size mismatch")
+		}
+		if w.options.TextInputRect != nil {
+			if input, ok := w.driver.(interface{ setInputRect(image.Rectangle) }); ok {
+				input.setInputRect(w.options.TextInputRect().Intersect(image.Rect(0, 0, f.width, f.height)))
+			}
 		}
 		if err = w.driver.present(frame); err != nil {
 			return err

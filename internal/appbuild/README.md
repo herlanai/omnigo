@@ -19,6 +19,8 @@ shell expansion. They are trusted local project code and may modify files.
 Omit them for Go-only applications. Build frontend assets into the directory
 embedded by the application before compilation.
 
+Desktop WebView templates set `"webview": true`. The builder passes the corresponding `omnigo_webview2` or `omnigo_webkitgtk` tag on Windows or Linux. Go control applications leave the option unset.
+
 Go compilation always uses CGO_ENABLED=0 and trimpath. The executable is staged
 next to its destination, checked for a nonempty regular file, then published by
 rename. Compiler failure or cancellation preserves the previous executable and

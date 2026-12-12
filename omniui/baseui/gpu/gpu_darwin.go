@@ -5,7 +5,6 @@ package gpu
 import (
 	"fmt"
 	"image"
-	"image/color"
 	"structs"
 	"unsafe"
 
@@ -17,17 +16,29 @@ import (
 // or non-Go build step is required. The algorithm is independently authored.
 const shader = `#include <metal_stdlib>
 using namespace metal;
-struct Fill { float4 bounds; float4 color; };
+struct Fill { float4 bounds; float4 color; float4 bottom; float4 style; };
 struct Parameters { uint width; uint height; uint count; uint unused; float4 background; };
 kernel void fill_rects(const device Fill* fills [[buffer(0)]], device uchar4* pixels [[buffer(1)]], constant Parameters& p [[buffer(2)]], uint2 position [[thread_position_in_grid]]) {
  if (position.x >= p.width || position.y >= p.height) return;
  float2 point = float2(position) + 0.5;
  float4 value = p.background; value.rgb *= value.a;
- for (uint i = 0; i < p.count; i++) {
+ for (uint i = 1; i <= p.count; i++) {
   float4 box = fills[i].bounds;
   if (point.x >= box.x && point.y >= box.y && point.x < box.x + box.z && point.y < box.y + box.w) {
-   float4 source = fills[i].color; source.rgb *= source.a;
-   value = source + value * (1.0 - source.a);
+   float radius = fills[i].style.x;
+   float coverage = 1.0f;
+   if (radius > 0.0f) {
+     float2 halfSize = box.zw * 0.5f;
+     float2 q = abs(point - box.xy - halfSize) - halfSize + radius;
+     float distanceToEdge = length(max(q, float2(0.0f))) + min(max(q.x, q.y), 0.0f) - radius;
+     coverage = clamp(0.5f - distanceToEdge, 0.0f, 1.0f);
+   }
+   float4 top = fills[i].color, bottom = fills[i].bottom;
+   top.xyz *= top.w;
+   bottom.xyz *= bottom.w;
+   float t = clamp((point.y - box.y) / box.w, 0.0f, 1.0f);
+   float4 src = mix(top, bottom, t) * coverage;
+   value = src + value * (1.0f - src.w);
   }
  }
  pixels[position.y * p.width + position.x] = uchar4(clamp(value, 0.0, 1.0) * 255.0 + 0.5);
@@ -37,7 +48,6 @@ type metalSize struct {
 	_                    structs.HostLayout
 	Width, Height, Depth uintptr
 }
-type fill struct{ Bounds, Color [4]float32 }
 type parameters struct {
 	Width, Height, Count, Unused uint32
 	Background                   [4]float32
@@ -99,17 +109,10 @@ func (m *metal) close() {
 		}
 	}
 }
-func rgba(c color.NRGBA) [4]float32 {
-	return [4]float32{float32(c.R) / 255, float32(c.G) / 255, float32(c.B) / 255, float32(c.A) / 255}
-}
-func (m *metal) render(width, height int, background color.NRGBA, rects []Rect) (*image.RGBA, error) {
+func (m *metal) render(width, height int, fills []fill) (*image.RGBA, error) {
 	pool := objc.ID(objc.GetClass("NSAutoreleasePool")).Send(sel("new"))
 	defer pool.Send(sel("drain"))
-	fills := make([]fill, max(1, len(rects)))
-	for i, r := range rects {
-		fills[i] = fill{[4]float32{r.X, r.Y, r.Width, r.Height}, rgba(r.Color)}
-	}
-	params := parameters{Width: uint32(width), Height: uint32(height), Count: uint32(len(rects)), Background: rgba(background)}
+	params := parameters{Width: uint32(width), Height: uint32(height), Count: uint32(len(fills) - 1), Background: fills[0].Color}
 	input := m.device.Send(sel("newBufferWithBytes:length:options:"), unsafe.Pointer(&fills[0]), uintptr(len(fills))*unsafe.Sizeof(fill{}), uintptr(0))
 	if input == 0 {
 		return nil, nativeError("allocate input", 0)

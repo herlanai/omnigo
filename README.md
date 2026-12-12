@@ -39,7 +39,7 @@ OmniGo is a Go desktop application framework under active development. Compose w
 
 ## Quick start
 
-Requires **Go 1.26+**. Clone the repository and run a native counter. This native application entry point currently supports macOS.
+Requires **Go 1.26+**. Clone the repository and run a native counter. GoWindow uses AppKit on macOS, Win32 on Windows and X11 on Linux (libX11.so.6 and DISPLAY). Windows and Linux are experimental. See the [desktop roadmap](docs/desktop-roadmap.md) and [GPU layers example](examples/gpu-layers).
 
 ```sh
 git clone https://github.com/herlanai/omnigo.git
@@ -166,5 +166,9 @@ sh scripts/check.sh
 ```
 
 The checks cover Go tests, vet, race detection, TypeScript SDK tests, and CGO-disabled builds for six desktop targets. Follow the [repository rules](AGENTS.md), validate interactions with deterministic events and explicit clocks, and support performance claims with equivalent workloads.
+
+## License
+
+OmniGo is distributed under the [MIT License](LICENSE). Keep its copyright and permission notice with copies and substantial portions of the framework. Third-party code, assets and fonts retain their own terms.
 
 The light and dark illustrations are actual Go-rendered output from [`examples/control-showcase`](examples/control-showcase). Third-party component, font, and asset licenses and attribution remain in their respective directories. See the [distribution notices](examples/studio/THIRD_PARTY_NOTICES.md).

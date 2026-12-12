@@ -51,6 +51,13 @@ func writeConfig(write projectWriter, kind, name, id string) error {
 		c.Before = [][]string{{"npm", "--prefix", "ui", "run", "build"}}
 		c.Dev.Watch = append(c.Dev.Watch, "ui/src", "ui/package.json", "ui/package-lock.json", "ui/vite.config.ts")
 	} else {
+		c.WebView = kind == "webview"
+		if (runtime.GOOS == "windows" || runtime.GOOS == "linux") && (runtime.GOARCH == "amd64" || runtime.GOARCH == "arm64") {
+			c.GOOS, c.GOARCH = runtime.GOOS, runtime.GOARCH
+			if c.GOOS == "windows" {
+				c.Output += ".exe"
+			}
+		}
 		entries, err := fs.ReadDir(desktop, "desktop/licenses")
 		if err != nil {
 			return err
@@ -108,7 +115,7 @@ func writeDesktop(write projectWriter, kind, name string) error {
 	readme := fmt.Sprintf(`# %s
 
 Template: %s. Requires Go 1.26+, a local OmniGo checkout and the omni CLI.
-The generated desktop target is macOS arm64. Node.js is not required.
+Check goos, goarch and output in omnigo.json. Node.js is optional for this starter.
 
 Install the CLI from the framework checkout: go install ./cmd/omni
 Then run these commands in this project:
@@ -116,13 +123,15 @@ Then run these commands in this project:
 `+"```sh"+`
 go mod tidy
 omni doctor
-omni dev
-# After exiting development:
 omni build
-omni package
+# On macOS and Linux you can also run omni dev.
+# On macOS use omni package for an app bundle and DMG.
 `+"```"+`
 
-All commands read omnigo.json. Development rebuilds/restarts the app; it is not HMR.
+All commands read omnigo.json. Run build/app on Linux or build/app.exe on Windows.
+Go windows on Linux require libX11.so.6 and DISPLAY. WebView projects need GTK4/WebKitGTK 6 on Linux or WebView2 Runtime and a matching WebView2Loader.dll beside the executable on Windows.
+
+On macOS, development rebuilds and restarts the app.
 Packaging creates releases/0.1.0/%s.app and its DMG with an Applications shortcut.
 Choose a new bundle.destination for subsequent packages. Signing is ad-hoc, not notarized.
 Copy the app out of the checkout before checking launch, icon, input and window behavior.
