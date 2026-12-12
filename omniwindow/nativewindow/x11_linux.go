@@ -32,6 +32,7 @@ type ximage struct {
 	Functions                                                                           [6]uintptr
 }
 type xapi struct {
+	ximAPI
 	transient       func(uintptr, uintptr, uintptr) int32
 	send            func(uintptr, uintptr, int32, int64, *xevent) int32
 	property        func(uintptr, uintptr, uintptr, uintptr, int32, int32, unsafe.Pointer, int32) int32
@@ -76,6 +77,8 @@ type xapi struct {
 	detectRepeat    func(uintptr, int32, *int32) int32
 }
 type xhost struct {
+	preedit                                                            []rune
+	callbacks                                                          [4]ximCallback
 	ownsConnection                                                     bool
 	parent                                                             *xhost
 	family                                                             map[uintptr]*xhost
@@ -91,7 +94,7 @@ type xhost struct {
 
 var xActive atomic.Bool
 
-func openBackend(o omniwindow.WindowOptions) (result backend, err error) {
+func openBackend(o omniwindow.WindowOptions, _ bool) (result backend, err error) {
 	if !xActive.CompareAndSwap(false, true) {
 		return nil, fmt.Errorf("nativewindow: X11 currently supports one event loop per process")
 	}
@@ -138,6 +141,7 @@ func openBackend(o omniwindow.WindowOptions) (result backend, err error) {
 	bind(&a.free, "free")
 	bind(&a.locale, "setlocale")
 	bind(&a.localeModifiers, "XSetLocaleModifiers")
+	a.ximAPI.bind(bind)
 	bind(&a.openIM, "XOpenIM")
 	bind(&a.closeIM, "XCloseIM")
 	bind(&a.createIC, "XCreateIC")
@@ -196,15 +200,14 @@ func (w *xhost) setup(o omniwindow.WindowOptions) (backend, error) {
 	if w.gc == 0 {
 		return nil, fmt.Errorf("nativewindow: XCreateGC failed")
 	}
-	// The environment selects the locale/input method. XIM server-owned preedit
-	// is used; inline preedit callbacks and candidate positioning remain pending.
+	// The environment selects the locale and input method.
 	if w.ownsConnection {
 		a.locale(0, "")
 		a.localeModifiers("")
 	}
 	w.im = a.openIM(w.display, 0, 0, 0)
 	if w.im != 0 {
-		w.ic = a.createIC(w.im, "inputStyle", 0x408, "clientWindow", w.window, "focusWindow", w.window, 0)
+		w.ic = w.openInputContext()
 	}
 	if w.ownsConnection {
 		if err = unix.Pipe2(w.pipe[:], unix.O_NONBLOCK|unix.O_CLOEXEC); err != nil {
@@ -231,6 +234,7 @@ func (w *xhost) close() {
 	delete(w.family, w.window)
 	a := &w.api
 	if w.ic != 0 {
+		ximWindows.Delete(w.window)
 		a.destroyIC(w.ic)
 	}
 	if w.im != 0 {
@@ -283,6 +287,10 @@ func (w *xhost) next(timeout int) ([]Event, error) {
 	for i := 0; i < 256 && a.pending(w.display) > 0; i++ {
 		var e xevent
 		a.next(w.display, &e)
+		// The input method may own protocol windows outside this family.
+		if a.filter(&e, 0) != 0 {
+			continue
+		}
 		target := w.family[uintptr(e.u64(32))]
 		if target == nil {
 			continue
@@ -290,9 +298,6 @@ func (w *xhost) next(timeout int) ([]Event, error) {
 		w := target
 		if typ := e.u32(0); typ >= 2 && typ <= 6 {
 			w.lastInputTime = e.u64(56)
-		}
-		if a.filter(&e, 0) != 0 {
-			continue
 		}
 		typ := e.u32(0)
 		switch typ {
@@ -318,7 +323,11 @@ func (w *xhost) next(timeout int) ([]Event, error) {
 		case 10:
 			clear(w.pressed[:])
 			if w.ic != 0 {
+				if pending := a.reset(w.ic); pending != nil {
+					a.ximAPI.free(pending)
+				}
 				a.unfocusIC(w.ic)
+				w.updatePreedit(nil)
 			}
 			w.events = append(w.events, Event{Kind: "blur"})
 		case 6:
@@ -383,6 +392,7 @@ func (w *xhost) next(timeout int) ([]Event, error) {
 			if typ == 2 && state&(4|8) == 0 && n > 0 && int(n) <= len(buf) && (w.ic == 0 || status == 2 || status == 4) {
 				text := string(buf[:n])
 				if buf[0] >= 32 && buf[0] != 127 {
+					w.updatePreedit(nil)
 					w.events = append(w.events, Event{Kind: "text", Text: text})
 				}
 			}

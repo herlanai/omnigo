@@ -17,12 +17,13 @@ OmniGo 为 developer preview，API 尚未冻结。主验收平台为 macOS arm64
 | Web 主窗口 | WKWebView，原生探针通过 | WKWebView，未实机验证 | 可选 WebView2，页面交互通过 | 可选 GTK4/WebKitGTK6，已跨编译，未实机验证 |
 | Go 布局内 WebView | WKWebView | 已实现，未实机验证 | 未实现 | 未实现 |
 | 原生 unary/batch RPC | WK message/reply，探针通过 | 已实现，未实机验证 | WebView2 message/reply，探针通过 | 未实现，使用 HTTP |
-| Go 控件原生 IME | NSTextInputClient，真实事件探针通过 | 未实机验证 | IMM 插入点和候选区域读回通过，中文输入法待人工验收 | XIM 提交已接线，预编辑由输入法负责，待实机 |
+| Go 控件原生 IME | NSTextInputClient，真实事件探针通过 | 未实机验证 | IMM 插入点和候选区域读回通过，中文输入法待人工验收 | arm64 X11 + Fcitx 5 拼音内联预编辑、取消与提交探针通过 |
+| 高 DPI 和尺寸 | AppKit 原生缩放 | 未实机验证 | GoWindow 支持每屏 DPI，240 DPI 窗口与输入探针通过 | X11 使用像素坐标，arm64 JWM 焦点及调整大小通过 |
 | Go 窗口图标 | AppKit | 未实机验证 | Win32 大小图标句柄读回通过 | X11 多尺寸属性，arm64 Xvfb 通过 |
 | 系统剪贴板 | NSPasteboard，命名板通过 | 未实机验证 | Win32，待实机 | X11 CLIPBOARD，arm64 跨进程与大文本分块通过 |
 | Go 控件系统读屏 | NSAccessibility，协议探针通过；人工 VoiceOver 待验收 | 未实机验证 | UIA 未实现 | AT-SPI 未实现 |
 
-Windows 验证均在 Parallels 的 Windows 11 ARM64 上进行，含 ARM64 原生程序与 x64 兼容模式程序。尚无原生 x64 硬件或跨屏 DPI 验收。详见[验证记录](validation.md)。
+Windows 验证均在 Parallels 的 Windows 11 ARM64 上进行，含 ARM64 原生程序与 x64 兼容模式程序。实际显示器报告 240 DPI。其余缩放切换使用模拟消息，原生 x64 硬件和物理跨屏待验收。详见[验证记录](validation.md)。
 
 Windows 和 Linux 的 Go 主窗口不需要 Web 构建标签。Linux 需要 libX11.so.6 和 DISPLAY，Wayland 会话需要 XWayland。
 Windows Web 后端需 `omnigo_webview2` 构建标签、匹配架构的 WebView2Loader.dll 和

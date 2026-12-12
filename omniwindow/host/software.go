@@ -4,6 +4,7 @@ package host
 
 import (
 	"context"
+	"errors"
 	"image"
 	"math"
 	"strings"
@@ -29,6 +30,7 @@ type softwareWindow struct {
 	surface *ui.Surface
 	board   *clipboard.Clipboard
 	frame   *image.RGBA
+	dpi     int
 	start   time.Time
 	closed  bool
 }
@@ -96,7 +98,8 @@ func (w *softwareWindow) close() {
 func (w *softwareWindow) options() nativewindow.Options {
 	c := w.content
 	return nativewindow.Options{
-		Window: omniwindow.WindowOptions{Title: c.Title, Width: c.Width, Height: c.Height, MinWidth: c.MinWidth, MinHeight: c.MinHeight},
+		PerMonitorDPI: true,
+		Window:        omniwindow.WindowOptions{Title: c.Title, Width: c.Width, Height: c.Height, MinWidth: c.MinWidth, MinHeight: c.MinHeight},
 		Ready: func(n *nativewindow.Window) error {
 			w.native = n
 			softwareActive.Store(uint64(n.NativeHandle()))
@@ -125,8 +128,21 @@ func (w *softwareWindow) mount() error {
 	s.TakeDirty()
 	return nil
 }
+
+func (w *softwareWindow) scale() float64 {
+	return float64(max(96, w.dpi)) / 96
+}
+
+// Use the smallest integral DIP extent covering the client. When an initial
+// size was rounded up to physical pixels, recover the original DIP size.
+func (w *softwareWindow) logical(px int) int {
+	dpi := max(96, w.dpi)
+	return (px-1)*96/dpi + 1
+}
+
 func (w *softwareWindow) paint(width, height int) (*image.RGBA, error) {
-	if err := w.surface.Resize(width, height); err != nil {
+	lw, lh := w.logical(width), w.logical(height)
+	if err := w.surface.Resize(lw, lh); err != nil {
 		return nil, err
 	}
 	if err := w.surface.Advance(time.Since(w.start)); err != nil {
@@ -135,12 +151,21 @@ func (w *softwareWindow) paint(width, height int) (*image.RGBA, error) {
 	if err := w.mount(); err != nil {
 		return nil, err
 	}
-	bounds := image.Rect(0, 0, width, height)
+	scale := w.scale()
+	bounds := image.Rect(0, 0, int(math.Ceil(float64(lw)*scale)), int(math.Ceil(float64(lh)*scale)))
+	if bounds.Dx() > 16384 || bounds.Dy() > 16384 || bounds.Dx()*bounds.Dy() > 64_000_000 {
+		return nil, errors.New("host: scaled frame exceeds pixel budget")
+	}
 	if w.frame == nil || w.frame.Bounds() != bounds {
 		w.frame = image.NewRGBA(bounds)
 	}
-	if err := w.surface.RenderScaledInto(w.frame, 1, nil); err != nil {
+	if err := w.surface.RenderScaledInto(w.frame, scale, nil); err != nil {
 		return nil, err
+	}
+	// Fractional scaling can leave a partial DIP at the right or bottom.
+	// Crop the view, retaining the reusable bitmap and its original stride.
+	if width != bounds.Dx() || height != bounds.Dy() {
+		return w.frame.SubImage(image.Rect(0, 0, width, height)).(*image.RGBA), nil
 	}
 	return w.frame, nil
 }
@@ -162,20 +187,23 @@ func (w *softwareWindow) input(e nativewindow.Event) error {
 	c, s := w.content, w.surface
 	switch e.Kind {
 	case "resize":
+		if e.DPI > 0 {
+			w.dpi = e.DPI
+		}
 		if e.Width > 0 && e.Height > 0 {
-			return s.Resize(e.Width, e.Height)
+			return s.Resize(w.logical(e.Width), w.logical(e.Height))
 		}
 	case "down", "move", "up", "cancel", "leave":
 		if e.Kind == "move" && e.X == -1 && e.Y == -1 {
 			e.Kind = "leave"
 		}
-		p := ui.PointerEvent{Kind: e.Kind, X: e.X, Y: e.Y, Button: e.Button, Shift: e.Shift, Ctrl: e.Ctrl, Command: e.Command, Alt: e.Alt, Super: e.Super}
+		p := ui.PointerEvent{Kind: e.Kind, X: e.X / w.scale(), Y: e.Y / w.scale(), Button: e.Button, Shift: e.Shift, Ctrl: e.Ctrl, Command: e.Command, Alt: e.Alt, Super: e.Super}
 		if c.HandlePointer != nil && c.HandlePointer(p) {
 			return nil
 		}
 		return s.Pointer(p)
 	case "wheel":
-		return s.Wheel(ui.WheelEvent{X: e.X, Y: e.Y, DeltaX: e.DeltaX, DeltaY: e.DeltaY})
+		return s.Wheel(ui.WheelEvent{X: e.X / w.scale(), Y: e.Y / w.scale(), DeltaX: e.DeltaX, DeltaY: e.DeltaY})
 	case "composition":
 		s.SetComposition(e.Text)
 	case "text":
@@ -223,7 +251,7 @@ func (w *softwareWindow) input(e nativewindow.Event) error {
 }
 
 // NativeTextRect uses UTF-16 offsets and accounts for scrolling, multiline
-// layout, marked text and masked fields. The software host draws at 1:1.
+// layout, marked text and masked fields. IME placement is in client pixels.
 func (w *softwareWindow) inputRect() image.Rectangle {
 	state, ok := w.surface.NativeText()
 	if !ok || !state.Editable {
@@ -233,6 +261,7 @@ func (w *softwareWindow) inputRect() image.Rectangle {
 	if !ok || rect.H <= 0 {
 		return image.Rectangle{}
 	}
-	x, y := int(math.Round(rect.X)), int(math.Floor(rect.Y))
-	return image.Rect(x, y, x+max(1, int(math.Ceil(rect.W))), int(math.Ceil(rect.Y+rect.H)))
+	scale := w.scale()
+	x, y := int(math.Round(rect.X*scale)), int(math.Floor(rect.Y*scale))
+	return image.Rect(x, y, x+max(1, int(math.Ceil(rect.W*scale))), int(math.Ceil((rect.Y+rect.H)*scale)))
 }

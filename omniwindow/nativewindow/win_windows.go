@@ -56,6 +56,9 @@ type paintStruct struct {
 	Reserved        [32]byte
 }
 type winHost struct {
+	dpi                                       int
+	previousDPIContext                        uintptr
+	iconSource                                image.Image
 	icons                                     [2]uintptr
 	caret                                     image.Rectangle
 	pixels                                    []byte
@@ -86,6 +89,10 @@ func windowProc(hwnd uintptr, msg uint32, wp, lp uintptr) uintptr {
 	push := func(e Event) { w.events = append(w.events, e) }
 	xy := func() (float64, float64) { return float64(int16(lp & 0xffff)), float64(int16(lp >> 16)) }
 	switch msg {
+	case 0x2e0: // WM_DPICHANGED
+		if w.dpi != 0 && w.changeDPI(int(wp&0xffff), lp) {
+			return 0
+		}
 	case 0x18:
 		w.visibility(wp != 0)
 	case 0x10:
@@ -106,7 +113,7 @@ func windowProc(hwnd uintptr, msg uint32, wp, lp uintptr) uintptr {
 			w.visibility(true)
 		}
 		if wp != 1 {
-			push(Event{Kind: "resize", Width: int(lp & 0xffff), Height: int((lp >> 16) & 0xffff)})
+			push(Event{Kind: "resize", DPI: w.dpi, Width: int(lp & 0xffff), Height: int((lp >> 16) & 0xffff)})
 		}
 		return 0
 	case 0x24:
@@ -117,8 +124,10 @@ func windowProc(hwnd uintptr, msg uint32, wp, lp uintptr) uintptr {
 		if err := windows.ReadProcessMemory(windows.CurrentProcess(), lp, (*byte)(unsafe.Pointer(&p)), unsafe.Sizeof(p), nil); err != nil {
 			break
 		}
-		r := winRect{R: int32(w.options.MinWidth), B: int32(w.options.MinHeight)}
-		call("AdjustWindowRectEx", uintptr(unsafe.Pointer(&r)), 0xcf0000, 0, 0)
+		r := winRect{R: w.physical(w.options.MinWidth), B: w.physical(w.options.MinHeight)}
+		if !w.adjustFrame(&r, 0xcf0000, 0) {
+			break
+		}
 		p[3] = winPoint{r.R - r.L, r.B - r.T}
 		if err := windows.WriteProcessMemory(windows.CurrentProcess(), lp, (*byte)(unsafe.Pointer(&p)), unsafe.Sizeof(p), nil); err != nil {
 			break
@@ -239,13 +248,27 @@ func winKey(v uint32) string {
 	}
 	return map[uint32]string{8: "Backspace", 9: "Tab", 13: "Enter", 27: "Escape", 32: "Space", 33: "PageUp", 34: "PageDown", 35: "End", 36: "Home", 37: "Left", 38: "Up", 39: "Right", 40: "Down", 46: "Delete", 121: "F10"}[v]
 }
-func openBackend(o omniwindow.WindowOptions) (backend, error) {
-	return openOwnedWindow(o, 0)
+func openBackend(o omniwindow.WindowOptions, perMonitor bool) (backend, error) {
+	var previous uintptr
+	if perMonitor {
+		previous = enterPerMonitorDPI()
+	}
+	w, err := openOwnedWindow(o, 0, previous != 0)
+	if err != nil {
+		restoreDPIContext(previous)
+		return nil, err
+	}
+	w.previousDPIContext = previous
+	return w, nil
 }
 func (w *winHost) child(o omniwindow.WindowOptions) (backend, error) {
-	return openOwnedWindow(o, w.hwnd)
+	child, err := openOwnedWindow(o, w.hwnd, w.dpi != 0)
+	if err != nil {
+		return nil, err
+	}
+	return child, nil
 }
-func openOwnedWindow(o omniwindow.WindowOptions, owner uintptr) (backend, error) {
+func openOwnedWindow(o omniwindow.WindowOptions, owner uintptr, perMonitor bool) (*winHost, error) {
 	classOnce.Do(func() {
 		if err := windows.GetModuleHandleEx(2, nil, &module); err != nil {
 			classError = err
@@ -272,6 +295,12 @@ func openOwnedWindow(o omniwindow.WindowOptions, owner uintptr) (backend, error)
 	}
 	w := &winHost{hwnd: hwnd, options: o, owner: owner}
 	winRegistry.Store(hwnd, w)
+	if perMonitor {
+		if err := w.sizeForDPI(); err != nil {
+			w.close()
+			return nil, err
+		}
+	}
 	w.showOwned(5)
 	call("UpdateWindow", hwnd)
 	return w, nil
@@ -279,6 +308,7 @@ func openOwnedWindow(o omniwindow.WindowOptions, owner uintptr) (backend, error)
 func (w *winHost) wake()         { call("PostMessageW", w.hwnd, 0x8001, 0, 0) }
 func (w *winHost) pending() bool { return len(w.events) > 0 }
 func (w *winHost) close() {
+	defer restoreDPIContext(w.previousDPIContext)
 	winRegistry.Delete(w.hwnd)
 	call("DestroyWindow", w.hwnd)
 	for _, icon := range w.icons {

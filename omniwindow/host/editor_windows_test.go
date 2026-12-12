@@ -36,15 +36,20 @@ func TestNativeWin32Editor(t *testing.T) {
 	const text = "输入😀"
 	buffer := ui.NewTextBuffer("")
 	var hwnd uintptr
-	var closeAttempts int
+	var closeAttempts, clicks int
+	var button, input ui.Rect
 	err := Run(ctx, Options{InitialWindow: "editor", Icon: icon.Bytes(),
 		CreateWindow: func(_ string, _ bool, env WindowServices) (ContentWindowOptions, error) {
 			return ContentWindowOptions{Title: "Win32 editor", Width: 360, Height: 180,
-				View: func() *ui.Element { return ui.Input("edit", "Edit", buffer) },
+				View: func() *ui.Element {
+					return ui.Column("form", ui.Input("edit", "Edit", buffer), ui.Button("click", "Click", func() { clicks++ })).Padding(18).Gap(10)
+				},
 				AfterMount: func(s *ui.Surface) {
 					if hwnd != 0 {
 						return
 					}
+					button, _ = s.Bounds("click")
+					input, _ = s.Bounds("edit")
 					hwnd = env.NativeHandle()
 					if hwnd == 0 || !s.Focus("edit") {
 						t.Fatal("missing editor focus or HWND")
@@ -65,13 +70,24 @@ func TestNativeWin32Editor(t *testing.T) {
 				}
 			}
 			submit(0x10, 0)
+			dpi, _, _ := user.NewProc("GetDpiForWindow").Call(hwnd)
+			scale := float64(dpi) / 96
+			t.Logf("GoWindow %d DPI", dpi)
+			for _, b := range []ui.Rect{button, input} {
+				x, y := uintptr((b.X+b.W/2)*scale), uintptr((b.Y+b.H/2)*scale)
+				for _, msg := range []uintptr{0x201, 0x202} {
+					if ok, _, err := post.Call(hwnd, msg, 0, x|y<<16); ok == 0 {
+						t.Fatal(err)
+					}
+				}
+			}
 			for _, unit := range utf16.Encode([]rune(text)) {
 				submit(0x102, uintptr(unit))
 			}
 			submit(0x10, 0)
 		},
 	})
-	if err != nil || buffer.String() != text || closeAttempts != 2 {
-		t.Fatal(err, buffer.String(), closeAttempts)
+	if err != nil || buffer.String() != text || closeAttempts != 2 || clicks != 1 {
+		t.Fatal(err, buffer.String(), closeAttempts, clicks)
 	}
 }

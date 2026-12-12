@@ -12,6 +12,13 @@ Most applications use root `omnigo.New`, `omnigo.Bind`, `app.ConfigureMainWindow
 - HTML fixtures and WebView state consumers are supplied by the application. Embedded positioning uses the actual parent view height.
 - macOS amd64/arm64 is implemented; only ARM64 native evidence is available. Windows and Linux amd64/arm64 Go content windows use the Win32/X11 software driver by default. The shell URL selects the Web runtime only when compiled with its opt-in tag. Mixing a Web shell with a Go factory and embedding a WebView in Go content remain unsupported on these platforms. Go windows use system chrome. Check SupportsTitleBar before requesting custom chrome.
 
+Windows Go content windows request per-monitor V2 awareness for the UI thread.
+Width, height, minimum dimensions, layout and pointer callbacks use 96-DPI
+logical units. The host rasterizes to the client pixel grid, converts IME
+coordinates and restores thread awareness on exit. WebView2 has a separate
+window path. X11 uses pixel coordinates and negotiates inline XIM preedit
+when the active UTF-8 input method offers it.
+
 Public-API examples: `go run ./examples/desktop-counter`; `go run ./examples/desktop-smoke` briefly opens a window and verifies rendering/closure without sleeps. Titlebar and WebView probes remain available through the public package and Studio diagnostic commands. Unit tests guard the absence of framework-to-Studio dependencies.
 
 Root application conveniences: `omnigo.Options.GoWindow` accepts a

@@ -31,7 +31,7 @@ func (w *winHost) apply(a action) error {
 		style := call("GetWindowLongPtrW", w.hwnd, ^uintptr(15))
 		ex := call("GetWindowLongPtrW", w.hwnd, ^uintptr(19))
 		r := winRect{R: int32(a.bounds.Width), B: int32(a.bounds.Height)}
-		if call("AdjustWindowRectEx", uintptr(unsafe.Pointer(&r)), style, 0, ex) == 0 {
+		if !w.adjustFrame(&r, style, ex) {
 			return failed("AdjustWindowRectEx")
 		}
 		if call("SetWindowPos", w.hwnd, 0, uintptr(a.bounds.X+int(r.L)), uintptr(a.bounds.Y+int(r.T)), uintptr(r.R-r.L), uintptr(r.B-r.T), 0x14) == 0 {

@@ -21,6 +21,7 @@ type Event struct {
 	Ctrl, Alt, Super           bool
 	Kind                       string // paint, resize, down, up, move, wheel, key, text, composition, blur, focus, close
 	Width, Height              int
+	DPI                        int // pixels per 96 layout units on DPI-aware Win32 resize events, otherwise zero
 	X, Y, DeltaX, DeltaY       float64
 	Button                     int
 	Key, Text                  string
@@ -32,6 +33,11 @@ type Event struct {
 // Tick is called only when NextFrame requests a timer, never by a polling loop.
 type Options struct {
 	Window omniwindow.WindowOptions
+	// PerMonitorDPI opts the Win32 window tree into per-monitor scaling.
+	// Initial and minimum dimensions are in 96-DPI units. Resize, pointer,
+	// paint, caret and SetContentBounds coordinates remain client pixels.
+	// The first resize follows Ready and precedes Paint. Ignored on X11.
+	PerMonitorDPI bool
 	// Icon is a borrowed image, read on the UI thread during window creation.
 	Icon image.Image
 	// TextInputRect supplies the active caret in client pixels for Windows IME.
@@ -115,7 +121,9 @@ func (w *Window) Post(ctx context.Context, fn func() error) (<-chan error, error
 	return result, err
 }
 func (w *Window) Run(ctx context.Context) error {
-	return w.run(ctx, openBackend)
+	return w.run(ctx, func(o omniwindow.WindowOptions) (backend, error) {
+		return openBackend(o, w.options.PerMonitorDPI)
+	})
 }
 
 func (w *Window) run(ctx context.Context, open func(omniwindow.WindowOptions) (backend, error)) error {

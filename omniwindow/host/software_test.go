@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"image"
+	"math"
 	"testing"
 	"time"
 
@@ -137,5 +138,74 @@ func TestSoftwareInputRectangle(t *testing.T) {
 	}
 	if !s.Focus("other") || !w.inputRect().Empty() {
 		t.Fatal("unexpected read-only IME target")
+	}
+}
+
+func TestSoftwareFractionalDPI(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		s, err := ui.NewSurface(361, 219, ui.NewTheme(dark))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer s.Close()
+		buf := ui.NewTextBuffer("文😀")
+		var clicks int
+		var point ui.PointerEvent
+		w := softwareWindow{surface: s, start: time.Now(), content: ContentWindowOptions{
+			View: func() *ui.Element {
+				return ui.Column("root", ui.Input("edit", "Text", buf), ui.Button("button", "Test", func() { clicks++ })).Padding(16).Gap(12)
+			},
+			HandlePointer: func(e ui.PointerEvent) bool { point = e; return false },
+		}}
+		if err := w.mount(); err != nil {
+			t.Fatal(err)
+		}
+		for _, dpi := range []int{96, 120, 144, 168, 192, 216, 288, 96} {
+			if !s.Focus("edit") {
+				t.Fatal("focus")
+			}
+			s.SetComposition("pin")
+			width, height := (361*dpi+95)/96, (219*dpi+95)/96
+			if err := w.event(nativewindow.Event{Kind: "resize", Width: width, Height: height, DPI: dpi}); err != nil {
+				t.Fatal(err)
+			}
+			frame, err := w.paint(width, height)
+			if err != nil || frame.Bounds() != image.Rect(0, 0, width, height) || w.logical(width) != 361 || w.logical(height) != 219 {
+				t.Fatalf("DPI %d dimensions: %v", dpi, err)
+			}
+			if s.Focused() != "edit" || buf.Composition() != "pin" {
+				t.Fatal("lost preedit")
+			}
+			scale := float64(dpi) / 96
+			st, _ := s.NativeText()
+			r, _ := s.NativeTextRect(st.Selected.Location + st.Selected.Length)
+			caret := w.inputRect()
+			if math.Abs(float64(caret.Min.X)-r.X*scale) > 0.5 || float64(caret.Min.Y) > r.Y*scale || float64(caret.Max.Y) < (r.Y+r.H)*scale {
+				t.Fatal(dpi, caret, r)
+			}
+			s.CancelComposition()
+			b, ok := s.Bounds("button")
+			if !ok {
+				t.Fatal("missing button")
+			}
+			x, y := b.X+b.W/2, b.Y+b.H/2
+			before := clicks
+			for _, kind := range []string{"down", "up"} {
+				if err := w.event(nativewindow.Event{Kind: kind, X: x * scale, Y: y * scale}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if clicks != before+1 || point.X != x || point.Y != y {
+				t.Fatalf("DPI %d pointer %+v, clicks %d", dpi, point, clicks)
+			}
+			if err := w.event(nativewindow.Event{Kind: "move", X: -1, Y: -1}); err != nil || point.Kind != "leave" {
+				t.Fatal("missed pointer exit", err)
+			}
+			// Arbitrary WM_SIZE values need not be multiples of the DPI.
+			cropped, err := w.paint(width+1, height+1)
+			if err != nil || cropped.Bounds() != image.Rect(0, 0, width+1, height+1) || cropped.RGBAAt(width, height).A == 0 {
+				t.Fatal(dpi, "unpainted client edge", err)
+			}
+		}
 	}
 }

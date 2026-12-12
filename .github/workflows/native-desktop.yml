@@ -21,7 +21,7 @@ jobs:
           go-version-file: go.mod
       - name: Install X11 test environment
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y xvfb xauth libx11-6 xclip
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends xvfb xauth libx11-6 xclip jwm x11-utils fcitx5 fcitx5-pinyin libime-data libime-data-language-model
       - name: Run real native window probes
         shell: bash
         env:
@@ -37,16 +37,33 @@ jobs:
             xvfb-run -a go run ./examples/desktop-smoke
             common+=(TestNativeX11Editor TestNativeX11Selection TestXClipInterop)
           else
-            OMNIGO_TEST_D3D11=warp go test -p 1 -json -count=1 -timeout=90s . ./omniwindow/nativewindow ./omniwindow/host ./omniui/baseui/gpu -run '^Test(Native(WindowLifecycle|OwnedChildLifecycle|GoWindow|Win32Editor)|D3D11NativePixels)$' | tee native-results.jsonl
+            OMNIGO_TEST_D3D11=warp go test -p 1 -json -count=1 -timeout=90s . ./omniwindow/nativewindow ./omniwindow/host ./omniui/baseui/gpu -run '^Test(Native(WindowLifecycle|OwnedChildLifecycle|GoWindow|Win32Editor|Win32DPI)|SoftwareFractionalDPI|D3D11NativePixels)$' | tee native-results.jsonl
             go run ./examples/desktop-smoke
-            common+=(TestNativeWin32Editor TestD3D11NativePixels)
+            common+=(TestNativeWin32Editor TestNativeWin32DPI TestSoftwareFractionalDPI TestD3D11NativePixels)
           fi
           go run ./tools/cmd/nativeprobe require native-results.jsonl "${common[@]}"
+      - name: Check managed X11 windows and both Pinyin modes
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          CGO_ENABLED: '0'
+          OMNIGO_ISOLATED_X11: '1'
+        run: |
+          set -euo pipefail
+          go test -c -o "$RUNNER_TEMP/native.test" ./omniwindow/nativewindow
+          for mode in server inline; do
+            xvfb-run -a timeout 60 sh scripts/check-x11-input.sh "$RUNNER_TEMP/native.test" "$mode" | tee "xim-$mode.log"
+            for test in TestNativeX11ManagedResize TestNativeX11Pinyin TestXIMPreedit; do
+              grep -q "^--- PASS: $test " "xim-$mode.log"
+            done
+          done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: native-results-${{ matrix.os }}
-          path: native-results.jsonl
+          path: |
+            native-results.jsonl
+            xim-*.log
           if-no-files-found: error
   opencl:
     name: OpenCL pixel parity on CPU ICD

@@ -23,7 +23,15 @@ func (w *Window) ready() error {
 		w.options.Icon = nil
 	}
 	if w.options.Ready != nil {
-		return w.options.Ready(w)
+		if err := w.options.Ready(w); err != nil {
+			return err
+		}
+	}
+	if d, ok := w.driver.(interface{ initialResize() Event }); ok {
+		if e := d.initialResize(); e.DPI != 0 {
+			_, err := w.handleEvent(e)
+			return err
+		}
 	}
 	return nil
 }

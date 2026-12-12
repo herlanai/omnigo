@@ -246,3 +246,27 @@ go run ./examples/desktop-smoke
 ```
 
 以上结果不涵盖原生 x64 机器、物理显卡、中文输入法实际选词、跨屏 DPI、任务栏外观、用户剪贴板交互或 UIA 读屏。尚无整窗 GPU 直呈或性能倍数结论。
+
+## Windows 每屏 DPI 和 Linux XIM（2026-12-12）
+
+- Windows 11 ARM64，Parallels Desktop。在 ARM64 与 x64 兼容程序中，GoWindow 获取到 240 DPI。向测试窗口发送鼠标按下、释放和 UTF-16 消息，验证按钮只触发一次，输入框收到中文和表情。361 × 219 逻辑单位的客户区读到 903 × 548 像素。主子窗口、最小尺寸、大小图标和线程 DPI 上下文恢复测试通过。
+- 另向同一测试窗口投递 WM_DPICHANGED。120、144、192、96 DPI 依次得到 452 × 274、542 × 329、722 × 438、361 × 219 像素。未修改系统显示设置。明暗主题的确定性回归覆盖焦点、预编辑、插入点、指针命中和非整数缩放的客户区边缘。未验收物理跨屏、Windows 中文输入法实际选词、WebView2 的缩放或原生 x64 硬件。
+- 在 Apple 虚拟化框架内启动隔离的 Linux arm64，采用 Debian 12 用户空间、Xvfb 和 JWM。焦点事件后请求 413 × 227 客户区，收到对应 ConfigureNotify 和绘制尺寸。Go 主子窗口、编辑器剪切粘贴撤销、xclip、主动取消退出和桌面示例均通过。
+- Fcitx 5.0.21 拼音使用两套隔离的配置和 X 服务器。分别由输入法管理预编辑和启用内联回调。发送 Ctrl+Space、ni、Escape、nihao 和空格，两种模式均只提交一次“你好”。内联模式还核对了取消和选词各一次清空。通过回调测试覆盖宽字符、UTF-8、局部替换、删除、非法范围和窗口释放后的旧回调。未覆盖人工候选框操作、IBus、原生 Wayland、XWayland 或 Linux amd64 运行。
+- 独立 Go 模块使用 PerMonitorDPI 和 Event.DPI，六个桌面目标均构建成功。320 × 200 窗口在 Windows 两种程序上均得到 800 × 500，Linux arm64 得到 320 × 200。仓库全量检查通过。工作流已增加缩放和拼音回归，尚未收到远程执行结果。
+
+Windows 下可在 Git Bash 中执行下列探针。
+
+```sh
+OMNIGO_NATIVE_TEST=1 CGO_ENABLED=0 go test -count=1 -v -p 1 ./omniwindow/nativewindow ./omniwindow/host -run '^Test(NativeWin32(DPI|Editor|CaretAndResize)|SoftwareFractionalDPI)$'
+```
+
+Linux 测试需 Xvfb、xauth、xprop、JWM、Fcitx 5 和拼音词库。脚本为每个会话创建临时配置，仅在隔离显示器执行。
+
+```sh
+out=$(mktemp -d)
+CGO_ENABLED=0 go test -c -o "$out/native.test" ./omniwindow/nativewindow
+for mode in server inline; do
+  OMNIGO_ISOLATED_X11=1 xvfb-run -a timeout 60 sh scripts/check-x11-input.sh "$out/native.test" "$mode"
+done
+```
