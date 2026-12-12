@@ -32,6 +32,10 @@ func (p *Painter) FillCorners(r Rect, c color.NRGBA, radii [4]float64) {
 	if c.A == 0 {
 		return
 	}
+	if p.batch != nil {
+		p.shape(r, radii, 0, c)
+		return
+	}
 	var skip roundedSpan
 	if c.A == 255 {
 		skip = p.interior(r, max(radii[0], radii[1], radii[2], radii[3]))
@@ -45,6 +49,10 @@ func (p *Painter) StrokeCorners(r Rect, c color.NRGBA, radii [4]float64, width f
 	}
 	if radii[0] == radii[1] && radii[1] == radii[2] && radii[2] == radii[3] {
 		p.Stroke(r, c, radii[0], width)
+		return
+	}
+	if p.batch != nil {
+		p.shape(r, radii, width, c)
 		return
 	}
 	inner := r.inset(width)

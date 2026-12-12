@@ -48,6 +48,10 @@ func (p *Painter) chartArea(points []chartPoint, zero float64, c color.NRGBA) {
 		return
 	}
 	height := bottom - top
+	if p.batch != nil && len(points) <= 4096 {
+		p.path(Rect{x0, top, x1 - x0, height}, points, 0, zero, c, false)
+		return
+	}
 	// Curve points are monotone in X. Duplicate X coordinates represent steps.
 	at := func(x float64) float64 {
 		i := sort.Search(len(points), func(i int) bool { return points[i].x > x })
@@ -114,6 +118,10 @@ func (p *Painter) chartStroke(points []chartPoint, width float64, c color.NRGBA)
 	scale := max(1, p.scale)
 	margin := width/2 + 1/scale
 	bounds := Rect{points[0].x - width/2, lo - width/2, points[len(points)-1].x - points[0].x + width, hi - lo + width}
+	if p.batch != nil && len(points) <= 4096 {
+		p.path(bounds, points, width, 0, c, false)
+		return
+	}
 	p.raster(bounds, c, func(x, y float64) float64 {
 		end := sort.Search(len(points), func(i int) bool { return points[i].x > x+margin })
 		start := max(1, sort.Search(len(points), func(i int) bool { return points[i].x >= x-margin }))

@@ -43,6 +43,10 @@ func Avatar(id, name string, source image.Image) *Element {
 			avatarText(p, r, initials)
 			return
 		}
+		if p.batch != nil {
+			p.batch.bitmap(snapshot, r, p.clip, p.scale, side/2, true)
+			return
+		}
 		// Nearest-neighbor sampling preserves image alpha and logical clipping.
 		scale := p.scale
 		if scale == 0 {

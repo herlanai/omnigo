@@ -20,6 +20,13 @@ struct Fill { float4 bounds; float4 color; float4 bottom; float4 style; };
 struct Parameters { uint width; uint height; uint count; uint unused; float4 background; };
 kernel void fill_rects(const device Fill* fills [[buffer(0)]], device uchar4* pixels [[buffer(1)]], constant Parameters& p [[buffer(2)]], uint2 position [[thread_position_in_grid]]) {
  if (position.x >= p.width || position.y >= p.height) return;
+ uint px=position.x, py=position.y, frameWidth=p.width;
+#define V2(a,b) float2(a,b)
+#define V4(a,b,c,d) float4(a,b,c,d)
+#define ABS2 abs
+#define ASUINT as_type<uint>
+#define STORE_RESULT pixels[py*frameWidth+px]=uchar4(clamp(result,0.0f,255.0f));
+// CONTROL_KERNEL
  float2 point = float2(position) + 0.5;
  float4 value = p.background; value.rgb *= value.a;
  for (uint i = 1; i <= p.count; i++) {
@@ -52,7 +59,29 @@ type parameters struct {
 	Width, Height, Count, Unused uint32
 	Background                   [4]float32
 }
-type metal struct{ device, queue, pipeline objc.ID }
+type metal struct {
+	device, queue, pipeline objc.ID
+	input, output           metalBuffer
+}
+type metalBuffer struct {
+	handle objc.ID
+	size   uintptr
+}
+
+func (b *metalBuffer) reserve(device objc.ID, size uintptr) error {
+	if size <= b.size {
+		return nil
+	}
+	id := device.Send(sel("newBufferWithLength:options:"), size, uintptr(0))
+	if id == 0 {
+		return nativeError("allocate shared buffer", 0)
+	}
+	if b.handle != 0 {
+		b.handle.Send(sel("release"))
+	}
+	b.handle, b.size = id, size
+	return nil
+}
 
 func sel(s string) objc.SEL { return objc.RegisterName(s) }
 func ns(s string) objc.ID {
@@ -85,7 +114,7 @@ func openRenderer() (renderer, error) {
 		return nil, nativeError("create command queue", 0)
 	}
 	var errorObject objc.ID
-	library := m.device.Send(sel("newLibraryWithSource:options:error:"), ns(shader), objc.ID(0), &errorObject)
+	library := m.device.Send(sel("newLibraryWithSource:options:error:"), ns(kernel(shader)), objc.ID(0), &errorObject)
 	if library == 0 {
 		return nil, nativeError("compile shader", errorObject)
 	}
@@ -103,33 +132,38 @@ func openRenderer() (renderer, error) {
 	return m, nil
 }
 func (m *metal) close() {
-	for _, id := range []objc.ID{m.pipeline, m.queue, m.device} {
+	for _, id := range []objc.ID{m.input.handle, m.output.handle, m.pipeline, m.queue, m.device} {
 		if id != 0 {
 			id.Send(sel("release"))
 		}
 	}
 }
-func (m *metal) render(width, height int, fills []fill) (*image.RGBA, error) {
+func (m *metal) render(dst *image.RGBA, fills []fill) error {
+	width, height := dst.Rect.Dx(), dst.Rect.Dy()
+
 	pool := objc.ID(objc.GetClass("NSAutoreleasePool")).Send(sel("new"))
 	defer pool.Send(sel("drain"))
 	params := parameters{Width: uint32(width), Height: uint32(height), Count: uint32(len(fills) - 1), Background: fills[0].Color}
-	input := m.device.Send(sel("newBufferWithBytes:length:options:"), unsafe.Pointer(&fills[0]), uintptr(len(fills))*unsafe.Sizeof(fill{}), uintptr(0))
-	if input == 0 {
-		return nil, nativeError("allocate input", 0)
+	inSize := uintptr(len(fills)) * unsafe.Sizeof(fill{})
+	if err := m.input.reserve(m.device, inSize); err != nil {
+		return err
 	}
-	defer input.Send(sel("release"))
-	output := m.device.Send(sel("newBufferWithLength:options:"), uintptr(width*height*4), uintptr(0))
-	if output == 0 {
-		return nil, nativeError("allocate output", 0)
+	if err := m.output.reserve(m.device, uintptr(width*height*4)); err != nil {
+		return err
 	}
-	defer output.Send(sel("release"))
+	input, output := m.input.handle, m.output.handle
+	upload := objc.Send[unsafe.Pointer](input, sel("contents"))
+	if upload == nil {
+		return nativeError("map input", 0)
+	}
+	copy(unsafe.Slice((*fill)(upload), len(fills)), fills)
 	command := m.queue.Send(sel("commandBuffer"))
 	if command == 0 {
-		return nil, nativeError("create command", 0)
+		return nativeError("create command", 0)
 	}
 	encoder := command.Send(sel("computeCommandEncoder"))
 	if encoder == 0 {
-		return nil, nativeError("create encoder", 0)
+		return nativeError("create encoder", 0)
 	}
 	encoder.Send(sel("setComputePipelineState:"), m.pipeline)
 	encoder.Send(sel("setBuffer:offset:atIndex:"), input, uintptr(0), uintptr(0))
@@ -144,13 +178,13 @@ func (m *metal) render(width, height int, fills []fill) (*image.RGBA, error) {
 	command.Send(sel("commit"))
 	command.Send(sel("waitUntilCompleted"))
 	if command.Send(sel("status")) != 4 {
-		return nil, nativeError("GPU command", command.Send(sel("error")))
+		return nativeError("GPU command", command.Send(sel("error")))
 	}
 	pointer := objc.Send[unsafe.Pointer](output, sel("contents"))
 	if pointer == nil {
-		return nil, nativeError("read output", 0)
+		return nativeError("read output", 0)
 	}
-	frame := image.NewRGBA(image.Rect(0, 0, width, height))
-	copy(frame.Pix, unsafe.Slice((*byte)(pointer), len(frame.Pix)))
-	return frame, nil
+
+	copy(dst.Pix, unsafe.Slice((*byte)(pointer), width*height*4))
+	return nil
 }

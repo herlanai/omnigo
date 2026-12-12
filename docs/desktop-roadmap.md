@@ -6,7 +6,7 @@
 
 - Windows 和 Linux 的默认 `GoWindow` 复用 Win32 与 X11 驱动。主窗口和子窗口共享 UI 事件循环，支持控件绘制、缩放重排、键鼠输入、任务回调与退出清理。默认系统标题栏，`SupportsTitleBar` 返回 false。
 - Web 主窗口走单独的 WebView2 或 GTK4/WebKitGTK 6 后端。项目配置中的 `"webview": true` 选择对应构建标签。Go 布局内嵌网页、Web 与 Go 混合多窗口仍待实现。
-- [GPU 图层](../omniui/baseui/gpu)作为可选包，支持 Metal、Direct3D 11 和 OpenCL。通过 [Go 示例](../examples/gpu-layers/main.go)将合成帧放入画布。普通控件继续使用 CPU 绘制。
+- [GPU 控件后端](../omniui/baseui/gpu)由窗口或 Surface 显式选择。普通控件和图层可共用一个设备，[示例](../examples/gpu-layers/main.go)同时使用两条路径。控件路径已在 macOS arm64 验证 Metal 与 OpenCL，仍同步读回 RGBA。
 - 框架采用 [MIT 许可](../LICENSE)。生成的桌面项目和 Studio 打包脚本保留框架声明。依赖、移植代码和资源保留原有许可。
 
 ## 第二批进展

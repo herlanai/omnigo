@@ -19,6 +19,13 @@ const clSource = `
 typedef struct { float4 bounds; float4 color; float4 bottom; float4 style; } Fill;
 __kernel void composite(__global const Fill *fills, __global uchar4 *pixels, uint count) {
  size_t x = get_global_id(0), y = get_global_id(1);
+ uint px=(uint)x, py=(uint)y, frameWidth=(uint)get_global_size(0);
+#define V2(a,b) (float2)(a,b)
+#define V4(a,b,c,d) (float4)(a,b,c,d)
+#define ABS2 fabs
+#define ASUINT as_uint
+#define STORE_RESULT pixels[py*frameWidth+px]=convert_uchar4_sat_rtz(result);
+// CONTROL_KERNEL
  float2 p = (float2)(x + 0.5f, y + 0.5f);
  float4 dst = fills[0].color;
  dst.xyz *= dst.w;
@@ -148,7 +155,7 @@ func (r *clRenderer) init(platform, device uintptr) error {
 	if r.queue == 0 {
 		return clError("create queue", code)
 	}
-	source := []byte(clSource + "\x00")
+	source := []byte(kernel(clSource) + "\x00")
 	ptr := &source[0]
 	r.program = a.program(r.context, 1, &ptr, nil, &code)
 	runtime.KeepAlive(source)
@@ -210,35 +217,37 @@ func (r *clRenderer) reserve(b *clBuffer, flags uint64, size uintptr) error {
 	*b = clBuffer{mem, size}
 	return nil
 }
-func (r *clRenderer) render(width, height int, fills []fill) (*image.RGBA, error) {
+func (r *clRenderer) render(dst *image.RGBA, fills []fill) error {
+	width, height := dst.Rect.Dx(), dst.Rect.Dy()
+
 	a := &r.api
 	count := uint32(len(fills) - 1)
 	inSize, outSize := uintptr(len(fills))*unsafe.Sizeof(fill{}), uintptr(width*height*4)
 	if err := r.reserve(&r.input, 4, inSize); err != nil {
-		return nil, err
+		return err
 	} // CL_MEM_READ_ONLY
 	if err := r.reserve(&r.output, 2, outSize); err != nil {
-		return nil, err
+		return err
 	} // CL_MEM_WRITE_ONLY
 	// Blocking transfers ensure that the driver retains no Go pointer on return.
 	if code := a.write(r.queue, r.input.handle, 1, 0, inSize, unsafe.Pointer(&fills[0]), 0, 0, 0); code != 0 {
-		return nil, clError("upload", code)
+		return clError("upload", code)
 	}
 	for i, mem := range [...]uintptr{r.input.handle, r.output.handle} {
 		if code := a.arg(r.kernel, uint32(i), unsafe.Sizeof(mem), unsafe.Pointer(&mem)); code != 0 {
-			return nil, clError("set buffer", code)
+			return clError("set buffer", code)
 		}
 	}
 	if code := a.arg(r.kernel, 2, unsafe.Sizeof(count), unsafe.Pointer(&count)); code != 0 {
-		return nil, clError("set count", code)
+		return clError("set count", code)
 	}
 	size := [2]uintptr{uintptr(width), uintptr(height)}
 	if code := a.enqueue(r.queue, r.kernel, 2, nil, &size[0], nil, 0, 0, 0); code != 0 {
-		return nil, clError("dispatch", code)
+		return clError("dispatch", code)
 	}
-	frame := image.NewRGBA(image.Rect(0, 0, width, height))
-	if code := a.read(r.queue, r.output.handle, 1, 0, outSize, unsafe.Pointer(&frame.Pix[0]), 0, 0, 0); code != 0 {
-		return nil, clError("readback", code)
+
+	if code := a.read(r.queue, r.output.handle, 1, 0, outSize, unsafe.Pointer(&dst.Pix[0]), 0, 0, 0); code != 0 {
+		return clError("readback", code)
 	}
-	return frame, nil
+	return nil
 }

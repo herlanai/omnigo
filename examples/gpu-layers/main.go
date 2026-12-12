@@ -1,4 +1,4 @@
-// A GPU-composited preview embedded in a standard Go control window.
+// A GPU-rendered control window with a separate gradient layer preview.
 package main
 
 import (
@@ -27,7 +27,7 @@ func window(_ omnigo.WindowEnvironment) (omnigo.ContentWindowOptions, error) {
 	var frame *image.RGBA
 	return omnigo.ContentWindowOptions{
 		Title: "OmniGo Layers", Width: 560, Height: 370, MinWidth: 560, MinHeight: 370,
-		Close: device.Close,
+		Close: device.Close, Renderer: device,
 		BeforeRender: func(*ui.Surface) error {
 			if frame != nil {
 				return nil

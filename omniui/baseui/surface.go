@@ -8,6 +8,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/herlanai/omnigo/omniui/baseui/internal/paintcmd"
 	"golang.org/x/image/font"
 )
 
@@ -56,6 +57,8 @@ type Accessibility struct {
 // methods only on the owning UI goroutine. Platform drivers can use the
 // accessibility snapshot and Render output without executing any browser code.
 type Surface struct {
+	renderScratch        paintcmd.Frame
+	renderer             Renderer
 	tooltipsSuspended    bool
 	selectPresenter      func([]MenuItem, float64, float64) bool
 	contextMenuPresenter func([]MenuItem, float64, float64) bool
@@ -188,6 +191,8 @@ func (s *Surface) Close() error {
 	}
 	s.nativeViews = nil
 	s.closed = true
+	s.renderer = nil
+	s.renderScratch = paintcmd.Frame{}
 	s.root = nil
 	s.selectPresenter = nil
 	s.contextMenuPresenter = nil

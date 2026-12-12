@@ -60,16 +60,18 @@ type ContentWindowOptions struct {
 	Title               string
 	Width, Height       int
 	View                func() *ui.Element
-	BeforeRender        func(*ui.Surface) error
-	AfterMount          func(*ui.Surface)
-	CanClose            func() bool
-	HandleKey           func(ui.KeyEvent) bool
-	HandleText          func(string) bool
-	HandlePointer       func(ui.PointerEvent) bool
-	Close               func()
-	TitleBarHidden      func() bool
-	DragRegion          string
-	DragRegionID        func() string
+	// Renderer is optional and caller-owned. Release it in Close.
+	Renderer       ui.Renderer
+	BeforeRender   func(*ui.Surface) error
+	AfterMount     func(*ui.Surface)
+	CanClose       func() bool
+	HandleKey      func(ui.KeyEvent) bool
+	HandleText     func(string) bool
+	HandlePointer  func(ui.PointerEvent) bool
+	Close          func()
+	TitleBarHidden func() bool
+	DragRegion     string
+	DragRegionID   func() string
 }
 
 func (c ContentWindowOptions) close() {

@@ -150,3 +150,27 @@ Apple M5 / darwin arm64。框架基准使用 Go 1.26.6，应用基准使用 Go 1
 以上不是整个应用相对 Golet 的性能倍率。应用另有同一 7.4 MB 文档的进程启动、打开、CPU 首屏和 PNG 对照，记录在 `omnicode/artifacts/performance/first-image.json`。原生输入到屏幕延迟、长期 RSS、复杂脚本排版未由这些基准证明；10 万行编辑仍存在约 49 MB/op 的分配，不能称为常数空间编辑。
 
 最终 build 64 包内程序复测（同机、GOMAXPROCS=1、预热一次后交替运行 5 次）：7.4 MB / 10 万行文档的启动 + 打开 + 1440×900 CPU 首屏 + PNG，中位数为旧框架版本 **71.94 ms**、迁移后的 build 63 **409.38 ms**、本次 build 64 **104.84 ms**。相对 build 63 降低约 74.4%，但仍比旧版慢约 45.7%；尚未实现整体性能超过旧版。此项比较实际历史二进制，编译器和实现均随版本变化，不将差异全部归因于框架。原始 JSON 保存了二进制与文档 SHA256 及每次耗时。
+
+## 2026-12-12 普通控件 GPU 后端
+
+Apple M2 Max，darwin/arm64，Go 1.26.6，CGO_ENABLED=0，非 race。固定使用
+`examples/control-showcase` 的浅色仪表盘，1320×1000 DIP，2× 输出
+2640×2000。两条路径均预先挂载、预热一次，复用同一尺寸的 RGBA 目标。
+每组 5 次 Go benchmark，表中为中位数。
+
+| RenderScaledInto | 耗时 | Go 分配字节 | Go 分配次数 |
+| --- | ---: | ---: | ---: |
+| CPU | 18.557 ms | 66,888 | 385 |
+| Metal | 4.115 ms | 66,283 | 401 |
+
+CPU 五次均值（ms/op）分别为 18.462、18.728、18.557、18.555、19.286。
+Metal 为 4.115、4.274、4.109、4.038、6.322。Metal 计入命令生成、上传、
+GPU 执行、等待和同步读回。两组均不含建窗、Mount、窗口呈现和输入延迟。
+Go 分配统计不计驱动或 GPU 常驻内存。该场景的耗时比约为 4.51，不外推到
+其他界面、设备或整应用帧率。深浅主题及键盘操作前后共四帧，CPU 与 Metal
+逐像素 RGBA 通道最大差值均为 1（满值 255）。
+
+```sh
+OMNIGO_TEST_CONTROL_GPU=1 CGO_ENABLED=0 go test -v -count=1 ./examples/control-showcase -run TestDashboardGPU
+OMNIGO_TEST_CONTROL_GPU=1 CGO_ENABLED=0 go test -run '^$' -bench '^BenchmarkDashboardRender2x$' -benchmem -count=5 ./examples/control-showcase
+```

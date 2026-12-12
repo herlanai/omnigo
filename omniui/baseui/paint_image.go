@@ -14,6 +14,9 @@ func (p *Painter) Snapshot(r Rect) *image.NRGBA {
 	if !finite(r.X) || !finite(r.Y) || !finite(r.W) || !finite(r.H) || r.W <= 0 || r.H <= 0 || r.W > 4096 || r.H > 4096 || r.W*r.H > 4194304 {
 		return nil
 	}
+	if p.batch != nil {
+		p.batch.barrier()
+	}
 	out := image.NewNRGBA(image.Rect(0, 0, int(math.Ceil(r.W)), int(math.Ceil(r.H))))
 	scale := p.scale
 	if scale == 0 {
@@ -48,6 +51,9 @@ func (p *Painter) Image(r Rect, src image.Image, radius float64) {
 	direct, _ := src.(*image.NRGBA)
 	premultiplied, _ := src.(*image.RGBA)
 	radius = max(0, min(radius, min(r.W, r.H)/2))
+	if p.batch != nil && p.drawBitmap(r, src, radius) {
+		return
+	}
 	// Blit the fully covered interior of pixel-aligned opaque bitmaps.
 	// Fractional clips and the rounded silhouette use the usual coverage rules.
 	var interior image.Rectangle

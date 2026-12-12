@@ -270,3 +270,27 @@ for mode in server inline; do
   OMNIGO_ISOLATED_X11=1 xvfb-run -a timeout 60 sh scripts/check-x11-input.sh "$out/native.test" "$mode"
 done
 ```
+
+## 2026-12-12 控件 GPU 绘制
+
+Apple M2 Max，macOS arm64，Go 1.26.6。此次验证覆盖由窗口或离屏 Surface 选择的
+GPU 控件绘制。原有 Device.Render、RenderLayers 独立图层测试也通过。
+
+- Metal 与 OpenCL 都在本机 GPU 上运行，逐像素对照 CPU 的裁剪、透明度、圆角、
+  阴影、线条、文字、输入、开关、进度、图片、头像、星形、五种图表曲线和
+  Snapshot 前后顺序。基础组合覆盖 1、1.25、1.5、2 倍及明暗主题。
+  1.5 倍头像最近邻采样的边界误差已通过按轴计算采样索引修复。
+- Metal 与 CPU 对照 Studio 157 个示例的 720×680 首帧，明暗共 314 帧，重复
+  3 轮，最大通道差值 2/255。使用同一次 Mount 保持随机内容一致，在每次绘制前重置
+  游戏示例的轨迹。仅验证当前可见像素，不改变控件能力审计，也不包含嵌入网页的原生合成。
+- 2× 仪表盘对照和计时见[性能记录](performance.md)。
+- 在临时独立模块内使用本地 replace、GOWORK=off 和 CGO_ENABLED=0，调用公开
+  GoWindow 工厂并设置 Renderer，打开 520×260 AppKit 窗口，检查原生句柄和控件
+  边界，异步更新开关状态并调用 Invalidate，完成 3 次 Mount 和关闭回调。
+- 其余平台仍需执行原生控件测试。Windows 上运行时编译的 HLSL、Linux 的实际
+  OpenCL 驱动不在上述本机验证范围内。
+
+```sh
+OMNIGO_NATIVE_TEST=1 OMNIGO_TEST_OPENCL=gpu CGO_ENABLED=0 go test -count=1 ./omniui/baseui/gpu
+OMNIGO_TEST_CONTROL_GPU=1 CGO_ENABLED=0 go test -count=3 ./examples/studio/internal/demos -run TestControlGalleryGPU
+```

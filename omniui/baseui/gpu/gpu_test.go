@@ -9,8 +9,8 @@ import (
 
 type fakeRenderer struct{ closed int }
 
-func (f *fakeRenderer) render(w, h int, _ []fill) (*image.RGBA, error) {
-	return image.NewRGBA(image.Rect(0, 0, w, h)), nil
+func (f *fakeRenderer) render(_ *image.RGBA, _ []fill) error {
+	return nil
 }
 func (f *fakeRenderer) close() { f.closed++ }
 func TestGeometryBudgetAndLifetime(t *testing.T) {

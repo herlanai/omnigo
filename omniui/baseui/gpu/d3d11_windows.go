@@ -14,7 +14,9 @@ import (
 )
 
 //go:embed composite.hlsl
-var compositeHLSL []byte
+var compositeSource string
+
+var compositeHLSL = []byte(kernel(compositeSource))
 
 var (
 	createDevice  = windows.NewLazySystemDLL("d3d11.dll").NewProc("D3D11CreateDevice")
@@ -162,12 +164,14 @@ func (b *d3dBuffer) ensure(device *d3dObject, count, stride, bind uint32) error 
 	return nil
 }
 
-func (r *d3dRenderer) render(width, height int, fills []fill) (*image.RGBA, error) {
+func (r *d3dRenderer) render(dst *image.RGBA, fills []fill) error {
+	width, height := dst.Rect.Dx(), dst.Rect.Dy()
+
 	if err := r.input.ensure(r.device, uint32(len(fills)), uint32(unsafe.Sizeof(fill{})), bindShaderResource); err != nil {
-		return nil, err
+		return err
 	}
 	if err := r.output.ensure(r.device, uint32(width*height), 4, bindUnorderedAccess); err != nil {
-		return nil, err
+		return err
 	}
 	fills[0].Bounds = [4]float32{float32(width), float32(height), float32(len(fills) - 1)}
 	ctx := r.context
@@ -185,10 +189,10 @@ func (r *d3dRenderer) render(width, height int, fills []fill) (*image.RGBA, erro
 	}
 	hr := ctx.call(14, staging, 0, 1, 0, uintptr(unsafe.Pointer(&mapped))) // Map READ
 	if err := d3dError("map readback buffer", hr); err != nil {
-		return nil, err
+		return err
 	}
 	defer ctx.call(15, staging, 0) // Unmap
-	img := image.NewRGBA(image.Rect(0, 0, width, height))
-	copy(img.Pix, unsafe.Slice((*byte)(mapped.data), len(img.Pix)))
-	return img, nil
+
+	copy(dst.Pix, unsafe.Slice((*byte)(mapped.data), width*height*4))
+	return nil
 }

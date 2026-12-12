@@ -81,6 +81,7 @@ func Open(ctx context.Context, dark bool, create func(omnigo.WindowEnvironment) 
 	if err != nil {
 		return nil, err
 	}
+	w.Surface.SetRenderer(content.Renderer)
 	if err = w.Render(); err != nil {
 		return nil, err
 	}

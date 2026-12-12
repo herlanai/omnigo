@@ -34,7 +34,16 @@ func Rating(id, label string, value, maximum int, onChange func(int)) *Element {
 			if n < value {
 				c = p.theme.Accent
 			}
-			p.raster(Rect{cx - radius, cy - radius, 2 * radius, 2 * radius}, c, func(x, y float64) float64 {
+			bounds := Rect{cx - radius, cy - radius, 2 * radius, 2 * radius}
+			if p.batch != nil {
+				vertices := make([]chartPoint, len(points))
+				for i, pt := range points {
+					vertices[i] = chartPoint{pt[0], pt[1]}
+				}
+				p.path(bounds, vertices, 0, 0, c, true)
+				continue
+			}
+			p.raster(bounds, c, func(x, y float64) float64 {
 				inside := false
 				for i, j := 0, len(points)-1; i < len(points); j, i = i, i+1 {
 					a, b := points[i], points[j]

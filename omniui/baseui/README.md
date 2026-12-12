@@ -6,7 +6,7 @@
 
 ## 已实现的运行链路
 
-Go 构造 Element → Mount 校验并快照 → Row/Column 布局 → 指针/键盘命中与焦点 → 控件状态/回调 → Go CPU 绘制。`Surface.Accessibility()` 输出角色、名称、值、几何与状态，供平台无障碍适配器使用；macOS 宿主已接入 NSAccessibility 对象、操作和通知，VoiceOver 人工验收与其他平台适配仍待完成。
+Go 构造 Element → Mount 校验并快照 → Row/Column 布局 → 指针/键盘命中与焦点 → 控件状态/回调 → CPU 或[可选 GPU 绘制](gpu/README.md)。`Surface.Accessibility()` 输出角色、名称、值、几何与状态，供平台无障碍适配器使用；macOS 宿主已接入 NSAccessibility 对象、操作和通知，VoiceOver 人工验收与其他平台适配仍待完成。
 
 ```go
 import "github.com/herlanai/omnigo/omniui/baseui"
@@ -204,7 +204,7 @@ Studio 采用参考的 1040×840 逻辑画布、32 外边距、24 主间距，�
 
 `TreeOutline[K]`（避开既有 `Outline` 按钮样式常量）和 `OutlineTable[K]` 通过 ID、Label、Children 回调接受业务数据，按键保持展开和选择状态。支持父子与同级键盘导航、typeahead、禁用继承、独立展开按钮和激活回调；表格支持固定表头、固定/弹性列宽与自定义 Go 单元格。设置 OutlineOptions.RowHeight（至少 32 DIP）可启用固定行高虚拟化，Height 默认 280；自定义单元格必须适配该高度。仍需遍历展开层级以维护键盘导航；多选、拖拽和列排序/调整宽度仍未实现。
 
-## 可复用的 CPU 帧缓冲
+## 可复用的 RGBA 帧缓冲
 
 持续绘制的原生宿主可用 `Surface.RenderScaledInto(dst, scale, face)` 复用调用方拥有的 RGBA 图像。目标必须从 (0,0) 开始、紧密排列，尺寸为 Surface 逻辑尺寸乘 scale 向上取整；每帧会完整重绘背景。须在上一个消费者读取完毕后、在 UI goroutine 调用，Surface 不保留目标；绘制回调报错时目标可能只完成部分绘制。需要持久快照时继续使用 Render/RenderScaled，二者仍返回独立图像。实测边界见 [性能记录](../../docs/performance.md)。
 

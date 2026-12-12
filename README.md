@@ -29,7 +29,7 @@ OmniGo is a Go desktop application framework under active development. Compose w
 | **Native and Web interfaces** | Use Go content windows or connect a Web frontend to Go services through OmniWeb. |
 | **Managed lifetimes** | Register background services for cooperative cancellation and cleanup; dispatch results back to the UI. |
 | **Optional extensions** | Select Markdown, terminal, database, browser, and other plugins according to their documented implementation status. |
-| **Inspectable performance** | CPU-rendered Go controls, direct RGBA presentation on macOS, benchmarks, and native validation commands. |
+| **Inspectable performance** | CPU rendering or [opt-in GPU controls](omniui/baseui/gpu), RGBA presentation on macOS, benchmarks, and native validation commands. |
 
 [Window state and testing](docs/window-state.md) · [Typed signals and lazy memos](omniui/state) · [Headless Go window tests](apptest/window_test.go)
 

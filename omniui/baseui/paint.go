@@ -11,13 +11,15 @@ import (
 	"time"
 
 	"github.com/herlanai/omnigo/internal/text/rope"
+	"github.com/herlanai/omnigo/omniui/baseui/internal/paintcmd"
 	"golang.org/x/image/font"
 	"golang.org/x/image/math/fixed"
 )
 
-// Painter is a clipped CPU drawing context, also usable by Go-only extensions.
+// Painter is a clipped drawing context, also usable by Go-only extensions.
 // Coordinates are logical pixels; RenderScaled maps them to physical pixels.
 type Painter struct {
+	batch   *paintBatch
 	image   *image.RGBA
 	clip    Rect
 	face    font.Face
@@ -53,6 +55,10 @@ func (p *Painter) raster(r Rect, c color.NRGBA, distance func(float64, float64) 
 	p.rasterShade(r, distance, func(float64, float64) color.NRGBA { return c })
 }
 func (p *Painter) rasterShade(r Rect, distance func(float64, float64) float64, shade func(float64, float64) color.NRGBA) {
+	if p.batch != nil {
+		p.shadeTexture(r, distance, shade)
+		return
+	}
 	p.rasterShadeOutside(r, distance, shade, image.Rectangle{})
 }
 
@@ -65,13 +71,16 @@ func (p *Painter) rasterSpans(r Rect, distance func(float64, float64) float64, s
 	if !finite(r.X) || !finite(r.Y) || !finite(r.W) || !finite(r.H) || r.W <= 0 || r.H <= 0 {
 		return
 	}
+	if p.batch != nil {
+		p.batch.barrier()
+	}
 	scale := p.scale
 	if scale == 0 {
 		scale = 1
 	}
 	area := intersect(r.inset(-1/scale), p.clip)
-	xmin, xmax := max(0, int(math.Floor(area.X*scale))), min(p.image.Bounds().Dx(), int(math.Ceil((area.X+area.W)*scale)))
-	ymin, ymax := max(0, int(math.Floor(area.Y*scale))), min(p.image.Bounds().Dy(), int(math.Ceil((area.Y+area.H)*scale)))
+	xmin, xmax := max(0, int(math.Floor(area.X*scale))), min(p.image.Bounds().Max.X, int(math.Ceil((area.X+area.W)*scale)))
+	ymin, ymax := max(0, int(math.Floor(area.Y*scale))), min(p.image.Bounds().Max.Y, int(math.Ceil((area.Y+area.H)*scale)))
 	clipLeft, clipRight := p.clip.X*scale, (p.clip.X+p.clip.W)*scale
 	clipTop, clipBottom := p.clip.Y*scale, (p.clip.Y+p.clip.H)*scale
 	var seed []byte
@@ -139,6 +148,10 @@ func (p *Painter) Fill(r Rect, c color.NRGBA, radius float64) {
 	if c.A == 0 {
 		return
 	}
+	if p.batch != nil {
+		p.shape(r, corners(radius), 0, c)
+		return
+	}
 	var skip roundedSpan
 	if c.A == 255 {
 		skip = p.interior(r, radius)
@@ -153,6 +166,10 @@ func (p *Painter) Stroke(r Rect, c color.NRGBA, radius, width float64) {
 		return
 	}
 	if c.A == 0 {
+		return
+	}
+	if p.batch != nil {
+		p.shape(r, corners(radius), width, c)
 		return
 	}
 	inner := r.inset(width)
@@ -172,6 +189,10 @@ func (p *Painter) Line(x1, y1, x2, y2, width float64, c color.NRGBA) {
 	dx, dy := x2-x1, y2-y1
 	length := math.Hypot(dx, dy)
 	if !finite(length) {
+		return
+	}
+	if p.batch != nil {
+		p.segment(x1, y1, x2, y2, width, c)
 		return
 	}
 	r := Rect{min(x1, x2) - width/2, min(y1, y2) - width/2, math.Abs(dx) + width, math.Abs(dy) + width}
@@ -195,7 +216,12 @@ func (p *Painter) Text(x, y float64, text string, c color.NRGBA) {
 	if clip.Empty() {
 		return
 	}
-	d := font.Drawer{Dst: p.image.SubImage(clip).(*image.RGBA), Src: image.NewUniform(c), Face: p.face, Dot: fixed.Point26_6{X: fixed.Int26_6(math.Round(x * scale * 64)), Y: fixed.Int26_6(math.Round(y * scale * 64))}}
+	dot := fixed.Point26_6{X: fixed.Int26_6(math.Round(x * scale * 64)), Y: fixed.Int26_6(math.Round(y * scale * 64))}
+	if p.batch != nil {
+		p.glyphs(dot, clip, text, c)
+		return
+	}
+	d := font.Drawer{Dst: p.image.SubImage(clip).(*image.RGBA), Src: image.NewUniform(c), Face: p.face, Dot: dot}
 	d.DrawString(text)
 }
 
@@ -255,7 +281,21 @@ func (s *Surface) renderScaled(scale float64, suppliedFace font.Face, img *image
 	if img == nil {
 		img = image.NewRGBA(image.Rect(0, 0, int(w), int(h)))
 	}
-	draw.Draw(img, img.Bounds(), image.NewUniform(s.theme.Background), image.Point{}, draw.Src)
+	var batch *paintBatch
+	if s.renderer != nil {
+		batch = &paintBatch{renderer: s.renderer, dst: img}
+		batch.frame = s.renderScratch
+		s.renderScratch = paintcmd.Frame{}
+		defer func() {
+			clear(batch.frame.Commands)
+			if !s.closed && s.renderer != nil && cap(batch.frame.Atlas) <= 8<<20 {
+				s.renderScratch = paintcmd.Frame{Commands: batch.frame.Commands[:0], Atlas: batch.frame.Atlas[:0]}
+			}
+		}()
+		batch.frame.Background = color.RGBAModel.Convert(s.theme.Background).(color.RGBA)
+	} else {
+		draw.Draw(img, img.Bounds(), image.NewUniform(s.theme.Background), image.Point{}, draw.Src)
+	}
 	for _, entry := range s.entries {
 		// Ordinary clipped controls cannot contribute pixels. Preserve callbacks,
 		// overlays and focus decoration whose ink can extend outside their box.
@@ -263,12 +303,14 @@ func (s *Surface) renderScaled(scale float64, suppliedFace font.Face, img *image
 			continue
 		}
 		if entry.element.kind == ModalKind && !entry.element.passive {
-			p := Painter{image: img, clip: Rect{W: float64(s.width), H: float64(s.height)}, face: face, now: s.now, theme: s.theme, scale: scale}
+			p := Painter{batch: batch, image: img, clip: Rect{W: float64(s.width), H: float64(s.height)}, face: face, now: s.now, theme: s.theme, scale: scale}
 			shade := color.NRGBA{0, 0, 0, 100}
 			if entry.element.backdrop != nil {
 				shade = *entry.element.backdrop
 			}
-			p.Fill(p.clip, shade, 0)
+			if err := guarded(func() { p.Fill(p.clip, shade, 0) }); err != nil {
+				return nil, err
+			}
 		}
 		entryFace := face
 		if s.ownedFace && (entry.element.fontSize != 0 || entry.element.fontWeight >= 500 || entry.element.role == "note" || entry.element.monospace || entry.element.fontFamily != "") {
@@ -293,8 +335,13 @@ func (s *Surface) renderScaled(scale float64, suppliedFace font.Face, img *image
 				entryFace = s.rasterFace(key, scale)
 			}
 		}
-		p := Painter{image: img, clip: entry.clip, face: entryFace, now: s.now, theme: s.theme, scale: scale, focused: !s.inactive && s.focus == entry.element.id}
+		p := Painter{batch: batch, image: img, clip: entry.clip, face: entryFace, now: s.now, theme: s.theme, scale: scale, focused: !s.inactive && s.focus == entry.element.id}
 		if err := guarded(func() { s.drawElement(&p, entry) }); err != nil {
+			return nil, err
+		}
+	}
+	if batch != nil {
+		if err := batch.flush(); err != nil {
 			return nil, err
 		}
 	}

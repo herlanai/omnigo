@@ -8,6 +8,13 @@ void main(uint3 id : SV_DispatchThreadID) {
     uint3 frame = (uint3)fills[0].bounds.xyz;
     if (any(id.xy >= frame.xy)) return;
 
+ uint px=id.x, py=id.y, frameWidth=frame.x;
+#define V2(a,b) float2(a,b)
+#define V4(a,b,c,d) float4(a,b,c,d)
+#define ABS2 abs
+#define ASUINT asuint
+#define STORE_RESULT uint4 packedResult=(uint4)clamp(result,0.0f,255.0f); pixels[py*frameWidth+px]=packedResult.x|(packedResult.y<<8)|(packedResult.z<<16)|(packedResult.w<<24);
+// CONTROL_KERNEL
     float2 p = float2(id.xy) + 0.5;
     float4 dst = fills[0].color;
     dst.rgb *= dst.a;

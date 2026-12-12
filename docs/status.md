@@ -46,7 +46,7 @@ IME、系统读屏和完整手机交互仍未实现，不继承桌面的能力�
 
 ## 控件与性能
 
-- Go 控件采用 CPU 绘制；macOS 主路径直接提交 RGBA。[可选 GPU 后端](../omniui/baseui/gpu)支持矩形、抗锯齿圆角、渐变和透明合成。macOS arm64 的 Metal 和 OpenCL 通过硬件像素测试，Linux arm64 的 OpenCL 通过 PoCL CPU 测试。Windows 的 Direct3D 11 在 Parallels 虚拟显卡及 WARP 软件设备通过相同像素测试。Windows 和 Linux 的物理显卡仍待验收。
+- Go 控件默认使用 CPU。可通过 `ContentWindowOptions.Renderer` 或 `Surface.SetRenderer` 启用[GPU 控件后端](../omniui/baseui/gpu)，覆盖控件形状、线条与图表、阴影、图片及文字遮罩合成。macOS arm64 的 Metal 与 OpenCL 通过控件像素对照，AppKit 窗口使用 Metal 验证。字形和 Go 着色函数仍在 CPU 采样，窗口呈现前同步读回 RGBA。Windows Direct3D 11 和 Linux OpenCL 的新控件管线仅交叉编译。此前 Parallels、WARP 和 PoCL 的验证仅覆盖旧图层接口。
 - 86 个参考目录项维持 partial；这是参考能力对齐状态，不是生产质量认证。
 - 文本已有持久化 rope、编辑历史、组合输入、Go 增量词法高亮。
   编辑仍物化全文字符串，高亮仍复制行索引；复杂整形与字素簇导航尚未完成。

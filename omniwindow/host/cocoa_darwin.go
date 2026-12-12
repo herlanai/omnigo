@@ -530,6 +530,7 @@ func runNative(ctx context.Context, options Options) error {
 			content.close()
 			return err
 		}
+		surface.SetRenderer(content.Renderer)
 		w.width, w.height, w.surface = viewWidth, viewHeight, surface
 		surface.SetNativeSelectPresenter(func(items []ui.MenuItem, x, y float64) bool { return w.presentContextMenu(items, x, y, h) })
 		if content.NativeContextMenus {

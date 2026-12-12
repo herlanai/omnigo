@@ -24,15 +24,16 @@ type Layer struct {
 }
 
 type renderer interface {
-	render(int, int, []fill) (*image.RGBA, error)
+	render(*image.RGBA, []fill) error
 	close()
 }
 
 // Device is confined to its owning UI goroutine. Close releases native resources.
 type Device struct {
-	backend renderer
-	closed  bool
-	fills   []fill
+	backend  renderer
+	closed   bool
+	fills    []fill
+	controls controlScratch
 }
 
 func Open() (*Device, error) {
@@ -96,13 +97,18 @@ func (d *Device) render(width, height int, background color.NRGBA, rects []Rect,
 		f.Style[0] = min(layer.Radius, min(r.Width, r.Height)/2)
 		d.fills[i+1] = f
 	}
-	return d.backend.render(width, height, d.fills)
+	dst := image.NewRGBA(image.Rect(0, 0, width, height))
+	if err := d.backend.render(dst, d.fills); err != nil {
+		return nil, err
+	}
+	return dst, nil
 }
 func (d *Device) Close() {
 	if !d.closed {
 		d.closed = true
 		d.backend.close()
 		d.fills = nil
+		d.controls = controlScratch{}
 	}
 }
 
