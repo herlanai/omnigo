@@ -94,6 +94,9 @@ func NewTheme(dark bool) Theme {
 // Element is a build description. Mount snapshots it before handling input,
 // so changes to caller-owned builders cannot alter the displayed frame.
 type Element struct {
+	nativeSelect                          *nativeSelection
+	buttonGroup, joinStart, joinEnd       bool
+	disclosureMark, optionMark            bool
 	menuStyled                            bool
 	onCopySelection                       func() string
 	onPaste                               func(string)

@@ -370,8 +370,8 @@
     {
       "id": "label",
       "status": "partial",
-      "implementation": "omniui/baseui/element.go",
-      "symbol": "Text"
+      "implementation": "omniui/baseui/typography.go",
+      "symbol": "Label"
     },
     {
       "id": "marker",
@@ -444,7 +444,7 @@
       "id": "native-select",
       "status": "partial",
       "implementation": "omniui/baseui/select.go",
-      "symbol": "Select"
+      "symbol": "NativeSelect"
     },
     {
       "id": "navigation-menu",

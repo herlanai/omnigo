@@ -127,11 +127,11 @@ func ModelSelector(id string, state *ModelSelectorState, models []ModelOption, c
 		pick.children[0].text = config.Placeholder
 		pick.children[0].label = "Model: " + config.Placeholder
 	}
-	list := pick.children[1].children[0]
-	rows := make([]*Element, 0, len(models)+len(providers))
-	provider := ""
-	contentHeight := 0.
-	if len(models) > 0 {
+	if state.model.Open && len(models) > 0 {
+		list := pick.children[1].children[0]
+		rows := make([]*Element, 0, len(models)+len(providers))
+		provider := ""
+		contentHeight := 0.
 		for i, m := range models {
 			if m.Provider != "" && (i == 0 || m.Provider != provider) {
 				rows = append(rows, Text(id+"/model/group/"+strconv.Itoa(i), m.Provider).Role("note").Height(28))
@@ -152,7 +152,7 @@ func ModelSelector(id string, state *ModelSelectorState, models []ModelOption, c
 		list.children = rows
 		list.Height(min(320, contentHeight))
 		pick.children[1].Width(320)
-	} else {
+	} else if len(models) == 0 {
 		pick.children[0].Disabled(true)
 	}
 	if config.Compact {

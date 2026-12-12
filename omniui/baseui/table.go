@@ -38,15 +38,7 @@ func Table(id string, state *TableState, columns []TableColumn, data TableData, 
 			panic("baseui: invalid table columns")
 		}
 		seen[column.ID] = true
-		title := column.Title
-		if state.SortColumn == column.ID {
-			if state.Descending {
-				title += " v"
-			} else {
-				title += " ^"
-			}
-		}
-		cell := Button(id+"/head/"+column.ID, title, func() {
+		cell := tableHeader(id+"/head/"+column.ID, column, state.SortColumn, state.Descending, func() {
 			if state.SortColumn == column.ID {
 				state.Descending = !state.Descending
 			} else {
@@ -56,18 +48,7 @@ func Table(id string, state *TableState, columns []TableColumn, data TableData, 
 			if onSort != nil {
 				onSort(state.SortColumn, state.Descending)
 			}
-		}).Width(column.Width).Variant(Ghost).Disabled(!column.Sortable)
-		if !column.Sortable {
-			cell = Text(id+"/head/"+column.ID, title).Width(column.Width).Height(36)
-		}
-		cell.role = "columnheader"
-		cell.fontSize = 13
-		cell.fontWeight = 600
-		cell.alignStart = true
-		cell.mutedText = true
-		if cell.kind == TextKind {
-			cell.textIndent = 12
-		}
+		})
 		header = append(header, cell)
 	}
 	rows := []*Element{Row(id+"/header", header...).Gap(0), Separator(id + "/rule")}
@@ -129,4 +110,26 @@ func StableOrder[T any](rows []T, less func(T, T) bool) []T {
 	copy := append([]T(nil), rows...)
 	sort.SliceStable(copy, func(i, j int) bool { return less(copy[i], copy[j]) })
 	return copy
+}
+
+// Keep the baseline and horizontal inset identical for sortable buttons and
+// plain headers, regardless of the preset's default button height.
+func tableHeader(id string, column TableColumn, sorted string, descending bool, activate func()) *Element {
+	title := column.Title
+	if sorted == column.ID {
+		if descending {
+			title += " ↓"
+		} else {
+			title += " ↑"
+		}
+	}
+	var cell *Element
+	if column.Sortable {
+		cell = Button(id, title, activate).Variant(Ghost)
+		cell.alignStart = true
+	} else {
+		cell = Text(id, title)
+		cell.textIndent = 12
+	}
+	return cell.Role("columnheader").Width(column.Width).Height(36).FontSize(13).FontWeight(600).Muted(true)
 }

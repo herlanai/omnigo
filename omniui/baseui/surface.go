@@ -57,6 +57,7 @@ type Accessibility struct {
 // accessibility snapshot and Render output without executing any browser code.
 type Surface struct {
 	tooltipsSuspended    bool
+	selectPresenter      func([]MenuItem, float64, float64) bool
 	contextMenuPresenter func([]MenuItem, float64, float64) bool
 	frameCandidates      *surfaceFrameCandidates
 	textWidths           map[textWidthKey]float64
@@ -100,6 +101,7 @@ type Surface struct {
 	requestedFocus                            string
 	closed                                    bool
 	dirty                                     bool
+	selections                                map[string]selectionMotion
 	now                                       time.Duration
 }
 
@@ -187,10 +189,12 @@ func (s *Surface) Close() error {
 	s.nativeViews = nil
 	s.closed = true
 	s.root = nil
+	s.selectPresenter = nil
 	s.contextMenuPresenter = nil
 	s.hoverStates = nil
 	s.hoverCandidates = nil
 	s.pointerKnown = false
+	s.selections = nil
 	s.entries = nil
 	s.frameCandidates.frames = nil
 	s.frameCandidates.animations = nil
@@ -221,6 +225,7 @@ func (s *Surface) Mount(root *Element) error {
 	}
 	seen := make(map[string]bool)
 	count := 0
+	var changes map[string]selectionMotion
 	var copyTree func(*Element, int, bool, SurfacePainter) (*Element, error)
 	copyTree = func(e *Element, depth int, readOnly bool, paint SurfacePainter) (*Element, error) {
 		count++
@@ -297,7 +302,16 @@ func (s *Surface) Mount(root *Element) error {
 		if e.kind == ProgressKind && (!finite(e.value) || e.value < 0 || e.value > 1) {
 			return nil, errors.New("baseui: progress must be in [0,1]")
 		}
+		if m, ok := s.selectionChange(e); ok {
+			if changes == nil {
+				changes = make(map[string]selectionMotion)
+			}
+			changes[e.id] = m
+		}
 		out := *e
+		if out.nativeSelect != nil {
+			s.bindNativeSelect(&out)
+		}
 		if out.surfacePainter == nil {
 			out.surfacePainter = paint
 		}
@@ -317,6 +331,23 @@ func (s *Surface) Mount(root *Element) error {
 				return nil, err
 			}
 			out.children[i] = child
+		}
+		if out.buttonGroup && out.gap == 0 {
+			var prev *Element
+			for _, child := range out.children {
+				if child.hidden {
+					continue
+				}
+				if child.kind != ButtonKind || child.surfacePainter != nil {
+					prev = nil
+					continue
+				}
+				if prev != nil {
+					prev.joinEnd = true
+					child.joinStart = true
+				}
+				prev = child
+			}
 		}
 		return &out, nil
 	}
@@ -348,6 +379,12 @@ func (s *Surface) Mount(root *Element) error {
 		if item.element.onFrame != nil {
 			oldFrames = append(oldFrames, item)
 		}
+	}
+	for id, m := range changes {
+		if s.selections == nil {
+			s.selections = make(map[string]selectionMotion)
+		}
+		s.selections[id] = m
 	}
 	s.root = cloned
 	s.relayout()
@@ -595,7 +632,7 @@ func (s *Surface) measureNatural(e *Element, width float64) (float64, float64) {
 				padding = 0
 			}
 			w = s.textWidth(e.text) + 2*padding + e.textIndent
-			if e.role == "combobox" {
+			if e.role == "combobox" || e.disclosureMark || e.optionMark {
 				w += 20
 			}
 		}
@@ -1218,6 +1255,9 @@ func (s *Surface) drag(x, y float64, extend bool) error {
 	}
 	v := e.element
 	portion := max(0, min(1, (x-e.bounds.X-10)/max(1, e.bounds.W-20)))
+	if e.rtl {
+		portion = 1 - portion
+	}
 	number, _ := Snap(v.min+portion*(v.max-v.min), v.min, v.max, v.step)
 	if number == v.value {
 		return nil
@@ -1320,6 +1360,13 @@ func (s *Surface) Key(ev KeyEvent) error {
 	}
 	if v.kind == SliderKind && !v.readOnly {
 		number := v.value
+		if ev.RTL {
+			if ev.Key == "Left" {
+				ev.Key = "Right"
+			} else if ev.Key == "Right" {
+				ev.Key = "Left"
+			}
+		}
 		switch ev.Key {
 		case "Left", "Down":
 			number -= v.step
@@ -1446,6 +1493,10 @@ func (s *Surface) Advance(now time.Duration) error {
 		return errors.New("baseui: animation time cannot move backwards")
 	}
 	s.now = now
+	if len(s.selections) > 0 {
+		s.pruneSelections()
+		s.touch()
+	}
 	ranFrames := false
 	for _, index := range s.frameCandidates.frames {
 		item := s.entries[index]
@@ -1468,6 +1519,9 @@ func (s *Surface) Advance(now time.Duration) error {
 func (s *Surface) NeedsAnimation() bool {
 	if s.theme.ReduceMotion || s.inactive {
 		return false
+	}
+	if len(s.selections) > 0 {
+		return true
 	}
 	for _, index := range s.frameCandidates.animations {
 		e := s.entries[index]

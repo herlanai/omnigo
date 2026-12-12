@@ -214,7 +214,9 @@ func (d *Demo) content() *ui.Element {
 		return ui.Slider("demo", "Volume", d.Value, 0, 1, .05, d.number)
 	case "progress":
 		return ui.Column("demo", ui.Progress("progress", "Completion", d.Value), ui.Slider("adjust", "Adjust progress", d.Value, 0, 1, .05, d.number))
-	case "select", "native-select":
+	case "native-select":
+		return ui.NativeSelect("demo", "Workspace", d.Select, options, d.choice)
+	case "select":
 		return ui.Select("demo", "Workspace", d.Select, options)
 	case "calendar":
 		return ui.Calendar("demo", d.Calendar, ui.CalendarOptions{WeekStart: time.Monday})
@@ -243,8 +245,10 @@ func (d *Demo) content() *ui.Element {
 	case "empty":
 		return ui.Empty("demo", "A fresh start", "Create your first project to get going.", ui.Button("create", "Create project", d.click))
 	case "kbd":
-		return ui.Row("demo", ui.Kbd("cmd", "Cmd"), ui.Kbd("plus", "+"), ui.Kbd("key", "K"))
-	case "label", "typography":
+		return ui.KbdGroup("demo", "Cmd", "Shift", "K")
+	case "label":
+		return ui.Column("demo", ui.Label("label", "Workspace name"), ui.Input("name", "Workspace name", d.Buffer)).Gap(8)
+	case "typography":
 		return ui.Column("demo", ui.Heading("headline", "Make space for good ideas.", 2), ui.Text("body", "Clear hierarchy, comfortable spacing and consistent controls.").Wrap(true), ui.Text("note", "Supporting text stays quieter without losing readability.").Role("note"))
 	case "separator":
 		return ui.Column("demo", ui.Text("before", "Workspace"), ui.Separator("rule"), ui.Text("after", "Preferences"))

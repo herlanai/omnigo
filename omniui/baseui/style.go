@@ -102,6 +102,9 @@ func (s *Surface) SetTheme(t Theme) error {
 	if s.ownedFace {
 		_ = s.face.Close()
 	}
+	if t.ReduceMotion {
+		clear(s.selections)
+	}
 	s.theme = t
 	s.face = next.face
 	var update func(*Element)

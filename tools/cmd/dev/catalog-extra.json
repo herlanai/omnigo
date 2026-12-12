@@ -1,5 +1,14 @@
 [
   {
+    "id": "typography",
+    "title": "Typography",
+    "group": "forma",
+    "kind": "control",
+    "symbol": "Heading",
+    "implementation": "omniui/baseui/typography.go",
+    "status": "partial"
+  },
+  {
     "description": "试用 34 个纯 Go 玻璃风格控件，切换彩色与纯色背景，并与默认 BaseUI 按钮比较。",
     "group": "glass",
     "id": "glass-controls",

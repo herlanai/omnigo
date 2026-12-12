@@ -65,7 +65,7 @@ func main() {
 		panic(err)
 	}
 	for _, dark := range []bool{false, true} {
-		s, err := baseui.NewSurface(1000, 860, baseui.NewTheme(dark))
+		s, err := baseui.NewSurface(1000, 970, baseui.NewTheme(dark))
 		if err != nil {
 			panic(err)
 		}

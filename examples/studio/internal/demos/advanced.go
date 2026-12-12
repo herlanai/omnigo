@@ -80,7 +80,8 @@ func (d *Demo) advancedContent() *ui.Element {
 	case "attachment":
 		return ui.Column("demo", ui.Attachment("file1", "design.png", "Ready to include", ui.AttachmentReady, d.click), ui.Attachment("file2", "notes.txt", "Processing metadata", ui.AttachmentProcessing, nil), ui.Attachment("file3", "archive.zip", "Example upload error", ui.AttachmentError, d.click))
 	case "avatar":
-		return ui.Row("demo", ui.Avatar("avatar1", "Alex Morgan", nil), ui.Avatar("avatar2", "Sam", nil).Width(48).Height(48), ui.Text("avatar/label", "Application-owned images or initials"))
+		return ui.Column("demo", ui.Row("individual", ui.Avatar("avatar1", "Alex Morgan", nil), ui.Avatar("avatar2", "Sam", nil).Width(48).Height(48)).BoxLayout(ui.BoxLayout{AlignItems: ui.BoxCenter}),
+			ui.AvatarGroup("team", 3, ui.AvatarMember{Name: "Mira Chen"}, ui.AvatarMember{Name: "Alex Kim"}, ui.AvatarMember{Name: "Sam Lee"}, ui.AvatarMember{Name: "Jo Clark"}, ui.AvatarMember{Name: "Ali"})).Gap(16)
 	case "item":
 		return ui.Item("demo", "Native controls", "Go layout, input and painting.", ui.Button("inspect", "Inspect", d.click).Variant(ui.Outline))
 	case "bubble":

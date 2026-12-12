@@ -208,7 +208,7 @@ func (s *Surface) NextWakeup() (time.Duration, bool) {
 	delay := time.Duration(0)
 	scheduled := false
 	if s.NeedsAnimation() {
-		delay = time.Second / 30
+		delay = time.Second / 60
 		scheduled = true
 	}
 	for _, state := range s.hoverStates {

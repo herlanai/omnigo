@@ -25,6 +25,8 @@ func CheckNativeContextMenus() error {
 	purego.RegisterFunc(&nativeKeyEvent, address)
 	buffer := ui.NewTextBuffer("保留选择")
 	state := &ui.ContextMenuState{}
+	choice := &ui.SelectState{Value: "a"}
+	changes := 0
 	calls, providers, stage, tracked, started := 0, 0, 0, 0, 0
 	var probeErr error
 	var keys []ui.KeyEvent
@@ -35,7 +37,8 @@ func CheckNativeContextMenus() error {
 	}
 	err := Run(ctx, Options{InitialWindow: "context-menu-probe", CreateWindow: func(string, bool, WindowServices) (ContentWindowOptions, error) {
 		return ContentWindowOptions{Title: "Native context menu check", Width: 520, Height: 300, NativeContextMenus: true, HandleKey: func(e ui.KeyEvent) bool { keys = append(keys, e); return false }, View: func() *ui.Element {
-			return ui.Column("root", ui.ContextMenuLazy("context", ui.Input("input", "Native menu anchor", buffer), state, items), ui.Tooltip("tip", "input", "Native hint").HoverDelay(0, 0))
+			return ui.Column("root", ui.ContextMenuLazy("context", ui.Input("input", "Native menu anchor", buffer), state, items), ui.Tooltip("tip", "input", "Native hint").HoverDelay(0, 0),
+				ui.NativeSelect("choice", "Choice", choice, []ui.Option{{ID: "a", Label: "One"}, {ID: "b", Label: "Disabled", Disabled: true}, {ID: "c", Label: "Three"}}, func(string) { changes++ }))
 		}}, nil
 	}, OnReady: func(h *Controller) {
 		go func() {
@@ -56,6 +59,17 @@ func CheckNativeContextMenus() error {
 					}},
 					{Cmd: sel("inspectMenu:"), Fn: func(_ objc.ID, _ objc.SEL, menu objc.ID) {
 						tracked++
+						if stage >= 3 {
+							defer menu.Send(sel("cancelTracking"))
+							if menu.Send(sel("numberOfItems")) != 3 || menu.Send(sel("itemAtIndex:"), int64(0)).Send(sel("state")) != 1 || menu.Send(sel("itemAtIndex:"), int64(1)).Send(sel("isEnabled")) != 0 {
+								probeErr = fmt.Errorf("native select items or state mismatch")
+								return
+							}
+							if stage == 4 {
+								menu.Send(sel("performActionForItemAtIndex:"), int64(2))
+							}
+							return
+						}
 						if menu.Send(sel("isKindOfClass:"), objc.GetClass("NSMenu")) == 0 || menu.Send(sel("numberOfItems")) != 4 {
 							probeErr = fmt.Errorf("not expected native NSMenu")
 						}
@@ -165,6 +179,24 @@ func CheckNativeContextMenus() error {
 				}
 				if providers != 3 {
 					return fmt.Errorf("provider calls=%d", providers)
+				}
+				if !w.surface.Focus("choice/trigger") {
+					return fmt.Errorf("cannot focus native select")
+				}
+				for stage = 3; stage <= 4; stage++ {
+					if err := w.surface.Key(ui.KeyEvent{Key: "Enter"}); err != nil {
+						return err
+					}
+					if probeErr != nil {
+						return probeErr
+					}
+					want := "a"
+					if stage == 4 {
+						want = "c"
+					}
+					if tracked != stage+1 || choice.Value != want || choice.Open || changes != stage-3 || w.surface.Focused() != "choice/trigger" {
+						return fmt.Errorf("native select stage=%d tracked=%d value=%q changes=%d", stage, tracked, choice.Value, changes)
+					}
 				}
 				return nil
 			})

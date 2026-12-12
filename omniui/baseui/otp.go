@@ -61,11 +61,26 @@ func (s *Surface) replaceInput(e *Element, text string) {
 		e.onChange(e.buffer.String())
 	}
 }
+
+// Split the inter-cell gap evenly across adjacent hit targets. The first
+// and last painted edges coincide with the input bounds at every width.
+func otpGeometry(r Rect, n int) (pitch, gap float64) {
+	gap = min(4, r.W/float64(n)/3)
+	return (r.W + gap) / float64(n), gap
+}
+func otpIndex(r Rect, n int, x float64) int {
+	pitch, gap := otpGeometry(r, n)
+	if pitch <= 0 {
+		return 0
+	}
+	return max(0, min(n, int(math.Floor((x-r.X+gap/2)/pitch))))
+}
 func (s *Surface) drawOTP(p *Painter, item entry) {
 	e, r, t := item.element, item.bounds, s.theme
 	b := e.buffer
 	anchor, caret := b.Selection()
-	cellW := r.W / float64(e.otpLength)
+	cellW, gap := otpGeometry(r, e.otpLength)
+	radius := min(8, t.Radius*.5)
 	fg, border := t.Text, t.Border
 	if item.disabled {
 		fg = blend(fg, t.Background, .5)
@@ -75,11 +90,11 @@ func (s *Surface) drawOTP(p *Painter, item entry) {
 	}
 	baseline := r.Y + (r.H-float64(s.face.Metrics().Height.Ceil()))/2 + float64(s.face.Metrics().Ascent.Ceil())
 	for i := range e.otpLength {
-		cell := Rect{r.X + float64(i)*cellW, r.Y, max(0, cellW-4), r.H}
-		p.Fill(cell, t.Surface, 8)
-		p.Stroke(cell, border, 8, 1)
+		cell := Rect{r.X + float64(i)*cellW, r.Y, max(0, cellW-gap), r.H}
+		p.Fill(cell, t.Surface, radius)
+		p.Stroke(cell, border, radius, 1)
 		if i >= min(anchor, caret) && i < max(anchor, caret) {
-			p.Fill(cell.inset(2), t.Selection, 6)
+			p.Fill(cell.inset(2), t.Selection, max(0, radius-2))
 		}
 		if i < len(b.text) {
 			text := string(b.text[i])
@@ -90,7 +105,7 @@ func (s *Surface) drawOTP(p *Painter, item entry) {
 			if e.invalid {
 				focus = t.Danger
 			}
-			p.Stroke(cell, focus, 8, 2)
+			p.Stroke(cell, focus, radius, 2)
 			if b.composition != "" {
 				old := p.clip
 				p.clip = intersect(p.clip, cell.inset(3))
@@ -109,9 +124,7 @@ func (s *Surface) drawOTP(p *Painter, item entry) {
 }
 func (s *Surface) selectOTP(item entry, x float64, extend bool) {
 	b := item.element.buffer
-	cellW := item.bounds.W / float64(item.element.otpLength)
-	caret := int(math.Floor((x - item.bounds.X) / max(1, cellW)))
-	caret = max(0, min(len(b.text), caret))
+	caret := min(len(b.text), otpIndex(item.bounds, item.element.otpLength, x))
 	anchor := caret
 	if extend {
 		anchor = b.anchor

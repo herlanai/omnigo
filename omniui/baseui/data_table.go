@@ -1,8 +1,9 @@
 package baseui
 
 import (
+	"cmp"
 	"fmt"
-	"sort"
+	"slices"
 	"strings"
 )
 
@@ -62,24 +63,32 @@ func DataTable(id string, state *DataTableState, columns []TableColumn, source [
 		state.Page = 0
 		state.lastQuery = query
 	}
-	rows := []DataRow{}
-	seen = map[string]bool{}
-	for _, r := range source {
+	// Only page elements retain values. Keep source maps local to this build
+	// and normalize each sort key once instead of once per comparison.
+	sortBy := state.SortColumn
+	sorting := seen[sortBy]
+	type match struct {
+		index int
+		order string
+	}
+	rows := make([]match, 0, len(source))
+	seen = make(map[string]bool, len(source))
+	count := 0
+	for i, r := range source {
 		if r.Key == "" || seen[r.Key] {
 			panic("baseui: data table requires unique row keys")
 		}
 		seen[r.Key] = true
-		copyRow := DataRow{Key: r.Key, Cells: map[string]string{}}
-		matches := query == ""
-		for _, c := range columns {
-			value := r.Cells[c.ID]
-			copyRow.Cells[c.ID] = value
-			if strings.Contains(strings.ToLower(value), query) {
-				matches = true
-			}
+		if query != "" && !slices.ContainsFunc(columns, func(c TableColumn) bool { return strings.Contains(strings.ToLower(r.Cells[c.ID]), query) }) {
+			continue
 		}
-		if matches {
-			rows = append(rows, copyRow)
+		row := match{index: i}
+		if sorting {
+			row.order = strings.ToLower(r.Cells[sortBy])
+		}
+		rows = append(rows, row)
+		if state.Selected[r.Key] {
+			count++
 		}
 	}
 	for key := range state.Selected {
@@ -87,18 +96,29 @@ func DataTable(id string, state *DataTableState, columns []TableColumn, source [
 			delete(state.Selected, key)
 		}
 	}
-	sort.SliceStable(rows, func(i, j int) bool {
-		a, b := strings.ToLower(rows[i].Cells[state.SortColumn]), strings.ToLower(rows[j].Cells[state.SortColumn])
-		if state.Descending {
-			return a > b
-		}
-		return a < b
-	})
+	if sorting {
+		slices.SortFunc(rows, func(a, b match) int {
+			order := strings.Compare(a.order, b.order)
+			if order == 0 {
+				return cmp.Compare(a.index, b.index)
+			}
+			if state.Descending {
+				return -order
+			}
+			return order
+		})
+	}
 	pages := max(1, (len(rows)+state.PageSize-1)/state.PageSize)
 	state.Page = max(0, min(state.Page, pages-1))
 	start := min(len(rows), state.Page*state.PageSize)
 	end := min(len(rows), start+state.PageSize)
-	page := rows[start:end]
+	page := make([]DataRow, 0, end-start)
+	pageKeys := make([]string, 0, end-start)
+	for _, m := range rows[start:end] {
+		r := source[m.index]
+		page = append(page, r)
+		pageKeys = append(pageKeys, r.Key)
+	}
 	selected := 0
 	for _, r := range page {
 		if state.Selected[r.Key] {
@@ -113,21 +133,13 @@ func DataTable(id string, state *DataTableState, columns []TableColumn, source [
 		check = Checked
 	}
 	headers := []*Element{MixedCheckbox(id+"/select-page", "", check, func(CheckState) {
-		set := selected != len(page)
-		for _, r := range page {
-			state.Selected[r.Key] = set
+		set := selected != len(pageKeys)
+		for _, key := range pageKeys {
+			state.Selected[key] = set
 		}
 	}).Width(36).Disabled(len(page) == 0).Label("Select current page")}
 	for _, c := range visible {
-		label := c.Title
-		if state.SortColumn == c.ID {
-			if state.Descending {
-				label += " ↓"
-			} else {
-				label += " ↑"
-			}
-		}
-		h := Button(id+"/head/"+c.ID, label, func() {
+		h := tableHeader(id+"/head/"+c.ID, c, state.SortColumn, state.Descending, func() {
 			if state.SortColumn == c.ID {
 				state.Descending = !state.Descending
 			} else {
@@ -135,20 +147,22 @@ func DataTable(id string, state *DataTableState, columns []TableColumn, source [
 				state.Descending = false
 			}
 			state.Page = 0
-		}).Variant(Ghost).Width(c.Width).Disabled(!c.Sortable)
-		h.alignStart = true
-		h.role = "columnheader"
+		})
 		headers = append(headers, h)
 	}
-	body := []*Element{Row(id+"/header", headers...).Gap(0), Separator(id + "/header-rule")}
+	header := Row(id+"/header", headers...).Gap(0)
+	header.centerItems = true
+	body := []*Element{header, Separator(id + "/header-rule")}
 	for _, r := range page {
-		cells := []*Element{Checkbox(id+"/select/"+r.Key, "", state.Selected[r.Key], func(v bool) { state.Selected[r.Key] = v }).Width(36).Label("Select " + r.Key)}
+		key := r.Key
+		cells := []*Element{Checkbox(id+"/select/"+r.Key, "", state.Selected[r.Key], func(v bool) { state.Selected[key] = v }).Width(36).Label("Select " + r.Key)}
 		for _, c := range visible {
 			cell := Text(id+"/cell/"+r.Key+"/"+c.ID, r.Cells[c.ID]).Width(c.Width).Height(40)
 			cell.textIndent = 12
 			cells = append(cells, cell)
 		}
 		line := Row(id+"/row/"+r.Key, cells...).Gap(0)
+		line.centerItems = true
 		line.role = "row"
 		line.selected = state.Selected[r.Key]
 		body = append(body, line, Separator(id+"/rule/"+r.Key))
@@ -156,13 +170,9 @@ func DataTable(id string, state *DataTableState, columns []TableColumn, source [
 	if len(page) == 0 {
 		body = append(body, Text(id+"/empty", "No results.").Height(64).Muted(true))
 	}
-	count := 0
-	for _, r := range rows {
-		if state.Selected[r.Key] {
-			count++
-		}
-	}
 	toolbar := Row(id+"/toolbar", Input(id+"/filter", "Filter rows", state.Query).Placeholder("Filter rows…").Grow(1), DropdownMenu(id+"/columns", "Columns", &state.columns, menus)).Gap(12)
 	footer := Row(id+"/footer", Text(id+"/count", fmt.Sprintf("%d of %d rows selected", count, len(rows))).FontSize(13).Muted(true).Grow(1), Text(id+"/page", fmt.Sprintf("Page %d of %d", state.Page+1, pages)).FontSize(13), Button(id+"/previous", "Previous", func() { state.Page = max(0, state.Page-1) }).Variant(Outline).Disabled(state.Page == 0), Button(id+"/next", "Next", func() { state.Page = min(pages-1, state.Page+1) }).Variant(Outline).Disabled(state.Page == pages-1)).Gap(12)
+	toolbar.centerItems = true
+	footer.centerItems = true
 	return Column(id, toolbar, Column(id+"/table", body...).Gap(0).Role("table"), footer).Gap(16)
 }

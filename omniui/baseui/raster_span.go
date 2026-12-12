@@ -29,16 +29,35 @@ func (p *Painter) wholePixels(r Rect) image.Rectangle {
 	return image.Rect(left, top, right, bottom)
 }
 
-// The caller supplies a clipped, nonempty whole-pixel rectangle. Seed one row
-// and copy it, avoiding a color interface and allocation for every solid fill.
-func fillOpaquePixels(dst *image.RGBA, r image.Rectangle, c color.NRGBA) {
-	start := dst.PixOffset(r.Min.X, r.Min.Y)
-	row := dst.Pix[start : start+r.Dx()*4]
-	for x := 0; x < len(row); x += 4 {
-		row[x], row[x+1], row[x+2], row[x+3] = c.R, c.G, c.B, 255
+// roundedSpan describes a fully covered interior. Keep boundary pixels on
+// the scalar path, including fractional clips. No per-frame mask allocation.
+type roundedSpan struct {
+	bounds                           image.Rectangle
+	left, right, top, bottom, radius float64
+	fill                             color.NRGBA
+}
+
+func (p *Painter) interior(r Rect, radius float64) roundedSpan {
+	scale := p.scale
+	if scale == 0 {
+		scale = 1
 	}
-	for y := r.Min.Y + 1; y < r.Max.Y; y++ {
-		at := dst.PixOffset(r.Min.X, y)
-		copy(dst.Pix[at:at+len(row)], row)
+	radius = max(0, min(radius, r.W/2, r.H/2))
+	return roundedSpan{bounds: p.wholePixels(r), left: r.X * scale, right: (r.X + r.W) * scale, top: r.Y * scale, bottom: (r.Y + r.H) * scale, radius: radius * scale}
+}
+
+func (s roundedSpan) row(y int) (int, int) {
+	if y < s.bounds.Min.Y || y >= s.bounds.Max.Y {
+		return 0, 0
 	}
+	left, right := s.bounds.Min.X, s.bounds.Max.X
+	// Use the edge of this pixel row furthest from the center. Both outer
+	// corners of every returned pixel must fit inside the rounded rect.
+	d := s.radius - min(float64(y)-s.top, s.bottom-float64(y+1))
+	if d > 0 {
+		inset := s.radius - math.Sqrt(max(0, s.radius*s.radius-d*d))
+		left = max(left, int(math.Ceil(s.left+inset)))
+		right = min(right, int(math.Floor(s.right-inset)))
+	}
+	return left, right
 }

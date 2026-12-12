@@ -23,7 +23,7 @@
 | DatePicker | 明确初始月份，单日/范围选择，禁用日期，键盘打开，Escape/外部取消与焦点恢复 | 本地化日期输入、时间选择、多月布局及平台无障碍验收 |
 | DataTable | 大小写无关文本筛选，稳定文本排序，分页，列显隐，跨页选择，当前页混合全选状态 | 自定义/数字排序、服务端数据、列宽拖动、虚拟化和可编辑单元格 |
 
-DataTable 数据源上限 10,000 行、每页上限 100 行。原有 Table 与 VirtualList 仍用于业务显式控制的大数据场景。Native Select 目前使用 Go 绘制的 Select 替代，未实现系统原生弹出选择器，审计明确保留此缺口。
+DataTable 数据源上限 10,000 行、每页上限 100 行。原有 Table 与 VirtualList 仍用于业务显式控制的大数据场景。本节记录的是 2026-11-12 的实现。Native Select 后续新增了系统菜单，详见下文。
 
 ## 验证与复现
 
@@ -49,3 +49,35 @@ CGO_ENABLED=0 go run ./examples/control-showcase -out build/shadcn-alignment/sho
 移除 Select、Combobox 和 Tabs 的固定 12 DIP 圆角，使已挂载控件随样式切换更新。Nova 菜单/候选项使用 6 DIP 圆角，Maia 使用 12 DIP，Lyra 使用直角；显式 CornerRadius 覆盖仍生效。
 
 `menu_visual_test.go` 覆盖三种样式、明暗、subtle/bold 与 1/1.25/2 倍绘制，检查焦点高亮仍可见且不再叠加裁切外环，同时验证 Select/Tabs 实时切换圆角。截图位于 `build/menu-polish/maia` 和 `build/menu-polish/lyra`。此修正不代表所有组件的视觉缺口已解决。
+
+## 2026-12-12 官方目录复查
+
+范围为 [shadcn/ui](https://github.com/shadcn-ui/ui) 的 [All Components](https://ui.shadcn.com/docs/components) 目录 66 项，单独列出的 AI Elements 和第三方 registry 不计入分母。先前样式参考的提交仍保留在 JSON 中。全部条目维持 partial。新增 `TestShadcnInventory` 检查 ID、Studio 演示、实现文件和导出函数的对应关系，测试不联网。Label 和 Toast 的映射已修正，Typography 现在可从 Studio 目录直接进入。
+
+- [Native Select](https://ui.shadcn.com/docs/components/native-select) 在 Go 窗口使用 Go 触发器和 macOS NSMenu，原生演练覆盖取消、提交、禁用项、选中标记和焦点。其余宿主提供 Go 列表回退。未实现原生分组选择和跨平台系统弹出菜单。
+- ButtonGroup、ToggleGroup 使用连接边框并支持显式间距。折叠项采用几何箭头，选择列表区分真实选中和键盘焦点。弹层宽度至少覆盖触发器，受可见区域限制。新增 AvatarGroup、KbdGroup。头像文字按字形墨迹居中，验证码使用统一的绘制、指针和原生文字索引几何。RTL 下 Slider 的键盘、指针和绘制同步镜像，Progress 也从右侧开始填充。
+- Table 和 DataTable 共用表头。DataTable 在构建时校验全部行键，只为符合筛选条件的行生成排序键，排序相同时按原始顺序排列。页面回调保留行键，不保留外部数据映射。未排序时不执行排序。数据源上限和分页范围不变。
+- 不透明圆角填充使用整行复制，描边和投影跳过被遮挡的内部区间。细边、圆角过渡、透明度和小数裁剪继续使用逐像素计算。`TestRoundedSpansMatchScalar` 在 6 种缩放下逐字节比较 384 组填充和描边。该测试不覆盖所有材质插件。
+
+复现截图时从仓库根目录运行。每套 132 张原图和 10 张缩略图页，缩略图保持原始宽高比。系统菜单属于原生窗口层，离屏图只包含触发器。
+
+```sh
+for style in 0 1 2; do
+  CGO_ENABLED=0 go run ./examples/studio/cmd/gallery -controls shadcn -style "$style" -accent "$style" -scale 1.25 -out "build/shadcn-review/style-$style"
+done
+go test ./omniui/baseui -run '^$' -bench '^(BenchmarkDataTable10K|BenchmarkControlsRender)' -benchmem -count=4
+```
+
+### 同机基准
+
+Apple M2 Max，darwin/arm64，Go 1.26.6。基线为本轮复查前的工作区，包含先前加入的控件阴影和选择动画。渲染各取 4 轮中位数，表格基线 3 轮、更新后 4 轮。详见[原始记录](../../benchmarks/shadcn-2026-12-12.txt)。
+
+| 场景 | 调整前 ms/op | 调整后 ms/op | 加速比 |
+| --- | ---: | ---: | ---: |
+| 640×480 DIP，8 行控件，1× | 4.312 | 1.359 | 3.17× |
+| 同场景，2× | 15.755 | 4.010 | 3.93× |
+| 同场景，2× 复用目标图像 | 15.757 | 3.900 | 4.04× |
+| 万行数据构建 20 行页面，无排序 | 2.898 | 0.331 | 8.77× |
+| 同数据，按名称排序 | 20.305 | 1.774 | 11.45× |
+
+渲染基准包含离屏绘制，表格基准仅测元素构建。两者均不包含原生窗口呈现和输入延迟，不能用于推断所有控件的整体加速幅度。

@@ -45,10 +45,23 @@ func TestBorderBeamStudioControls(t *testing.T) {
 	s.Advance(500 * time.Millisecond)
 	s.Render()
 	press("pause")
+	// The checkbox can still be moving after the beam has paused.
+	if !d.plugins.paused {
+		t.Fatal("pause was not immediate")
+	}
+	if err := s.Advance(700 * time.Millisecond); err != nil {
+		t.Fatal(err)
+	}
 	if !d.plugins.paused || s.NeedsAnimation() {
 		t.Fatal("pause not synchronized")
 	}
 	press("beam/hide")
+	if !d.plugins.beamHidden {
+		t.Fatal("hide was not immediate")
+	}
+	if err := s.Advance(900 * time.Millisecond); err != nil {
+		t.Fatal(err)
+	}
 	if !d.plugins.beamHidden || s.NeedsAnimation() {
 		t.Fatal("hide not synchronized")
 	}

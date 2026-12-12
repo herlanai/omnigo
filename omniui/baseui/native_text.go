@@ -196,7 +196,8 @@ func (s *Surface) TextInsertionRect(id string, location int) (Rect, bool) {
 		x -= max(0, metrics.textWidth(inputDisplay(e, state.Text[:caret]))-(item.bounds.W-2*inset))
 	}
 	if e.otpLength > 0 {
-		x = item.bounds.X + float64(utf8.RuneCountInString(prefix))*item.bounds.W/float64(e.otpLength)
+		pitch, _ := otpGeometry(item.bounds, e.otpLength)
+		x = item.bounds.X + min(item.bounds.W, float64(utf8.RuneCountInString(prefix))*pitch)
 		top = item.bounds.Y + (item.bounds.H-height)/2
 	}
 	return Rect{X: x, Y: top + float64(line)*height, W: 1, H: height}, true
@@ -209,6 +210,16 @@ func (s *Surface) NativeTextIndex(x, y float64) (int, bool) {
 	doc := rope.New(state.Text)
 	item, _ := s.enabled(s.focus)
 	metrics := s.textSurface(item.element)
+	if n := item.element.otpLength; n > 0 {
+		index := otpIndex(item.bounds, n, x)
+		for pos := range state.Text {
+			if index == 0 {
+				return doc.UTF16(pos), true
+			}
+			index--
+		}
+		return doc.Summary().UTF16, true
+	}
 	if item.element.inputMethod {
 		left := item.bounds.X + item.element.inputMethodCaret.X
 		for at := 0; at < len(state.Text); {

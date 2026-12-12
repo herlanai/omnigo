@@ -740,7 +740,7 @@
     {
       "id": "native-select",
       "title": "Native Select",
-      "symbol": "Select",
+      "symbol": "NativeSelect",
       "implementation": "omniui/baseui/select.go",
       "status": "partial",
       "reference": "https://ui.shadcn.com/docs/components/native-select",
@@ -750,7 +750,7 @@
         "light/dark palette and focus/selection rendering"
       ],
       "remaining": [
-        "Select is a Go-drawn alternative, not an OS-native select; platform-native popup behavior is not implemented",
+        "macOS uses NSMenu with a Go trigger. Other hosts use the Go popup without a supplied presenter. Grouped options remain pending.",
         "Full per-variant reference screenshot parity",
         "Native accessibility and platform input acceptance",
         "Component-specific gaps remain in docs/compatibility/controls/status.json and advanced.json"
@@ -1101,7 +1101,7 @@
     {
       "id": "toast",
       "title": "Toast",
-      "symbol": "Sonner",
+      "symbol": "Toast",
       "implementation": "omniui/baseui/toast.go",
       "status": "partial",
       "reference": "https://ui.shadcn.com/docs/components/toast",

@@ -40,6 +40,9 @@ func (s *Surface) deferOverlay(e *Element, disabled bool, modal, parent string) 
 func (s *Surface) relayout() {
 	// Relayout runs only after visible state changed; measurement results from
 	// the previous pass are stale and the host must repaint.
+	if len(s.selections) > 0 {
+		defer s.pruneSelections()
+	}
 	clear(s.measures)
 	s.touch()
 	s.entries = s.entries[:0]
@@ -137,7 +140,13 @@ func (s *Surface) placeOverlay(e *Element) (Rect, bool) {
 	if a.clip.W <= 0 || a.clip.H <= 0 || a.disabled {
 		return Rect{}, false
 	}
+	if e.role == "listbox" && e.menuStyled {
+		w = min(screen.W, max(w, a.bounds.W))
+	}
 	x, y := a.bounds.X, a.bounds.Y+a.bounds.H+4
+	if a.rtl && e.placement != Beside {
+		x += a.bounds.W - w
+	}
 	if e.pointAnchor {
 		x = a.bounds.X + e.pointX
 		y = a.bounds.Y + e.pointY

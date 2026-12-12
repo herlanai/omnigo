@@ -2,6 +2,7 @@
 package main
 
 import (
+	"encoding/json"
 	"flag"
 	"fmt"
 	"image/png"
@@ -17,7 +18,7 @@ import (
 
 func main() {
 	out := flag.String("out", "build/baseui-interactions", "PNG output directory")
-	names := flag.String("controls", "tooltip,hover-card,context-menu,input-otp,file-tree,scroll-area,dropdown-menu,combobox,command,popover,resizable,sheet,direction,aspect-ratio,skeleton", "comma-separated demo IDs")
+	names := flag.String("controls", "tooltip,hover-card,context-menu,input-otp,file-tree,scroll-area,dropdown-menu,combobox,command,popover,resizable,sheet,direction,aspect-ratio,skeleton", "comma-separated demo IDs, all, or shadcn")
 	chartKind := flag.Int("chart-kind", 0, "chart kind: 0 bar, 1 line, 2 area")
 	chartCurve := flag.Int("chart-curve", 0, "chart interpolation: 0 linear, 1 monotone, 2 after, 3 before, 4 step")
 	style := flag.Int("style", 0, "style: 0 Maia, 1 Nova, 2 Lyra")
@@ -41,6 +42,20 @@ func main() {
 		panic(err)
 	}
 	ids := strings.Split(*names, ",")
+	if *names == "shadcn" {
+		data, err := os.ReadFile("docs/compatibility/controls/shadcn.json")
+		if err != nil {
+			panic(err)
+		}
+		var inventory struct{ Controls []struct{ ID string } }
+		if err := json.Unmarshal(data, &inventory); err != nil {
+			panic(err)
+		}
+		ids = nil
+		for _, c := range inventory.Controls {
+			ids = append(ids, c.ID)
+		}
+	}
 	if *names == "all" {
 		ids = nil
 		for _, entry := range catalog.Entries() {
@@ -131,7 +146,10 @@ func main() {
 			case "file-tree":
 				s.Focus("files/node/main")
 
-			case "dropdown-menu":
+			case "accordion":
+				s.Focus("demo/one/trigger")
+				err = s.Key(ui.KeyEvent{Key: "Enter"})
+			case "dropdown-menu", "select":
 				s.Focus("demo/trigger")
 				err = s.Key(ui.KeyEvent{Key: "Enter"})
 			case "popover", "sheet", "drawer", "dialog", "alert-dialog":
@@ -190,7 +208,7 @@ func main() {
 			fmt.Println(path)
 		}
 	}
-	if *names == "all" {
+	if *names == "all" || *names == "shadcn" {
 		if err := writeReviewSheets(*out, ids); err != nil {
 			panic(err)
 		}

@@ -44,7 +44,9 @@ func Form(id string, children ...*Element) *Element {
 	return e
 }
 func ButtonGroup(id, label string, children ...*Element) *Element {
-	e := Row(id, children...).Gap(4)
+	e := Row(id, children...).Gap(0)
+	e.buttonGroup = true
+	e.centerItems = true
 	e.role = "group"
 	e.label = label
 	return e
@@ -86,6 +88,7 @@ func nextOption(options []Option, current int, delta int) int {
 	return -1
 }
 func selectionRow(id, label, value string, options []Option, change func(string), radio bool) *Element {
+	options = append([]Option(nil), options...)
 	validateOptions(options)
 	children := []*Element{}
 	for i, o := range options {
@@ -107,33 +110,15 @@ func selectionRow(id, label, value string, options []Option, change func(string)
 		}
 		child.focusGroup = id
 		child.Disabled(o.Disabled).OnKey(func(ev KeyEvent) bool {
-			index := -1
-			if ev.RTL {
-				if ev.Key == "Right" {
-					ev.Key = "Left"
-				} else if ev.Key == "Left" {
-					ev.Key = "Right"
-				}
-			}
-			switch ev.Key {
-			case "Left", "Up":
-				index = nextOption(options, i, -1)
-			case "Right", "Down":
-				index = nextOption(options, i, 1)
-			case "Home":
-				index = nextOption(options, len(options)-1, 1)
-			case "End":
-				index = nextOption(options, 0, -1)
-			default:
+			index := optionKey(ev, i, options)
+			if index < 0 {
 				return false
 			}
-			if index >= 0 {
-				if change != nil {
-					change(options[index].ID)
-				}
-				if ev.RequestFocus != nil {
-					ev.RequestFocus(id + "/" + options[index].ID)
-				}
+			if change != nil {
+				change(options[index].ID)
+			}
+			if ev.RequestFocus != nil {
+				ev.RequestFocus(id + "/" + options[index].ID)
 			}
 			return true
 		})
@@ -156,29 +141,38 @@ func RadioGroup(id, label, value string, options []Option, change func(string)) 
 	return selectionRow(id, label, value, options, change, true)
 }
 func ToggleGroup(id, label string, selected map[string]bool, options []Option, change func(string, bool)) *Element {
+	options = append([]Option(nil), options...)
 	validateOptions(options)
 	children := []*Element{}
-	for _, o := range options {
-		o := o
-		children = append(children, Toggle(id+"/"+o.ID, o.Label, selected[o.ID], func(v bool) {
+	for i, o := range options {
+		child := Toggle(id+"/"+o.ID, o.Label, selected[o.ID], func(v bool) {
 			if change != nil {
 				change(o.ID, v)
 			}
-		}).Disabled(o.Disabled))
+		}).Disabled(o.Disabled)
+		child.focusGroup = id
+		child.OnKey(func(ev KeyEvent) bool {
+			n := optionKey(ev, i, options)
+			if n < 0 {
+				return false
+			}
+			if ev.RequestFocus != nil {
+				ev.RequestFocus(id + "/" + options[n].ID)
+			}
+			return true
+		})
+		children = append(children, child)
 	}
 	return ButtonGroup(id, label, children...)
 }
 
 func Collapsible(id, title string, open bool, change func(bool), children ...*Element) *Element {
-	marker := "+ "
-	if open {
-		marker = "- "
-	}
-	trigger := Button(id+"/trigger", marker+title, func() {
+	trigger := Button(id+"/trigger", title, func() {
 		if change != nil {
 			change(!open)
 		}
 	}).Variant(Ghost)
+	trigger.disclosureMark = true
 	trigger.label = title
 	trigger.alignStart = true
 	trigger.expanded = open
@@ -196,9 +190,12 @@ type AccordionItem struct {
 
 func Accordion(id string, items []AccordionItem, open map[string]bool, multiple bool, change func(map[string]bool)) *Element {
 	children := []*Element{}
-	for _, item := range items {
-		item := item
-		children = append(children, Collapsible(id+"/"+item.ID, item.Title, open[item.ID], func(next bool) {
+	options := make([]Option, len(items))
+	for i, item := range items {
+		options[i] = Option{ID: item.ID, Disabled: item.Disabled}
+	}
+	for i, item := range items {
+		section := Collapsible(id+"/"+item.ID, item.Title, open[item.ID], func(next bool) {
 			values := map[string]bool{}
 			if multiple {
 				for k, v := range open {
@@ -209,13 +206,33 @@ func Accordion(id string, items []AccordionItem, open map[string]bool, multiple 
 			if change != nil {
 				change(values)
 			}
-		}, item.Content).Disabled(item.Disabled))
+		}, item.Content).Disabled(item.Disabled)
+		section.children[0].OnKey(func(ev KeyEvent) bool {
+			if ev.Key == "Left" || ev.Key == "Right" {
+				return false
+			}
+			n := optionKey(ev, i, options)
+			if n < 0 {
+				return false
+			}
+			if ev.RequestFocus != nil {
+				ev.RequestFocus(id + "/" + options[n].ID + "/trigger")
+			}
+			return true
+		})
+		if i > 0 {
+			children = append(children, Separator(id+"/"+item.ID+"/divider"))
+		}
+		children = append(children, section)
 	}
 	return Card(id, children...).Gap(4)
 }
 
 func Dialog(id, title string, open bool, close func(), children ...*Element) *Element {
-	header := Row(id+"/header", Heading(id+"/title", title, 3).Grow(1), Button(id+"/close", "Close", close).Variant(Ghost))
+	dismiss := Button(id+"/close", "", close).Label("Close").Variant(Ghost).Width(28).Height(28)
+	dismiss.removeMark = true
+	header := Row(id+"/header", Heading(id+"/title", title, 3).Grow(1), dismiss)
+	header.centerItems = true
 	return Modal(id, title, open, close, append([]*Element{header}, children...)...)
 }
 
@@ -248,11 +265,28 @@ func Alert(id, title, message string, destructive ...bool) *Element {
 	return e
 }
 func Empty(id, title, description string, actions ...*Element) *Element {
-	children := []*Element{Heading(id+"/title", title, 3), Text(id+"/description", description).Role("note").Wrap(true)}
-	children = append(children, actions...)
-	return Card(id, children...)
+	heading := Heading(id+"/title", title, 3)
+	heading.centerText = true
+	body := Text(id+"/description", description).Role("note").Wrap(true).Hidden(description == "")
+	body.centerText = true
+	children := []*Element{heading, body}
+	if len(actions) > 0 {
+		children = append(children, Row(id+"/actions", actions...).Gap(8).BoxLayout(BoxLayout{Justify: BoxCenter, AlignItems: BoxCenter}))
+	}
+	return Card(id, children...).Gap(12)
 }
-func Kbd(id, text string) *Element { return Badge(id, text).Variant(Secondary).CornerRadius(5) }
+func Kbd(id, text string) *Element {
+	return Badge(id, text).Role("kbd").Variant(Secondary).CornerRadius(5).FontWeight(500).Height(22)
+}
+
+// KbdGroup lays out a keyboard shortcut as distinct, aligned keycaps.
+func KbdGroup(id string, keys ...string) *Element {
+	caps := make([]*Element, len(keys))
+	for i, key := range keys {
+		caps[i] = Kbd(id+"/"+strconv.Itoa(i), key)
+	}
+	return Row(id, caps...).Gap(4).Role("group").Label(strings.Join(keys, " + "))
+}
 
 func Pagination(id string, page, count int, change func(int)) *Element {
 	if count < 1 || page < 1 || page > count {
@@ -267,8 +301,10 @@ func Pagination(id string, page, count int, change func(int)) *Element {
 	}
 	children := []*Element{Button(id+"/previous", "Previous", set(page-1)).Disabled(page == 1).Variant(Outline)}
 	start := max(1, min(page-2, count-4))
-	for i := start; i <= min(count, start+4); i++ {
+	for offset := 0; offset < 5 && offset <= count-start; offset++ {
+		i := start + offset
 		button := Button(id+"/page/"+strconv.Itoa(i), strconv.Itoa(i), set(i)).Variant(Ghost)
+		button.controlPadding = 8
 		button.selected = i == page
 		children = append(children, button)
 	}
@@ -338,6 +374,8 @@ func CodeBlock(id, title, source string, state *CodeBlockState, maxLines int, co
 		}
 		controls = append(controls, Button(id+"/expand", label, func() { state.Expanded = !state.Expanded }).Variant(Ghost))
 	}
+	header := Row(id+"/header", controls...)
+	header.centerItems = true
 	if state.Wrap || state.Language != "" {
 		var spans []TextSpan
 		rows := codeLines(expandCodeTabs(shown), state.Language)
@@ -353,11 +391,11 @@ func CodeBlock(id, title, source string, state *CodeBlockState, maxLines int, co
 		if !state.Wrap {
 			body = ScrollArea(id+"/viewport", &state.Scroll, body).HorizontalScroll(true).Height(min(320, float64(len(rows))*16.8+10))
 		}
-		return Card(id, Row(id+"/header", controls...), body)
+		return Card(id, header, body)
 	}
 	body := codeText(id+"/source", shown, false)
 	viewport := ScrollArea(id+"/viewport", &state.Scroll, body).HorizontalScroll(true).Height(min(320, body.height+10))
-	return Card(id, Row(id+"/header", controls...), viewport)
+	return Card(id, header, viewport)
 }
 
 type CarouselState struct{ Index int }
@@ -366,7 +404,11 @@ func Carousel(id, label string, state *CarouselState, slides []*Element) *Elemen
 	if state == nil || len(slides) == 0 || state.Index < 0 || state.Index >= len(slides) {
 		panic("baseui: invalid carousel state")
 	}
-	e := Card(id, slides[state.Index], Row(id+"/controls", Button(id+"/previous", "Previous", func() { state.Index-- }).Disabled(state.Index == 0).Variant(Outline), Text(id+"/position", fmt.Sprintf("%d / %d", state.Index+1, len(slides))).Grow(1), Button(id+"/next", "Next", func() { state.Index++ }).Disabled(state.Index == len(slides)-1).Variant(Outline)))
+	position := Text(id+"/position", fmt.Sprintf("%d / %d", state.Index+1, len(slides))).Grow(1)
+	position.centerText = true
+	controls := Row(id+"/controls", Button(id+"/previous", "Previous", func() { state.Index = max(0, state.Index-1) }).Disabled(state.Index == 0).Variant(Outline), position, Button(id+"/next", "Next", func() { state.Index = min(len(slides)-1, state.Index+1) }).Disabled(state.Index == len(slides)-1).Variant(Outline))
+	controls.centerItems = true
+	e := Card(id, slides[state.Index], controls)
 	e.role = "group"
 	e.label = label
 	return e

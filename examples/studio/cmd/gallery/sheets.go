@@ -16,7 +16,7 @@ import (
 )
 
 func writeReviewSheets(directory string, ids []string) error {
-	const columns, rows, cellW, cellH = 4, 4, 300, 308
+	const columns, rows, cellW, cellH = 4, 4, 300, 268
 	for _, theme := range []string{"light", "dark"} {
 		for start := 0; start < len(ids); start += columns * rows {
 			sheet := image.NewRGBA(image.Rect(0, 0, columns*cellW, rows*cellH))
@@ -35,7 +35,16 @@ func writeReviewSheets(directory string, ids []string) error {
 				x, y := (local%columns)*cellW, (local/columns)*cellH
 				drawer := font.Drawer{Dst: sheet, Src: image.NewUniform(color.Black), Face: basicfont.Face7x13, Dot: fixed.P(x+8, y+17)}
 				drawer.DrawString(ids[i])
-				draw.ApproxBiLinear.Scale(sheet, image.Rect(x, y+24, x+cellW, y+cellH), img, img.Bounds(), draw.Src, nil)
+				// Preserve aspect ratio so review sheets do not elongate circles or text.
+				bounds := img.Bounds()
+				w, h := cellW, cellH-24
+				if bounds.Dx()*h > bounds.Dy()*w {
+					h = w * bounds.Dy() / bounds.Dx()
+				} else {
+					w = h * bounds.Dx() / bounds.Dy()
+				}
+				left, top := x+(cellW-w)/2, y+24+(cellH-24-h)/2
+				draw.ApproxBiLinear.Scale(sheet, image.Rect(left, top, left+w, top+h), img, bounds, draw.Src, nil)
 			}
 			path := filepath.Join(directory, fmt.Sprintf("sheet-%s-%02d.png", theme, start/(columns*rows)+1))
 			f, err := os.Create(path)

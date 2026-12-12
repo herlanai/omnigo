@@ -1,9 +1,6 @@
 package baseui
 
-import (
-	"image"
-	"image/color"
-)
+import "image/color"
 
 func cornerRadiusAt(r Rect, radii [4]float64, x, y float64) float64 {
 	index := 0
@@ -35,15 +32,12 @@ func (p *Painter) FillCorners(r Rect, c color.NRGBA, radii [4]float64) {
 	if c.A == 0 {
 		return
 	}
-	var skip image.Rectangle
+	var skip roundedSpan
 	if c.A == 255 {
-		inset := max(0, min(max(radii[0], radii[1], radii[2], radii[3]), min(r.W, r.H)/2))
-		skip = p.wholePixels(r.inset(inset))
-		if !skip.Empty() {
-			fillOpaquePixels(p.image, skip, c)
-		}
+		skip = p.interior(r, max(radii[0], radii[1], radii[2], radii[3]))
+		skip.fill = c
 	}
-	p.rasterShadeOutside(r, func(x, y float64) float64 { return roundedDistance(r, cornerRadiusAt(r, radii, x, y), x, y) }, func(float64, float64) color.NRGBA { return c }, skip)
+	p.rasterSpans(r, func(x, y float64) float64 { return roundedDistance(r, cornerRadiusAt(r, radii, x, y), x, y) }, func(float64, float64) color.NRGBA { return c }, skip)
 }
 func (p *Painter) StrokeCorners(r Rect, c color.NRGBA, radii [4]float64, width float64) {
 	if width <= 0 || !finite(width) || c.A == 0 {
@@ -54,14 +48,14 @@ func (p *Painter) StrokeCorners(r Rect, c color.NRGBA, radii [4]float64, width f
 		return
 	}
 	inner := r.inset(width)
-	p.rasterShadeOutside(r, func(x, y float64) float64 {
+	p.rasterSpans(r, func(x, y float64) float64 {
 		radius := cornerRadiusAt(r, radii, x, y)
 		outer := roundedDistance(r, radius, x, y)
 		if inner.W == 0 || inner.H == 0 {
 			return outer
 		}
 		return max(outer, -roundedDistance(inner, max(0, radius-width), x, y))
-	}, func(float64, float64) color.NRGBA { return c }, image.Rectangle{})
+	}, func(float64, float64) color.NRGBA { return c }, p.interior(inner, max(0, max(radii[0], radii[1], radii[2], radii[3])-width)))
 }
 func (p *Painter) StrokeEdgeCorners(r Rect, c color.NRGBA, widths, radii [4]float64) {
 	edges := []Rect{{r.X, r.Y, r.W, widths[0]}, {r.X + r.W - widths[1], r.Y, widths[1], r.H}, {r.X, r.Y + r.H - widths[2], r.W, widths[2]}, {r.X, r.Y, widths[3], r.H}}

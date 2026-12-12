@@ -1,0 +1,63 @@
+Same machine and Go benchmark functions. Before = workspace at the start
+of the shadcn review, including selection transitions and raised shadows.
+DataTable10K benchmark added before changing the data table implementation.
+
+Before
+goos: darwin
+goarch: arm64
+pkg: github.com/herlanai/omnigo/omniui/baseui
+cpu: Apple M2 Max
+BenchmarkControlsRender1x-12         	     274	   4206452 ns/op	 1255352 B/op	     141 allocs/op
+BenchmarkControlsRender1x-12         	     276	   4376696 ns/op	 1255348 B/op	     141 allocs/op
+BenchmarkControlsRender1x-12         	     274	   4284858 ns/op	 1255369 B/op	     141 allocs/op
+BenchmarkControlsRender1x-12         	     273	   4339131 ns/op	 1255348 B/op	     141 allocs/op
+BenchmarkControlsRender2x-12         	      74	  15728195 ns/op	 4941974 B/op	     141 allocs/op
+BenchmarkControlsRender2x-12         	      75	  16022217 ns/op	 4941970 B/op	     141 allocs/op
+BenchmarkControlsRender2x-12         	      74	  15781225 ns/op	 4941974 B/op	     141 allocs/op
+BenchmarkControlsRender2x-12         	      78	  15642151 ns/op	 4941962 B/op	     141 allocs/op
+BenchmarkControlsRenderReuse2x-12    	      75	  15786376 ns/op	   26697 B/op	     139 allocs/op
+BenchmarkControlsRenderReuse2x-12    	      78	  15727852 ns/op	   26688 B/op	     139 allocs/op
+BenchmarkControlsRenderReuse2x-12    	      75	  15690030 ns/op	   26697 B/op	     139 allocs/op
+BenchmarkControlsRenderReuse2x-12    	      75	  15857015 ns/op	   26699 B/op	     139 allocs/op
+PASS
+ok  	github.com/herlanai/omnigo/omniui/baseui	17.291s
+goos: darwin
+goarch: arm64
+pkg: github.com/herlanai/omnigo/omniui/baseui
+cpu: Apple M2 Max
+BenchmarkDataTable10K/sort=-12         	     402	   2897548 ns/op	 5583096 B/op	   40492 allocs/op
+BenchmarkDataTable10K/sort=-12         	     417	   2931564 ns/op	 5583024 B/op	   40492 allocs/op
+BenchmarkDataTable10K/sort=-12         	     422	   2885195 ns/op	 5583001 B/op	   40492 allocs/op
+BenchmarkDataTable10K/sort=name-12     	      57	  20253152 ns/op	11038631 B/op	  381431 allocs/op
+BenchmarkDataTable10K/sort=name-12     	      57	  20485772 ns/op	11038622 B/op	  381431 allocs/op
+BenchmarkDataTable10K/sort=name-12     	      62	  20305440 ns/op	11038619 B/op	  381430 allocs/op
+PASS
+ok  	github.com/herlanai/omnigo/omniui/baseui	8.451s
+
+After
+goos: darwin
+goarch: arm64
+pkg: github.com/herlanai/omnigo/omniui/baseui
+cpu: Apple M2 Max
+BenchmarkDataTable10K/sort=-12       	    3616	    331773 ns/op	  814549 B/op	     424 allocs/op
+BenchmarkDataTable10K/sort=-12       	    3679	    331641 ns/op	  814548 B/op	     424 allocs/op
+BenchmarkDataTable10K/sort=-12       	    3376	    329385 ns/op	  814544 B/op	     424 allocs/op
+BenchmarkDataTable10K/sort=-12       	    3820	    327140 ns/op	  814542 B/op	     424 allocs/op
+BenchmarkDataTable10K/sort=name-12   	     682	   1777747 ns/op	  974838 B/op	   10426 allocs/op
+BenchmarkDataTable10K/sort=name-12   	     686	   1745230 ns/op	  974830 B/op	   10426 allocs/op
+BenchmarkDataTable10K/sort=name-12   	     669	   1770119 ns/op	  974826 B/op	   10426 allocs/op
+BenchmarkDataTable10K/sort=name-12   	     678	   1779862 ns/op	  974832 B/op	   10426 allocs/op
+BenchmarkControlsRender1x-12         	     874	   1356978 ns/op	 1255329 B/op	     141 allocs/op
+BenchmarkControlsRender1x-12         	     886	   1357527 ns/op	 1255328 B/op	     141 allocs/op
+BenchmarkControlsRender1x-12         	     861	   1363626 ns/op	 1255329 B/op	     141 allocs/op
+BenchmarkControlsRender1x-12         	     890	   1359797 ns/op	 1255329 B/op	     141 allocs/op
+BenchmarkControlsRender2x-12         	     298	   4232417 ns/op	 4941787 B/op	     141 allocs/op
+BenchmarkControlsRender2x-12         	     297	   3999190 ns/op	 4941787 B/op	     141 allocs/op
+BenchmarkControlsRender2x-12         	     301	   4016182 ns/op	 4941786 B/op	     141 allocs/op
+BenchmarkControlsRender2x-12         	     298	   4004677 ns/op	 4941786 B/op	     141 allocs/op
+BenchmarkControlsRenderReuse2x-12    	     308	   3916540 ns/op	   26511 B/op	     139 allocs/op
+BenchmarkControlsRenderReuse2x-12    	     306	   3883042 ns/op	   26512 B/op	     139 allocs/op
+BenchmarkControlsRenderReuse2x-12    	     308	   3920078 ns/op	   26512 B/op	     139 allocs/op
+BenchmarkControlsRenderReuse2x-12    	     307	   3840359 ns/op	   26512 B/op	     139 allocs/op
+PASS
+ok  	github.com/herlanai/omnigo/omniui/baseui	28.254s

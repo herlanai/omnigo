@@ -9,11 +9,11 @@ import (
 
 func paragraph(id, text string) *Element { return Text(id, text).Wrap(true) }
 func Item(id, title, description string, actions ...*Element) *Element {
-	children := []*Element{Column(id+"/body", Text(id+"/title", title).FontWeight(600), paragraph(id+"/description", description).Role("note")).Grow(1)}
+	children := []*Element{Column(id+"/body", paragraph(id+"/title", title).FontWeight(500), paragraph(id+"/description", description).Role("note").Hidden(description == "")).Gap(4).Grow(1)}
 	children = append(children, actions...)
 	row := Row(id+"/row", children...)
 	row.centerItems = true
-	return Card(id, row).Role("group")
+	return Card(id, row).Padding(16).Role("group")
 }
 
 type AttachmentStatus string

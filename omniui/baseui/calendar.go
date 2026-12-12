@@ -125,14 +125,20 @@ func Calendar(id string, state *CalendarState, options CalendarOptions) *Element
 			}
 		}
 	}
-	rows := []*Element{Row(id+"/header", Button(id+"/previous", "<", shift(-1)).Variant(Ghost).Width(32), Text(id+"/month", fmt.Sprintf("%s %d", month.Month.String(), month.Year)).Grow(1), Button(id+"/next", ">", shift(1)).Variant(Ghost).Width(32))}
+	title := Text(id+"/month", fmt.Sprintf("%s %d", month.Month.String(), month.Year)).Grow(1).Height(32)
+	title.centerText = true
+	rows := []*Element{Row(id+"/header",
+		Button(id+"/previous", "‹", shift(-1)).Variant(Ghost).Width(32).Height(32).Label("Previous month"),
+		title,
+		Button(id+"/next", "›", shift(1)).Variant(Ghost).Width(32).Height(32).Label("Next month"),
+	).Gap(4)}
 	headings := []*Element{}
 	for i := 0; i < 7; i++ {
 		day := time.Weekday((int(options.WeekStart) + i) % 7)
 		headings = append(headings, Text(fmt.Sprintf("%s/weekday/%d", id, i), day.String()[:2]).Width(32).FontSize(12).Muted(true))
 	}
 	for _, heading := range headings {
-		heading.textIndent = 8
+		heading.centerText = true
 	}
 	rows = append(rows, Row(id+"/weekdays", headings...).Gap(4))
 	for week := 0; week < 6; week++ {
@@ -192,7 +198,7 @@ func Calendar(id string, state *CalendarState, options CalendarOptions) *Element
 		}
 		rows = append(rows, Row(fmt.Sprintf("%s/week/%d", id, week), days...).Gap(4))
 	}
-	e := Card(id, rows...).Width(280).Padding(12).Gap(4)
+	e := Card(id, rows...).Width(280).Padding(16).Gap(4)
 	e.role = "grid"
 	e.label = "Calendar"
 	return e

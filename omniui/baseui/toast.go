@@ -124,7 +124,9 @@ func Toast(id string, o ToastOptions, dismiss func()) *Element {
 	if o.ActionLabel != "" {
 		actions = append(actions, Button(id+"/action", o.ActionLabel, o.Action).Variant(Outline).Disabled(o.Action == nil))
 	}
-	actions = append(actions, Button(id+"/dismiss", "Dismiss", dismiss).Variant(Ghost).Disabled(dismiss == nil))
+	closeButton := Button(id+"/dismiss", "", dismiss).Label("Dismiss").Variant(Ghost).Width(28).Height(28).Disabled(dismiss == nil)
+	closeButton.removeMark = true
+	actions = append(actions, closeButton)
 	e := Item(id, o.Title, o.Description, actions...).Role("status")
 	if o.Error {
 		e.role = "alert"
@@ -208,6 +210,9 @@ func (s *Surface) syncNotifications() {
 func (s *Surface) SetActive(active bool) {
 	if s.closed {
 		return
+	}
+	if !active {
+		clear(s.selections)
 	}
 	s.inactive = !active
 	s.touch()

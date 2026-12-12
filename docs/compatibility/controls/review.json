@@ -820,8 +820,8 @@
           "signature": "func Label(c *ui.Context, text string) ui.Element"
         }
       ],
-      "implementation": "omniui/baseui/element.go",
-      "symbol": "Text",
+      "implementation": "omniui/baseui/typography.go",
+      "symbol": "Label",
       "sharedInteractionSweep": "examples/studio/internal/demos/sweep_test.go",
       "lightSnapshot": "build/baseui-review/label-light.png",
       "darkSnapshot": "build/baseui-review/label-dark.png",
@@ -936,7 +936,7 @@
         }
       ],
       "implementation": "omniui/baseui/select.go",
-      "symbol": "Select",
+      "symbol": "NativeSelect",
       "sharedInteractionSweep": "examples/studio/internal/demos/sweep_test.go",
       "lightSnapshot": "build/baseui-review/native-select-light.png",
       "darkSnapshot": "build/baseui-review/native-select-dark.png",

@@ -4,8 +4,11 @@ import (
 	"image"
 	"image/draw"
 	"math"
+	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"golang.org/x/image/font"
 )
 
 // Avatar takes an owned image snapshot. Nil or empty images use up to two
@@ -37,8 +40,7 @@ func Avatar(id, name string, source image.Image) *Element {
 		r = Rect{r.X + (r.W-side)/2, r.Y + (r.H-side)/2, side, side}
 		p.Fill(r, p.theme.Muted, side/2)
 		if snapshot == nil {
-			width := float64(len([]rune(initials))) * p.theme.FontSize * .6
-			p.Text(r.X+(r.W-width)/2, r.Y+r.H/2+p.theme.FontSize*.35, initials, p.theme.Text)
+			avatarText(p, r, initials)
 			return
 		}
 		// Nearest-neighbor sampling preserves image alpha and logical clipping.
@@ -66,4 +68,61 @@ func Avatar(id, name string, source image.Image) *Element {
 			}
 		}
 	}).Width(32).Height(32)
+}
+
+// Center the actual ink, including bearings, on the physical pixel grid.
+func avatarText(p *Painter, r Rect, text string) {
+	scale := p.scale
+	if scale == 0 {
+		scale = 1
+	}
+	ink, _ := font.BoundString(p.face, text)
+	x := r.X + r.W/2 - float64(ink.Min.X+ink.Max.X)/(128*scale)
+	y := r.Y + r.H/2 - float64(ink.Min.Y+ink.Max.Y)/(128*scale)
+	p.Text(x, y, text, p.theme.Text)
+}
+
+// AvatarMember supplies an optional local image and accessible name.
+type AvatarMember struct {
+	Name  string
+	Image image.Image
+}
+
+// AvatarGroup shows up to limit members and an overflow count. Only visible
+// images are snapshotted. A zero limit shows every member.
+func AvatarGroup(id string, limit int, members ...AvatarMember) *Element {
+	if limit < 0 {
+		panic("baseui: negative avatar limit")
+	}
+	count := len(members)
+	if limit > 0 {
+		count = min(count, limit)
+	}
+	children := make([]*Element, 0, count+1)
+	add := func(e *Element) {
+		paint := e.paint
+		e.paint = func(p *Painter, r Rect) {
+			p.Fill(r, p.theme.Surface, r.H/2)
+			paint(p, r.inset(2))
+		}
+		children = append(children, e.Width(36).Height(36).BoxLayout(BoxLayout{Absolute: true, Left: float64(len(children)) * 29}))
+	}
+	for i, m := range members[:count] {
+		add(Avatar(id+"/"+strconv.Itoa(i), m.Name, m.Image).FontSize(12).FontWeight(500))
+	}
+	if remaining := len(members) - count; remaining > 0 {
+		text := "+" + strconv.Itoa(remaining)
+		if remaining > 99 {
+			text = "99+"
+		}
+		add(Canvas(id+"/more", strconv.Itoa(remaining)+" more", func(p *Painter, r Rect) {
+			p.Fill(r, p.theme.Muted, r.H/2)
+			avatarText(p, r, text)
+		}).FontSize(12))
+	}
+	width := 0.
+	if len(children) > 0 {
+		width = 36 + 29*float64(len(children)-1)
+	}
+	return Row(id, children...).Width(width).Height(36).Role("group").Label(strconv.Itoa(len(members)) + " members")
 }

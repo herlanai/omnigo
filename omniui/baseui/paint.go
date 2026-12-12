@@ -59,6 +59,9 @@ func (p *Painter) rasterShade(r Rect, distance func(float64, float64) float64, s
 // skip contains whole pixels already filled, or known to be outside a stroke.
 // Edge pixels still use the same coverage/blending path at every DPI.
 func (p *Painter) rasterShadeOutside(r Rect, distance func(float64, float64) float64, shade func(float64, float64) color.NRGBA, skip image.Rectangle) {
+	p.rasterSpans(r, distance, shade, roundedSpan{bounds: skip})
+}
+func (p *Painter) rasterSpans(r Rect, distance func(float64, float64) float64, shade func(float64, float64) color.NRGBA, span roundedSpan) {
 	if !finite(r.X) || !finite(r.Y) || !finite(r.W) || !finite(r.H) || r.W <= 0 || r.H <= 0 {
 		return
 	}
@@ -71,11 +74,25 @@ func (p *Painter) rasterShadeOutside(r Rect, distance func(float64, float64) flo
 	ymin, ymax := max(0, int(math.Floor(area.Y*scale))), min(p.image.Bounds().Dy(), int(math.Ceil((area.Y+area.H)*scale)))
 	clipLeft, clipRight := p.clip.X*scale, (p.clip.X+p.clip.W)*scale
 	clipTop, clipBottom := p.clip.Y*scale, (p.clip.Y+p.clip.H)*scale
+	var seed []byte
 	for y := ymin; y < ymax; y++ {
+		lo, hi := span.row(y)
+		if span.fill.A == 255 && hi > lo {
+			at := p.image.PixOffset(lo, y)
+			line := p.image.Pix[at : at+4*(hi-lo)]
+			if len(seed) >= len(line) {
+				copy(line, seed)
+			} else {
+				for i := 0; i < len(line); i += 4 {
+					line[i], line[i+1], line[i+2], line[i+3] = span.fill.R, span.fill.G, span.fill.B, 255
+				}
+				seed = line
+			}
+		}
 		cy := max(0, min(float64(y+1), clipBottom)-max(float64(y), clipTop))
 		for x := xmin; x < xmax; x++ {
-			if y >= skip.Min.Y && y < skip.Max.Y && x >= skip.Min.X && x < skip.Max.X {
-				x = skip.Max.X - 1
+			if x >= lo && x < hi {
+				x = hi - 1
 				continue
 			}
 			px, py := (float64(x)+.5)/scale, (float64(y)+.5)/scale
@@ -95,10 +112,13 @@ func (p *Painter) rasterShadeOutside(r Rect, distance func(float64, float64) flo
 				p.image.Pix[at], p.image.Pix[at+1], p.image.Pix[at+2], p.image.Pix[at+3] = c.R, c.G, c.B, 255
 				continue
 			}
+			// Mirrored fractional edges can straddle the same half-byte tie
+			// by a few floating-point ulps. Round those ties consistently.
+			const tieEpsilon = 1e-9
 			for i, v := range [3]uint8{c.R, c.G, c.B} {
-				p.image.Pix[at+i] = uint8(math.Round(float64(v)*alpha + float64(p.image.Pix[at+i])*(1-alpha)))
+				p.image.Pix[at+i] = uint8(math.Round(float64(v)*alpha + float64(p.image.Pix[at+i])*(1-alpha) + tieEpsilon))
 			}
-			p.image.Pix[at+3] = uint8(math.Round(255*alpha + float64(p.image.Pix[at+3])*(1-alpha)))
+			p.image.Pix[at+3] = uint8(math.Round(255*alpha + float64(p.image.Pix[at+3])*(1-alpha) + tieEpsilon))
 		}
 	}
 }
@@ -119,15 +139,12 @@ func (p *Painter) Fill(r Rect, c color.NRGBA, radius float64) {
 	if c.A == 0 {
 		return
 	}
-	var skip image.Rectangle
+	var skip roundedSpan
 	if c.A == 255 {
-		inset := max(0, min(radius, min(r.W, r.H)/2))
-		skip = p.wholePixels(r.inset(inset))
-		if !skip.Empty() {
-			fillOpaquePixels(p.image, skip, c)
-		}
+		skip = p.interior(r, radius)
+		skip.fill = c
 	}
-	p.rasterShadeOutside(r, func(x, y float64) float64 { return roundedDistance(r, radius, x, y) }, func(float64, float64) color.NRGBA { return c }, skip)
+	p.rasterSpans(r, func(x, y float64) float64 { return roundedDistance(r, radius, x, y) }, func(float64, float64) color.NRGBA { return c }, skip)
 }
 
 // Stroke draws a rounded border inside r without filling its interior.
@@ -139,8 +156,8 @@ func (p *Painter) Stroke(r Rect, c color.NRGBA, radius, width float64) {
 		return
 	}
 	inner := r.inset(width)
-	skip := p.wholePixels(inner.inset(max(0, min(radius-width, min(inner.W, inner.H)/2))))
-	p.rasterShadeOutside(r, func(x, y float64) float64 {
+	skip := p.interior(inner, max(0, radius-width))
+	p.rasterSpans(r, func(x, y float64) float64 {
 		outer := roundedDistance(r, radius, x, y)
 		if inner.W == 0 || inner.H == 0 {
 			return outer
@@ -343,6 +360,37 @@ func (s *Surface) drawElement(p *Painter, item entry) {
 		}) {
 			return
 		}
+		if e.joinStart || e.joinEnd {
+			radii := item.groupRadii(radius)
+			p.FillCorners(bounds, fill, radii)
+			q := *p
+			if e.joinStart && !e.invalid {
+				clip := bounds
+				clip.W = max(0, clip.W-1)
+				if !item.rtl {
+					clip.X++
+				}
+				q.clip = intersect(clip, p.clip)
+			}
+			q.StrokeCorners(bounds, border, radii, 1)
+			return
+		}
+		if !item.disabled && fill.A == 255 && e.surfacePainter == nil {
+			q := *p
+			q.clip = item.paintClip
+			// Never cast a full silhouette through a clipped face.
+			if item.clip != r {
+				q.clip = item.clip
+			}
+			switch {
+			case part == SurfaceThumb:
+				q.raisedShadow(bounds, radius, 1.25, 1, 64)
+			case e.kind == CardKind:
+				q.raisedShadow(bounds, radius, 2, 1, 15)
+			case e.kind == ButtonKind && s.pressed != e.id && (e.role == "tab" && e.selected || e.role == "button" && (e.variant == Primary || e.variant == Secondary)):
+				q.raisedShadow(bounds, radius, 1.5, 1, 23)
+			}
+		}
 		p.Fill(bounds, fill, radius)
 		p.Stroke(bounds, border, radius, 1)
 	}
@@ -371,7 +419,12 @@ func (s *Surface) drawElement(p *Painter, item entry) {
 		if e.kind == ModalKind || e.kind == PopupKind {
 			q := *p
 			q.clip = item.paintClip
-			q.Shadow(r, radius, 6, 3, color.NRGBA{0, 0, 0, 20})
+			if bg.A == 255 && e.surfacePainter == nil {
+				q.raisedShadow(r, radius, 8, 4, 22)
+				q.raisedShadow(r, radius, 2, 1, 24)
+			} else {
+				q.Shadow(r, radius, 6, 3, color.NRGBA{0, 0, 0, 20})
+			}
 		}
 		if e.variant == Secondary {
 			bg = t.Muted
@@ -460,6 +513,11 @@ func (s *Surface) drawElement(p *Painter, item entry) {
 			fg = t.Danger
 			border = color.NRGBA{}
 		}
+		if e.role == "kbd" {
+			bg = t.Surface
+			border = t.Border
+			fg = t.MutedText
+		}
 		if e.selected {
 			bg = t.Selection
 			fg = t.Text
@@ -539,14 +597,36 @@ func (s *Surface) drawElement(p *Painter, item entry) {
 			border = t.Danger
 		}
 		frame(bg)
-		x := r.X + max(2, (r.W-s.textWidth(e.text))/2)
-		if e.inlineLink {
-			x = r.X
+		// Fit before positioning so RTL and centered labels use the visible width.
+		layoutLabel := func(value string) (string, float64) {
+			leading, trailing := 2., 2.
+			if e.inlineLink {
+				leading, trailing = 0, 0
+			} else if e.alignStart {
+				leading, trailing = 12+e.textIndent, 12
+				if e.submenu || e.disclosureMark || e.optionMark {
+					trailing = 28
+				}
+			}
+			text := fitLabel(value, max(0, r.W-leading-trailing), s.textWidth)
+			if e.alignStart || e.inlineLink {
+				if item.rtl {
+					return text, r.X + r.W - leading - s.textWidth(text)
+				}
+				return text, r.X + leading
+			}
+			return text, r.X + (r.W-s.textWidth(text))/2
 		}
-		if e.alignStart {
-			x = r.X + 12 + e.textIndent
+		if e.disclosureMark || e.optionMark && e.selected {
+			cx, cy := r.X+r.W-15, r.Y+r.H/2
 			if item.rtl {
-				x = r.X + r.W - 12 - e.textIndent - s.textWidth(e.text)
+				cx = r.X + 15
+			}
+			if e.disclosureMark {
+				paintChevron(p, cx, cy, e.expanded, item.rtl, fg)
+			} else {
+				p.Line(cx-4, cy, cx-1, cy+3, 1.5, fg)
+				p.Line(cx-1, cy+3, cx+5, cy-4, 1.5, fg)
 			}
 		}
 		if e.role == "menuitemcheckbox" && e.checked {
@@ -578,16 +658,21 @@ func (s *Surface) drawElement(p *Painter, item entry) {
 			paintChevron(p, cx, r.Y+r.H/2, false, item.rtl, fg)
 		}
 		if e.detail != "" {
-			p.Text(x, r.Y+18, fitLabel(e.text, max(0, r.X+r.W-x-12), s.textWidth), fg)
+			text, x := layoutLabel(e.text)
+			metrics := s.face.Metrics()
+			baseline := r.Y + (r.H-float64(metrics.Height.Ceil()))/2 + float64(metrics.Ascent.Ceil())
+			halfLine := s.lineHeight() / 2
+			p.Text(x, baseline-halfLine, text, fg)
 			detailColor := t.MutedText
 			if item.disabled {
 				detailColor = blend(detailColor, t.Background, .4)
 			}
-			p.Text(x, r.Y+39, fitLabel(e.detail, max(0, r.X+r.W-x-12), s.textWidth), detailColor)
+			detail, dx := layoutLabel(e.detail)
+			p.Text(dx, baseline+halfLine, detail, detailColor)
 		} else {
 			if e.role == "combobox" {
 				text := fitLabel(e.text, max(0, r.W-44), s.textWidth)
-				x = r.X + 12
+				x := r.X + 12
 				if item.rtl {
 					x = r.X + r.W - 12 - s.textWidth(text)
 				}
@@ -598,11 +683,7 @@ func (s *Surface) drawElement(p *Painter, item entry) {
 				}
 				paintChevron(p, cx, r.Y+r.H/2, true, false, fg)
 			} else {
-				if e.inlineLink {
-					label(fitLabel(e.text, r.W, s.textWidth), x)
-				} else {
-					label(e.text, x)
-				}
+				label(layoutLabel(e.text))
 			}
 		}
 	case CheckboxKind, RadioKind, SwitchKind:
@@ -617,11 +698,13 @@ func (s *Surface) drawElement(p *Painter, item entry) {
 			corner = 9.2
 			fill = t.Border
 		}
-		if e.checked || e.mixed {
-			if e.kind != RadioKind {
-				fill = t.Accent
-				border = t.Accent
-			}
+		position := s.selectionPosition(e)
+		if item.rtl {
+			box.X = r.X + r.W - box.W
+		}
+		if e.kind != RadioKind {
+			fill = blend(fill, t.Accent, position)
+			border = blend(border, t.Accent, position)
 		}
 		if e.invalid {
 			border = t.Danger
@@ -637,38 +720,45 @@ func (s *Surface) drawElement(p *Painter, item entry) {
 		shape(SurfaceBody, box, corner, fill, border)
 		switch e.kind {
 		case SwitchKind:
-			x := box.X + 1.2
-			if e.checked {
-				x += 13.6
+			travel := position
+			if item.rtl {
+				travel = 1 - travel
 			}
+			inset := (box.H - 16) / 2
+			x := box.X + inset + (box.W-box.H)*travel
 			thumb := t.Text
-			if e.checked {
-				thumb = t.AccentText
-			} else if t.Background.R > 127 {
+			if t.Background.R > 127 {
 				thumb = t.Background
 			}
+			thumb = blend(thumb, t.AccentText, position)
 			if item.disabled {
 				thumb = blend(thumb, t.Background, .5)
 			}
-			shape(SurfaceThumb, Rect{x, box.Y + 1.2, 16, 16}, 8, thumb, color.NRGBA{})
+			shape(SurfaceThumb, Rect{x, box.Y + inset, 16, 16}, 8, thumb, color.NRGBA{})
 		case RadioKind:
-			if e.checked {
+			if position > 0 {
 				dot := t.Accent
 				if item.disabled {
 					dot = blend(dot, t.Background, .5)
 				}
-				p.Fill(box.inset(4), dot, 4)
+				p.Fill(box.inset(8-4*position), dot, 4)
 			}
 		default:
-			if e.mixed {
+			mark.A = uint8(math.Round(float64(mark.A) * position))
+			if e.mixed || s.selections[e.id].fadingMixed {
 				p.Line(box.X+4, box.Y+8, box.X+12, box.Y+8, 1.5, mark)
-			} else if e.checked {
+			} else if position > 0 {
 				p.Line(box.X+3, box.Y+8, box.X+6.5, box.Y+11, 1.5, mark)
 				p.Line(box.X+6.5, box.Y+11, box.X+12.5, box.Y+5, 1.5, mark)
 			}
 		}
 		focusRect, focusRadius = box, corner
-		label(e.text, box.X+box.W+8)
+		text := fitLabel(e.text, max(0, r.W-box.W-8), s.textWidth)
+		x := box.X + box.W + 8
+		if item.rtl {
+			x = box.X - 8 - s.textWidth(text)
+		}
+		label(text, x)
 	case InputKind, TextareaKind:
 		if e.selectableText {
 			s.drawSelectableText(p, item)
@@ -793,13 +883,26 @@ func (s *Surface) drawElement(p *Painter, item entry) {
 		if item.disabled {
 			accent = blend(accent, t.Background, .5)
 		}
-		shape(SurfaceValue, Rect{track.X, track.Y, track.W * fraction, trackHeight}, trackRadius, accent, color.NRGBA{})
+		value := Rect{track.X, track.Y, track.W * fraction, trackHeight}
+		if item.rtl {
+			value.X += track.W - value.W
+			fraction = 1 - fraction
+		}
+		shape(SurfaceValue, value, trackRadius, accent, color.NRGBA{})
 		thumb := Rect{track.X + track.W*fraction - thumbSize/2, r.Y + r.H/2 - thumbSize/2, thumbSize, thumbSize}
 		shape(SurfaceThumb, thumb, thumbRadius, color.NRGBA{255, 255, 255, 255}, accent)
 		focusRect, focusRadius = thumb, thumbRadius
 	case ProgressKind:
 		shape(SurfaceTrack, r, r.H/2, blend(t.Muted, t.Border, .45), color.NRGBA{})
-		shape(SurfaceValue, Rect{r.X, r.Y, r.W * e.value, r.H}, r.H/2, t.Accent, color.NRGBA{})
+		value := Rect{r.X, r.Y, r.W * e.value, r.H}
+		if item.rtl {
+			value.X += r.W - value.W
+		}
+		accent := t.Accent
+		if item.disabled {
+			accent = blend(accent, t.Background, .5)
+		}
+		shape(SurfaceValue, value, r.H/2, accent, color.NRGBA{})
 	case SpinnerKind:
 		phase := 0.
 		if !t.ReduceMotion {
@@ -868,6 +971,11 @@ func (s *Surface) drawElement(p *Painter, item entry) {
 		if e.invalid {
 			focus = t.Danger
 		}
+		if e.joinStart || e.joinEnd {
+			p.clip = item.clip
+			p.StrokeCorners(focusRect, focus, item.groupRadii(focusRadius), 2)
+			return
+		}
 		// Keyboard focus sits outside the silhouette, clipped by the parent viewport.
 		ring := focus
 		ring.A = 128
@@ -875,6 +983,20 @@ func (s *Surface) drawElement(p *Painter, item entry) {
 		p.Stroke(outer, ring, focusRadius+3, 3)
 		p.Stroke(focusRect, focus, focusRadius, 1)
 	}
+}
+
+func (item entry) groupRadii(radius float64) [4]float64 {
+	left, right := radius, radius
+	if item.element.joinStart {
+		left = 0
+	}
+	if item.element.joinEnd {
+		right = 0
+	}
+	if item.rtl {
+		left, right = right, left
+	}
+	return [4]float64{left, right, right, left}
 }
 
 // Small control marks are geometry, independent of font glyph coverage.

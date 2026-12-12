@@ -493,10 +493,10 @@
   {
     "group": "forma",
     "id": "label",
-    "implementation": "omniui/baseui/element.go",
+    "implementation": "omniui/baseui/typography.go",
     "kind": "control",
     "status": "partial",
-    "symbol": "Text",
+    "symbol": "Label",
     "target": "omniui/baseui"
   },
   {
@@ -587,7 +587,7 @@
     "implementation": "omniui/baseui/select.go",
     "kind": "control",
     "status": "partial",
-    "symbol": "Select",
+    "symbol": "NativeSelect",
     "target": "omniui/baseui"
   },
   {
@@ -2365,6 +2365,15 @@
     "kind": "game",
     "status": "playable",
     "title": "轨道截击"
+  },
+  {
+    "group": "forma",
+    "id": "typography",
+    "implementation": "omniui/baseui/typography.go",
+    "kind": "control",
+    "status": "partial",
+    "symbol": "Heading",
+    "title": "Typography"
   },
   {
     "description": "试用 34 个纯 Go 玻璃风格控件，切换彩色与纯色背景，并与默认 BaseUI 按钮比较。",

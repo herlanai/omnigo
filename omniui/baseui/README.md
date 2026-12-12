@@ -45,6 +45,10 @@ image, err := surface.Render()
 
 ## 统一样式
 
+默认绘制为不透明卡片、主次按钮、选中标签页、滑块和开关滑钮添加柔和投影。弹层使用近、远两层阴影。投影不改变布局、焦点范围或点击区域。开关、单选框和复选框在从右到左的布局中将标记放在右侧。
+
+同一 ID 的 Switch、Radio、Checkbox 在重新挂载时用 160 毫秒过渡显示选中与未选中之间的变化。业务值和无障碍状态立即更新。反向切换从当前画面继续，首次挂载、减少动态效果和停用窗口直接显示目标值。宿主应在输入前调用 `Advance`，然后按 `NextWakeup` 安排下一帧。动画期间请求间隔为 1/60 秒，实际帧率取决于绘制开销与宿主调度。
+
 [Glass](glass/README.md) 是可独立导入的 Go 控件包，提供半透明材质和亮边，能与默认控件共用同一布局。
 
 InputGroup 共用外框及 focus-within，内部输入不重复绘制边框，并保留错误和文本域高度。`Separator(id, true)` 提供竖向分隔线；`Button(...).Variant(Link)` 提供透明链接样式和悬停下划线，保留按钮交互与禁用语义。此次全目录复查记录见 [审计](../../docs/compatibility/controls/README.md)。
@@ -325,3 +329,11 @@ WindowButtons 仅在 macOS 隐藏标题栏时重排，恢复标题栏后返回�
 `Canvas(...).InputMethod(buffer, caret)` 为终端等外部文本模型接入原生输入法：`buffer` 跨帧保留预编辑，`caret` 是画布内的候选锚点，画布负责绘制预编辑；确认后通过 `OnTextInput` 交付一次并清空临时文本。取消不交付。`OnPaste` 可单独处理剪贴板协议，防止把中文确认文本误作括号粘贴；未设置时粘贴仍走普通文本编辑路径。
 
 自定义控件可以通过 `OnPointer` 接收带捕获的主指针事件，并通过 `OnCopySelection` 向原生剪贴板提供已提交的选择文本；这两个接口用于终端选区，不将终端屏幕内容伪装成可编辑缓冲区。
+
+### 选择菜单和组合控件
+
+- `NativeSelect(id, label, state, options, onChange...)` 与 `Select` 共用 `SelectState`。macOS Go 窗口的触发器由 Go 绘制，激活后使用 AppKit 菜单。自定义宿主可在 UI 线程安装 `Surface.SetNativeSelectPresenter`。返回 true 表示已处理（包括取消），返回 false 或未安装时使用 Go 列表。`Open` 仅记录 Go 弹层状态。原生菜单关闭时重新校验挂载状态和选项权限。
+- `AvatarGroup("team", 2, AvatarMember{Name: "A. Chen"}, AvatarMember{Name: "N. Lee"}, AvatarMember{Name: "S. Kim"})` 展示两个头像和剩余数量。限制为 0 时显示全部成员。头像图像来自调用方，仅为显示的成员创建快照。
+- `KbdGroup("shortcut", "Ctrl", "Shift", "K")` 组合快捷键键帽。ButtonGroup 默认相邻按钮共用接缝，调用 `.Gap(4)` 可以恢复分离布局。ToggleGroup 中方向键只移动焦点，Enter 或空格切换选项。Accordion 的方向键、Home 和 End 在可用标题之间移动。
+
+[shadcn 对照记录及复测方式](../../docs/compatibility/controls/shadcn.md)
