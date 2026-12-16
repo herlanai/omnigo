@@ -21,6 +21,7 @@ func TestAllDemoInteractionSweep(t *testing.T) {
 					defer s.Close()
 					d := New(id)
 					defer d.Close()
+					defer d.Close()
 					rebuild := func() {
 						t.Helper()
 						if err := s.Mount(d.View()); err != nil {

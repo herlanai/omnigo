@@ -3,8 +3,10 @@ package demos
 import (
 	"fmt"
 	"github.com/herlanai/omnigo/examples/studio/games"
+	"github.com/herlanai/omnigo/examples/studio/games/offroad"
 	ui "github.com/herlanai/omnigo/omniui/baseui"
 	"github.com/herlanai/omnigo/omniwindow/host"
+	"log"
 )
 
 // Window configures demonstration content; native resources belong to OmniGo.
@@ -31,6 +33,18 @@ func Window(key string, dark bool, services host.WindowServices) (host.ContentWi
 			content.Width = 720
 			content.Height = 580
 			break
+		}
+	}
+	if key == offroad.ID {
+		d.initRace()
+		content.Width, content.Height = 1040, 664
+		content.MinWidth, content.MinHeight = 680, 440
+		content.TitleBarHidden, content.DragRegion = nil, ""
+		content.HandleKey = d.race.Key
+		content.AfterMount = func(s *ui.Surface) {
+			if s.Focused() != "stage" {
+				s.Focus("stage")
+			}
 		}
 	}
 	if key == "game/weiqi" {
@@ -106,4 +120,12 @@ func Window(key string, dark bool, services host.WindowServices) (host.ContentWi
 		content.WebView.OnStateReady = func(state *ui.WebViewState) { d.NativeWeb = state }
 	}
 	return content, nil
+}
+
+func (d *Demo) initRace() {
+	d.race = offroad.New()
+	if err := d.race.EnableMetal(); err != nil {
+		log.Printf("offroad: using CPU renderer: %v", err)
+	}
+	d.play = d.race.View
 }

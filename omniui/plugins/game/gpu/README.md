@@ -61,3 +61,9 @@ Apple M2 Max，macOS arm64，Go 1.26.6，CGO 关闭。预热后每轮 64 帧，�
 OMNIGO_NATIVE_TEST=1 CGO_ENABLED=0 go test ./omniui/plugins/game/gpu -count=1 -v
 OMNIGO_NATIVE_TEST=1 CGO_ENABLED=0 go test ./omniui/plugins/game/gpu -run '^$' -bench . -benchtime=64x -count=3
 ```
+
+### 动态三角形与材质
+
+`OpenStream(source, atlas)` 接收应用内置的 Metal 片段函数源码和一张 NRGBA 图集。编译时会先加载 [game.metal](game.metal) 中的 `StreamPixel` 定义。每次调用 `Stream.Render(camera, width, height, vertices)` 按三个顶点一组提交世界坐标、颜色和自定义参数。位置的第四分量作为不插值的材质编号。渲染器生成图集的 mipmap，在设备支持时启用 4× MSAA。图像和窗口线程的所有权规则与静态网格相同，退出时调用 `Stream.Close()`。
+
+[松岭越野](../../../../examples/studio/games/offroad/material.go) 演示了贴图布局、材质选择、渲染器复用和 CPU 回退。着色器入口见 [alpine.metal](../../../../examples/studio/games/offroad/alpine.metal)。

@@ -123,3 +123,38 @@ func TestMovingCamera(t *testing.T) {
 		}
 	}
 }
+
+func TestMaterialStream(t *testing.T) {
+	native(t)
+	atlas := image.NewNRGBA(image.Rect(0, 0, 2, 2))
+	atlas.SetNRGBA(0, 0, color.NRGBA{R: 255, A: 255})
+	stream, err := OpenStream(`fragment float4 material(StreamPixel p [[stage_in]], texture2d<float> atlas [[texture(0)]]) {
+		return atlas.read(uint2(0)) * p.color;
+	}`, atlas)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stream.Close()
+	vertices := []StreamVertex{
+		{Position: [4]float32{-1, -1}, Color: [4]float32{1, 1, 1, 1}},
+		{Position: [4]float32{1, -1}, Color: [4]float32{1, 1, 1, 1}},
+		{Position: [4]float32{0, 1}, Color: [4]float32{1, 1, 1, 1}},
+	}
+	for _, size := range []int{64, 96} {
+		frame, err := stream.Render(s.DefaultCamera(), size, size, vertices)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if frame.NRGBAAt(size/2, size/2).R != 255 || frame.NRGBAAt(0, 0).R != 0 {
+			t.Fatal("texture or projection failed")
+		}
+	}
+	vertices[0].Position[0] = float32(math.NaN())
+	if _, err := stream.Render(s.DefaultCamera(), 64, 64, vertices); err == nil {
+		t.Fatal("accepted invalid triangle")
+	}
+	stream.Close()
+	if _, err := stream.Render(s.DefaultCamera(), 64, 64, vertices); err == nil {
+		t.Fatal("render after close")
+	}
+}

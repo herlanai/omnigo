@@ -35,11 +35,12 @@ func failure(where string, e id) error {
 }
 
 type device struct {
-	dev, queue, world, overlay, depth, flat, mesh, atlas, models, quads, target, z id
+	dev, queue, world, overlay, depth, flat, mesh, atlas, models, quads, target, z, multisample id
+	samples                                                                                     int
 }
 
 func (d *device) close() {
-	for _, v := range []id{d.z, d.target, d.quads, d.models, d.atlas, d.mesh, d.flat, d.depth, d.overlay, d.world, d.queue, d.dev} {
+	for _, v := range []id{d.multisample, d.z, d.target, d.quads, d.models, d.atlas, d.mesh, d.flat, d.depth, d.overlay, d.world, d.queue, d.dev} {
 		release(v)
 	}
 }
@@ -49,7 +50,7 @@ const (
 	depth32 = 252
 )
 
-func open(vertices []vertex, pixels []byte) (backend, error) {
+func open(vertices []vertex, pixels []byte, bounds image.Rectangle, source string) (backend, error) {
 	if err := metal.Load(); err != nil {
 		return nil, err
 	}
@@ -59,7 +60,10 @@ func open(vertices []vertex, pixels []byte) (backend, error) {
 	if dev == 0 {
 		return nil, ErrUnavailable
 	}
-	d := &device{dev: dev}
+	d := &device{dev: dev, samples: 1}
+	if source != "" && dev.Send(sel("supportsTextureSampleCount:"), uintptr(4)) != 0 {
+		d.samples = 4
+	}
 	ok := false
 	defer func() {
 		if !ok {
@@ -71,7 +75,7 @@ func open(vertices []vertex, pixels []byte) (backend, error) {
 		return nil, failure("queue", 0)
 	}
 	var e id
-	lib := dev.Send(sel("newLibraryWithSource:options:error:"), str(shader), id(0), &e)
+	lib := dev.Send(sel("newLibraryWithSource:options:error:"), str(shader+"\n"+source), id(0), &e)
 	if lib == 0 {
 		return nil, failure("compile", e)
 	}
@@ -83,12 +87,22 @@ func open(vertices []vertex, pixels []byte) (backend, error) {
 	}{
 		{"world", "solid", &d.world, &d.depth, false}, {"overlay", "sampleAtlas", &d.overlay, &d.flat, true},
 	} {
+		if source != "" {
+			if pass.blend {
+				continue
+			}
+			pass.vs, pass.fs = "streamWorld", "material"
+		}
 		v := lib.Send(sel("newFunctionWithName:"), str(pass.vs))
 		defer release(v)
 		f := lib.Send(sel("newFunctionWithName:"), str(pass.fs))
 		defer release(f)
+		if v == 0 || f == 0 {
+			return nil, failure("shader entry point", 0)
+		}
 		desc := class("MTLRenderPipelineDescriptor").Send(sel("new"))
 		defer release(desc)
+		desc.Send(sel("setRasterSampleCount:"), uintptr(d.samples))
 		desc.Send(sel("setVertexFunction:"), v)
 		desc.Send(sel("setFragmentFunction:"), f)
 		desc.Send(sel("setDepthAttachmentPixelFormat:"), uintptr(depth32))
@@ -111,7 +125,25 @@ func open(vertices []vertex, pixels []byte) (backend, error) {
 			return nil, failure("pipeline", e)
 		}
 	}
-	if !upload(dev, &d.mesh, vertices) || !upload(dev, &d.atlas, pixels) {
+	if source != "" {
+		width, height := uintptr(bounds.Dx()), uintptr(bounds.Dy())
+		desc := class("MTLTextureDescriptor").Send(sel("texture2DDescriptorWithPixelFormat:width:height:mipmapped:"), uintptr(rgba8), width, height, true)
+		desc.Send(sel("setUsage:"), uintptr(1))
+		d.atlas = dev.Send(sel("newTextureWithDescriptor:"), desc)
+		if d.atlas == 0 {
+			return nil, failure("material atlas", 0)
+		}
+		d.atlas.Send(sel("replaceRegion:mipmapLevel:withBytes:bytesPerRow:"), region{W: width, H: height, D: 1}, uintptr(0), unsafe.Pointer(&pixels[0]), width*4)
+		cmd := d.queue.Send(sel("commandBuffer"))
+		blit := cmd.Send(sel("blitCommandEncoder"))
+		blit.Send(sel("generateMipmapsForTexture:"), d.atlas)
+		blit.Send(sel("endEncoding"))
+		cmd.Send(sel("commit"))
+		cmd.Send(sel("waitUntilCompleted"))
+		if cmd.Send(sel("status")) != 4 {
+			return nil, failure("mipmaps", cmd.Send(sel("error")))
+		}
+	} else if !upload(dev, &d.mesh, vertices) || !upload(dev, &d.atlas, pixels) {
 		return nil, failure("static buffers", 0)
 	}
 	ok = true
@@ -138,10 +170,14 @@ func upload[T any](dev id, buf *id, data []T) bool {
 	return true
 }
 
-func (d *device) texture(w, h, format int) id {
+func (d *device) texture(w, h, format, samples int) id {
 	desc := class("MTLTextureDescriptor").Send(sel("texture2DDescriptorWithPixelFormat:width:height:mipmapped:"), uintptr(format), uintptr(w), uintptr(h), false)
 	desc.Send(sel("setUsage:"), uintptr(4)) // render target
-	if format == depth32 {
+	if samples > 1 {
+		desc.Send(sel("setTextureType:"), uintptr(4))
+		desc.Send(sel("setSampleCount:"), uintptr(samples))
+	}
+	if format == depth32 || samples > 1 {
 		desc.Send(sel("setStorageMode:"), uintptr(2))
 	} else {
 		desc.Send(sel("setStorageMode:"), uintptr(0))
@@ -164,18 +200,25 @@ func (d *device) render(r *Renderer, f Frame, cam matrix) error {
 	w, h := f.Width, f.Height
 	bounds := image.Rect(0, 0, w, h)
 	if r.output == nil || r.output.Rect != bounds {
-		target, z := d.texture(w, h, rgba8), d.texture(w, h, depth32)
-		if target == 0 || z == 0 {
+		target, z := d.texture(w, h, rgba8, 1), d.texture(w, h, depth32, d.samples)
+		var ms id
+		if d.samples > 1 {
+			ms = d.texture(w, h, rgba8, d.samples)
+		}
+		if target == 0 || z == 0 || d.samples > 1 && ms == 0 {
+			release(ms)
 			release(target)
 			release(z)
 			return failure("render targets", 0)
 		}
+		release(d.multisample)
+		d.multisample = ms
 		release(d.target)
 		release(d.z)
 		d.target, d.z = target, z
 		r.output = image.NewNRGBA(bounds)
 	}
-	if !upload(d.dev, &d.models, r.transforms) || !upload(d.dev, &d.quads, r.sprites) {
+	if !upload(d.dev, &d.mesh, r.stream) || !upload(d.dev, &d.models, r.transforms) || !upload(d.dev, &d.quads, r.sprites) {
 		return failure("dynamic buffers", 0)
 	}
 	pass := class("MTLRenderPassDescriptor").Send(sel("renderPassDescriptor"))
@@ -183,6 +226,11 @@ func (d *device) render(r *Renderer, f Frame, cam matrix) error {
 	c.Send(sel("setTexture:"), d.target)
 	c.Send(sel("setLoadAction:"), uintptr(2))
 	c.Send(sel("setStoreAction:"), uintptr(1))
+	if d.multisample != 0 {
+		c.Send(sel("setTexture:"), d.multisample)
+		c.Send(sel("setResolveTexture:"), d.target)
+		c.Send(sel("setStoreAction:"), uintptr(2))
+	}
 	bg := f.Background
 	c.Send(sel("setClearColor:"), clearColor{R: float64(bg.R) / 255, G: float64(bg.G) / 255, B: float64(bg.B) / 255, A: 1})
 	z := pass.Send(sel("depthAttachment"))
@@ -193,11 +241,15 @@ func (d *device) render(r *Renderer, f Frame, cam matrix) error {
 	if enc == 0 {
 		return failure("encoder", 0)
 	}
-	if len(r.transforms) > 0 {
+	if len(r.transforms) > 0 || len(r.stream) > 0 {
 		enc.Send(sel("setRenderPipelineState:"), d.world)
 		enc.Send(sel("setDepthStencilState:"), d.depth)
 		enc.Send(sel("setVertexBuffer:offset:atIndex:"), d.mesh, uintptr(0), uintptr(0))
 		enc.Send(sel("setVertexBytes:length:atIndex:"), unsafe.Pointer(&cam), unsafe.Sizeof(cam), uintptr(2))
+		if len(r.stream) > 0 {
+			enc.Send(sel("setFragmentTexture:atIndex:"), d.atlas, uintptr(0))
+			enc.Send(sel("drawPrimitives:vertexStart:vertexCount:"), uintptr(3), uintptr(0), uintptr(len(r.stream)))
+		}
 		var offset uintptr
 		for _, b := range f.Batches {
 			if len(b.Instances) == 0 {

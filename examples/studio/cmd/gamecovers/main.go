@@ -20,6 +20,9 @@ func capture(id string) error {
 	d := demos.New(id)
 	defer d.Close()
 	width, height := 560, 740
+	if id == "game/offroad" {
+		width, height = 1024, 490
+	}
 	if id == "game/weiqi" {
 		width, height = 760, 890
 	}

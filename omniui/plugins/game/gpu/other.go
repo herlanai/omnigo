@@ -2,4 +2,6 @@
 
 package gamegpu
 
-func open([]vertex, []byte) (backend, error) { return nil, ErrUnavailable }
+import "image"
+
+func open([]vertex, []byte, image.Rectangle, string) (backend, error) { return nil, ErrUnavailable }

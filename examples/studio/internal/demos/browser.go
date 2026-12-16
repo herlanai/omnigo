@@ -41,6 +41,9 @@ type browserDemo struct {
 
 // Close releases demo-owned services; native windows call this before disposal.
 func (d *Demo) Close() {
+	if d.race != nil {
+		d.race.Close()
+	}
 	if d.gameControl != nil {
 		d.gameControl.close()
 	}

@@ -2207,6 +2207,16 @@
     "title": "Metal 混合渲染"
   },
   {
+    "description": "穿过 8 道旗门，漏过每道加时 5 秒。↑ 加速，↓ 刹车，← → 转向，空格暂停，回车重赛。",
+    "genre": "3D 越野计时赛",
+    "group": "games",
+    "id": "game/offroad",
+    "implementation": "examples/studio/games",
+    "kind": "game",
+    "status": "playable",
+    "title": "松岭越野"
+  },
+  {
     "description": "黑先白后，点击交叉点落子。双方连续停着后共同标记死子，按面积计分，白贴 7.5 点。",
     "genre": "围棋 · 本地双人",
     "group": "games",

@@ -15,6 +15,7 @@ func TestEveryDemoMountsAndRenders(t *testing.T) {
 				}
 				defer s.Close()
 				d := New(id)
+				defer d.Close()
 				if err := s.Mount(d.View()); err != nil {
 					t.Fatal(err)
 				}

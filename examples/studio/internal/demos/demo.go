@@ -4,6 +4,7 @@ package demos
 import (
 	"fmt"
 	"github.com/herlanai/omnigo/examples/studio/games"
+	"github.com/herlanai/omnigo/examples/studio/games/offroad"
 	"github.com/herlanai/omnigo/i18n"
 	ui "github.com/herlanai/omnigo/omniui/baseui"
 	"github.com/herlanai/omnigo/omniui/baseui/loading"
@@ -32,6 +33,7 @@ func Supported(id string) bool {
 }
 
 type Demo struct {
+	race              *offroad.Race
 	gameControl       *controlPreview
 	play              games.Session
 	shortcuts         *shortcutDemo
@@ -295,8 +297,14 @@ func (d *Demo) View() *ui.Element {
 			if entry.ID != d.ID {
 				continue
 			}
+			if entry.ID == offroad.ID && d.race == nil {
+				d.initRace()
+			}
 			if d.play == nil {
 				d.play = entry.New()
+			}
+			if entry.ID == offroad.ID {
+				return ui.Column("root", d.play(), ui.Column("instructions", ui.Text("rules", entry.Rules).Wrap(true)).Padding(12)).Gap(0)
 			}
 			return ui.Column("root", d.windowHeader(ui.Heading("heading", entry.Title, 1)),
 				ui.ScrollArea("game/scroll", &d.PreviewScroll, ui.Column("game/body", ui.Text("rules", entry.Rules).Wrap(true), d.play(), ui.Button("restart", "重新开始", func() { d.play = entry.New() }).Variant(ui.Outline).Width(128)).Gap(18)).Grow(1)).Padding(24).Gap(16)

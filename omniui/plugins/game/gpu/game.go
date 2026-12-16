@@ -48,6 +48,7 @@ type backend interface {
 // Renderer owns reusable resources. Use on one goroutine and close after use.
 type Renderer struct {
 	native     backend
+	stream     []StreamVertex
 	meshes     []span
 	atlas      image.Rectangle
 	transforms []matrix
@@ -58,6 +59,9 @@ type Renderer struct {
 // Open snapshots static geometry and an optional atlas. Mesh indices match
 // the input slice. Both resources may be shared by all subsequent frames.
 func Open(meshes []*s.Mesh, atlas *image.NRGBA) (*Renderer, error) {
+	return openRenderer(meshes, atlas, "")
+}
+func openRenderer(meshes []*s.Mesh, atlas *image.NRGBA, source string) (*Renderer, error) {
 	if len(meshes) > 4096 {
 		return nil, errors.New("gamegpu: too many meshes")
 	}
@@ -99,7 +103,7 @@ func Open(meshes []*s.Mesh, atlas *image.NRGBA) (*Renderer, error) {
 	}
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	n, err := open(vertices, pixels)
+	n, err := open(vertices, pixels, r.atlas, source)
 	if err != nil {
 		return nil, err
 	}
@@ -138,7 +142,7 @@ func (r *Renderer) prepare(f Frame) (matrix, error) {
 			r.transforms = append(r.transforms, m)
 		}
 	}
-	if len(r.transforms) > 0 {
+	if len(r.transforms) > 0 || len(r.stream) > 0 {
 		c := f.Camera
 		x, y, z, t, err := c.Basis()
 		if err != nil {

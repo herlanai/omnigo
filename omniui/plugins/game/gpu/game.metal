@@ -32,3 +32,20 @@ fragment float4 sampleAtlas(Texel p [[stage_in]], device const uchar4 *atlas [[b
     float4 c = float4(atlas[xy.y*stride + xy.x]) / 255.0f;
     return float4(c.rgb*c.a,c.a);
 }
+
+struct StreamVertex { float4 position, color, data; };
+struct StreamPixel {
+    float4 position [[position]];
+    float3 world, eye;
+    float4 color, data;
+    float tag [[flat]];
+};
+vertex StreamPixel streamWorld(uint i [[vertex_id]],
+                               device const StreamVertex *vertices [[buffer(0)]],
+                               constant Camera &c [[buffer(2)]]) {
+    StreamVertex v = vertices[i];
+    float3 delta = v.position.xyz - c.eye.xyz;
+    float z = dot(c.forward.xyz, delta);
+    float4 clip = float4(dot(c.right.xyz,delta), dot(c.up.xyz,delta), z*c.forward.w+c.eye.w, z);
+    return {clip, v.position.xyz, c.eye.xyz, v.color, v.data, v.position.w};
+}
