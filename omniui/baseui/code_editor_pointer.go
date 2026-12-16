@@ -10,10 +10,12 @@ func (s *Surface) codePoint(item entry, x, y float64) int {
 	row := max(0, min(len(rows)-1, int((y-item.bounds.Y-codeTextTop(e))/codeLineHeight(e, metrics))))
 	start, end := rows[row].Start, rows[row].End
 	local := x - item.bounds.X - inputTextInset(e)
+	advance := codeAdvance{face: metrics.face}
 	left := 0.0
 	for at := start; at < end; {
-		_, n := utf8.DecodeRuneInString(source[at:])
-		right := codeTextWidth(metrics, source[start:at+n])
+		r, n := utf8.DecodeRuneInString(source[at:])
+		advance.add(r)
+		right := float64(advance.width.Ceil())
 		if local < (left+right)/2 {
 			return e.buffer.Snapshot().RuneOffset(at)
 		}
