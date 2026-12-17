@@ -42,6 +42,7 @@ func View(id string, screen *Screen, o ViewOptions) *ui.Element {
 	cells := screen.Cells()
 	cx, cy, cursor := screen.Cursor()
 	cursorShape, cursorBlink := screen.CursorStyle()
+	const blinkInterval = 600 * time.Millisecond
 	viewportRows := rows
 	var history [][]Cell
 	if o.ScrollState != nil && !screen.alternateActive {
@@ -164,7 +165,7 @@ func View(id string, screen *Screen, o ViewOptions) *ui.Element {
 			cursorColor := foreground
 			if !p.Focused() {
 				p.Stroke(box, cursorColor, 0, 1)
-			} else if !cursorBlink || p.Now()%(1200*time.Millisecond) < 600*time.Millisecond {
+			} else if !cursorBlink || p.Now()/blinkInterval%2 == 0 {
 				switch cursorShape {
 				case CursorUnderline:
 					p.Fill(ui.Rect{X: box.X, Y: box.Y + box.H - 2, W: box.W, H: 2}, cursorColor, 0)
@@ -182,7 +183,10 @@ func View(id string, screen *Screen, o ViewOptions) *ui.Element {
 				}
 			}
 		}
-	}).Width(float64(columns) * advance).Height(float64(rows) * height).Role("terminal").Description(screen.Text()).CornerRadius(0).FocusRing(false).Animate(cursor && cursorBlink)
+	}).Width(float64(columns) * advance).Height(float64(rows) * height).Role("terminal").Description(screen.Text()).CornerRadius(0).FocusRing(false)
+	if cursor && cursorBlink && (o.InputBuffer == nil || o.InputBuffer.Composition() == "") {
+		e.FocusInterval(blinkInterval)
+	}
 	if o.Selection != nil {
 		e.OnPointer(func(ev ui.PointerEvent, r ui.Rect) {
 			o.Selection.pointer(ev, r, advance, height, selectionRows(), columns)

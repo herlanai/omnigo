@@ -211,6 +211,11 @@ func (s *Surface) NextWakeup() (time.Duration, bool) {
 		delay = time.Second / 60
 		scheduled = true
 	}
+	if interval := s.focusInterval(); interval > 0 {
+		if next := interval - s.now%interval; !scheduled || next < delay {
+			delay, scheduled = next, true
+		}
+	}
 	for _, state := range s.hoverStates {
 		if state.waiting {
 			next := max(time.Duration(0), state.deadline-s.now)

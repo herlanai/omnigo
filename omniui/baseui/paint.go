@@ -282,8 +282,13 @@ func (s *Surface) renderScaled(scale float64, suppliedFace font.Face, img *image
 		img = image.NewRGBA(image.Rect(0, 0, int(w), int(h)))
 	}
 	var batch *paintBatch
-	if s.renderer != nil {
-		batch = &paintBatch{renderer: s.renderer, dst: img}
+	// Decide before painting so a high-DPI resize never repeats Canvas callbacks.
+	renderer := s.renderer
+	if bounded, ok := renderer.(interface{ SupportsControlSize(width, height int) bool }); ok && !bounded.SupportsControlSize(int(w), int(h)) {
+		renderer = nil
+	}
+	if renderer != nil {
+		batch = &paintBatch{renderer: renderer, dst: img}
 		batch.frame = s.renderScratch
 		s.renderScratch = paintcmd.Frame{}
 		defer func() {

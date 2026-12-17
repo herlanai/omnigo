@@ -1497,6 +1497,9 @@ func (s *Surface) Advance(now time.Duration) error {
 	if now < s.now {
 		return errors.New("baseui: animation time cannot move backwards")
 	}
+	if interval := s.focusInterval(); interval > 0 && s.now/interval != now/interval {
+		s.touch()
+	}
 	s.now = now
 	if len(s.selections) > 0 {
 		s.pruneSelections()
@@ -1521,6 +1524,19 @@ func (s *Surface) Advance(now time.Duration) error {
 	s.syncHover()
 	return nil
 }
+func (s *Surface) focusInterval() time.Duration {
+	if s.inactive || s.theme.ReduceMotion || s.focus == "" {
+		return 0
+	}
+	if i, ok := s.index[s.focus]; ok {
+		item := &s.entries[i]
+		if !item.disabled && item.clip.W > 0 && item.clip.H > 0 {
+			return item.element.focusInterval
+		}
+	}
+	return 0
+}
+
 func (s *Surface) NeedsAnimation() bool {
 	if s.theme.ReduceMotion || s.inactive {
 		return false

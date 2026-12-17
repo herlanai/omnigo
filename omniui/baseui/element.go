@@ -203,6 +203,7 @@ type Element struct {
 	onKey                                                         func(KeyEvent) bool
 	onSubmit                                                      func()
 	onBlur                                                        func()
+	focusInterval                                                 time.Duration
 	animated                                                      bool
 }
 
@@ -240,7 +241,16 @@ func (e *Element) OnTextInput(fn func(string)) *Element {
 	return e
 }
 func (e *Element) OnSubmit(fn func()) *Element { e.onSubmit = fn; return e }
-func (e *Element) Animate(v bool) *Element     { e.animated = v; return e }
+
+// FocusInterval schedules discrete visual updates while the element has focus.
+// Transitions align with multiples of interval on the Painter.Now clock.
+// A nonpositive interval disables these updates.
+func (e *Element) FocusInterval(interval time.Duration) *Element {
+	e.focusInterval = interval
+	return e
+}
+
+func (e *Element) Animate(v bool) *Element { e.animated = v; return e }
 
 // PaintSurface draws after this element's own surface and before its children.
 // The callback runs on the UI goroutine and must not retain Painter.

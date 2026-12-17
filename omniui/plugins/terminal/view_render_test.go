@@ -86,6 +86,45 @@ func TestTerminalPowerlineWideCellsAndBlink(t *testing.T) {
 		t.Fatal("blinking active block did not change")
 	}
 }
+func TestTerminalBlinkWakeups(t *testing.T) {
+	screen, _ := NewScreen(10, 3)
+	s, _ := ui.NewSurface(200, 100, ui.NewTheme(false))
+	defer s.Close()
+	options := ViewOptions{OnInput: func([]byte) {}}
+	if err := s.Mount(View("term", screen, options)); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := s.NextWakeup(); ok {
+		t.Fatal("unfocused terminal waking")
+	}
+	if !s.Focus("term") {
+		t.Fatal("focus")
+	}
+	s.Advance(200 * time.Millisecond)
+	if delay, ok := s.NextWakeup(); !ok || delay != 400*time.Millisecond || s.NeedsAnimation() {
+		t.Fatalf("blink delay %v", delay)
+	}
+	s.TakeDirty()
+	s.Advance(500 * time.Millisecond)
+	if s.TakeDirty() {
+		t.Fatal("redrew inside blink interval")
+	}
+	s.Advance(600 * time.Millisecond)
+	if !s.TakeDirty() {
+		t.Fatal("blink missed")
+	}
+	s.SetActive(false)
+	if _, ok := s.NextWakeup(); ok {
+		t.Fatal("inactive terminal waking")
+	}
+	s.SetActive(true)
+	screen.Feed([]byte("\x1b[2 q"))
+	s.Mount(View("term", screen, options))
+	if _, ok := s.NextWakeup(); ok {
+		t.Fatal("steady cursor waking")
+	}
+}
+
 func TestTerminalViewportMetricsStable(t *testing.T) {
 	for _, family := range []string{"", "system-monospace"} {
 		a, h, _ := ui.MonospaceFamilyMetrics(family, 13)

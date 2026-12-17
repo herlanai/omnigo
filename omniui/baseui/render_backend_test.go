@@ -15,6 +15,26 @@ func (r testRenderer) RenderControls(dst *image.RGBA, frame paintcmd.Frame) erro
 	return r(dst, frame)
 }
 
+type limitedRenderer struct{ testRenderer }
+
+func (limitedRenderer) SupportsControlSize(w, h int) bool { return w <= 100 && h <= 100 }
+func TestOversizeFrameUsesCPUAndRestoresRenderer(t *testing.T) {
+	s, err := NewSurface(100, 80, NewTheme(false))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	mount(t, s, Text("label", "hello"))
+	calls := 0
+	s.SetRenderer(limitedRenderer{func(*image.RGBA, paintcmd.Frame) error { calls++; return nil }})
+	if _, err := s.RenderScaled(2, nil); err != nil || calls != 0 {
+		t.Fatalf("oversized frame: calls=%d err=%v", calls, err)
+	}
+	if _, err := s.Render(); err != nil || calls != 1 {
+		t.Fatalf("normal frame: calls=%d err=%v", calls, err)
+	}
+}
+
 // Exercise the real Painter path on CI without a display or driver.
 func TestRendererBatches(t *testing.T) {
 	s, err := NewSurface(100, 80, NewTheme(false))

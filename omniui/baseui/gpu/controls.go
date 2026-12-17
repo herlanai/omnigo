@@ -31,6 +31,11 @@ type controlScratch struct {
 	data    []fill
 }
 
+// SupportsControlSize lets a surface select CPU painting for oversized frames.
+func (d *Device) SupportsControlSize(w, h int) bool {
+	return w >= 1 && h >= 1 && w <= 16384 && h <= 16384 && w*h <= 16_000_000
+}
+
 // RenderControls implements baseui.Renderer. Data is consumed synchronously.
 func (d *Device) RenderControls(dst *image.RGBA, frame paintcmd.Frame) error {
 	if d == nil || d.closed || d.backend == nil {
@@ -40,7 +45,7 @@ func (d *Device) RenderControls(dst *image.RGBA, frame paintcmd.Frame) error {
 		return errors.New("gpu: missing control target")
 	}
 	w, h := dst.Rect.Dx(), dst.Rect.Dy()
-	if w < 1 || h < 1 || w > 16384 || h > 16384 || w*h > 16_000_000 || dst.Rect.Min != (image.Point{}) || dst.Stride != 4*w || len(dst.Pix) < 4*w*h {
+	if !d.SupportsControlSize(w, h) || dst.Rect.Min != (image.Point{}) || dst.Stride != 4*w || len(dst.Pix) < 4*w*h {
 		return errors.New("gpu: invalid control target or pixel budget exceeded")
 	}
 	if err := d.controls.pack(w, h, frame); err != nil {
