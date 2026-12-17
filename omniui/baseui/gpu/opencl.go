@@ -186,12 +186,7 @@ func (r *clRenderer) close() {
 	if r.program != 0 {
 		a.freeProgram(r.program)
 	}
-	if r.input.handle != 0 {
-		a.freeBuffer(r.input.handle)
-	}
-	if r.output.handle != 0 {
-		a.freeBuffer(r.output.handle)
-	}
+	r.trim()
 	if r.queue != 0 {
 		a.freeQueue(r.queue)
 	}
@@ -250,4 +245,13 @@ func (r *clRenderer) render(dst *image.RGBA, fills []fill) error {
 		return clError("readback", code)
 	}
 	return nil
+}
+
+func (r *clRenderer) trim() {
+	for _, buf := range []*clBuffer{&r.input, &r.output} {
+		if buf.handle != 0 {
+			r.api.freeBuffer(buf.handle)
+			*buf = clBuffer{}
+		}
+	}
 }

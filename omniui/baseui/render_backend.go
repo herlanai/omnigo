@@ -23,22 +23,32 @@ type Renderer interface {
 func (s *Surface) SetRenderer(r Renderer) {
 	if !s.closed {
 		s.renderer = r
+		s.richScratch = richPaintRun{}
 		if r == nil {
 			s.renderScratch = paintcmd.Frame{}
+			s.glyphScratch = nil
 		}
 	}
+}
+
+type atlasGlyph struct {
+	mask   *image.Alpha
+	offset int
 }
 
 // A batch belongs to one render call, including all copies of its Painter.
 // Reading previous pixels (Snapshot) requires a barrier.
 // Preserve the preceding result as the first layer of the next dispatch.
 type paintBatch struct {
-	renderer Renderer
-	dst      *image.RGBA
-	frame    paintcmd.Frame
-	resume   bool
-	vertices int
-	err      error
+	rich        richPaintRun
+	barrierSeen bool
+	glyphs      *[256]atlasGlyph
+	renderer    Renderer
+	dst         *image.RGBA
+	frame       paintcmd.Frame
+	resume      bool
+	vertices    int
+	err         error
 }
 
 func (b *paintBatch) flush() error {
@@ -48,11 +58,27 @@ func (b *paintBatch) flush() error {
 	if b.resume && len(b.frame.Commands) == 0 {
 		return nil
 	}
+	// Snapshot and software barriers need readable pixels, even during
+	// a direct window pass. Keep the same image header held by all painters.
+	if !b.frame.Final && b.dst.Pix == nil {
+		b.dst.Pix = make([]byte, b.dst.Stride*b.dst.Rect.Dy())
+	}
 	if err := b.renderer.RenderControls(b.dst, b.frame); err != nil {
 		return err
 	}
+	if b.glyphs != nil {
+		clear(b.glyphs[:])
+	}
 	b.vertices = 0
-	clear(b.frame.Commands)
+	if b.frame.Final && b.rich.limit > b.rich.first {
+		// Only built-in RichText commands (no caller-owned pointers) survive.
+		clear(b.frame.Commands[:b.rich.first])
+		clear(b.frame.Commands[b.rich.limit:])
+	} else {
+		b.rich = richPaintRun{}
+		b.barrierSeen = true
+		clear(b.frame.Commands)
+	}
 	b.frame = paintcmd.Frame{Atlas: b.frame.Atlas[:0], Commands: b.frame.Commands[:0]}
 	b.resume = true
 	return nil
@@ -211,20 +237,38 @@ func (p *Painter) glyphs(dot fixed.Point26_6, clip image.Rectangle, text string,
 		b.begin()
 		w, h := visible.Dx(), visible.Dy()
 		off := len(b.frame.Atlas)
-		b.allocate(w * h)
-		at = at.Add(visible.Min.Sub(r.Min))
-		// The standard rasterizers already return an Alpha plane.
-		if alpha, ok := mask.(*image.Alpha); ok && image.Rect(at.X, at.Y, at.X+w, at.Y+h).In(alpha.Rect) {
-			for y := 0; y < h; y++ {
-				start := alpha.PixOffset(at.X, at.Y+y)
-				copy(b.frame.Atlas[off+y*w:off+(y+1)*w], alpha.Pix[start:start+w])
+		// A fallbackFace owns immutable small masks. Custom faces can
+		// overwrite the same mask on every call, so always copy those.
+		var shared *atlasGlyph
+		alpha, isAlpha := mask.(*image.Alpha)
+		_, owned := p.face.(*fallbackFace)
+		if owned && isAlpha && visible == r && w*h <= 64<<10 && at == alpha.Rect.Min && alpha.Rect.Size() == visible.Size() {
+			if b.glyphs == nil {
+				b.glyphs = new([256]atlasGlyph)
 			}
+			shared = &b.glyphs[uint8(ch)]
+		}
+		if shared != nil && shared.mask == alpha {
+			off = shared.offset
 		} else {
-			if mask == nil {
-				mask = image.Opaque
+			b.allocate(w * h)
+			at = at.Add(visible.Min.Sub(r.Min))
+			// The standard rasterizers already return an Alpha plane.
+			if isAlpha && image.Rect(at.X, at.Y, at.X+w, at.Y+h).In(alpha.Rect) {
+				for y := 0; y < h; y++ {
+					start := alpha.PixOffset(at.X, at.Y+y)
+					copy(b.frame.Atlas[off+y*w:off+(y+1)*w], alpha.Pix[start:start+w])
+				}
+			} else {
+				if mask == nil {
+					mask = image.Opaque
+				}
+				dst := &image.Alpha{Pix: b.frame.Atlas[off:], Stride: w, Rect: image.Rect(0, 0, w, h)}
+				draw.Draw(dst, dst.Rect, mask, at, draw.Src)
 			}
-			dst := &image.Alpha{Pix: b.frame.Atlas[off:], Stride: w, Rect: image.Rect(0, 0, w, h)}
-			draw.Draw(dst, dst.Rect, mask, at, draw.Src)
+			if shared != nil {
+				*shared = atlasGlyph{alpha, off}
+			}
 		}
 		box := Rect{float64(visible.Min.X), float64(visible.Min.Y), float64(w), float64(h)}
 		b.add(paintcmd.Command{Kind: paintcmd.Glyph, Box: physicalBox(box, 1), Clip: physicalClip(box, 1), Color: c, Offset: off, Stride: w, Rows: h})
@@ -266,4 +310,14 @@ func (p *Painter) path(bounds Rect, points []chartPoint, width, zero float64, c 
 		op.Vertices[i] = [2]float32{float32(v.x * p.scale), float32(v.y * p.scale)}
 	}
 	p.batch.add(op)
+}
+
+// Accelerated reports whether the current paint pass targets an accelerated
+// backend. It is false for CPU frames, including oversized frame fallbacks.
+func (p *Painter) Accelerated() bool {
+	if p.batch == nil {
+		return false
+	}
+	r, ok := p.batch.renderer.(interface{ Accelerated() bool })
+	return ok && r.Accelerated()
 }

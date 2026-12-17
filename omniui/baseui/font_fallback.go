@@ -44,7 +44,21 @@ var systemFallbackFont = sync.OnceValue(func() *opentype.Font {
 	return nil
 })
 
+type rasterKey struct {
+	ch   rune
+	x, y uint8
+}
+type rasterGlyph struct {
+	relative image.Rectangle
+	mask     *image.Alpha
+	advance  fixed.Int26_6
+	ok       bool
+}
+
 type fallbackFace struct {
+	glyphs      map[rasterKey]rasterGlyph
+	maskBytes   int
+	kerns       map[[2]rune]fixed.Int26_6
 	primary     font.Face
 	fallback    font.Face
 	size        float64
@@ -72,21 +86,61 @@ func (f *fallbackFace) face(r rune) font.Face {
 	return f.primary
 }
 func (f *fallbackFace) Glyph(dot fixed.Point26_6, r rune) (image.Rectangle, image.Image, image.Point, fixed.Int26_6, bool) {
-	return f.face(r).Glyph(dot, r)
+	// The rasterizer reuses its mask on the next call. Store owned coverage
+	// relative to the integer origin, preserving both subpixel coordinates.
+	origin := image.Pt(dot.X.Floor(), dot.Y.Floor())
+	key := rasterKey{r, uint8(dot.X & 63), uint8(dot.Y & 63)}
+	if hit, found := f.glyphs[key]; found {
+		return hit.relative.Add(origin), hit.mask, image.Point{}, hit.advance, hit.ok
+	}
+	rect, mask, at, advance, ok := f.face(r).Glyph(dot, r)
+	alpha, isAlpha := mask.(*image.Alpha)
+	w, h := rect.Dx(), rect.Dy()
+	if !isAlpha || w*h > 64<<10 || !(image.Rectangle{Min: at, Max: at.Add(rect.Size())}).In(alpha.Rect) {
+		return rect, mask, at, advance, ok
+	}
+	if f.glyphs == nil {
+		f.glyphs = make(map[rasterKey]rasterGlyph)
+	}
+	if len(f.glyphs) >= 2048 || f.maskBytes+w*h > 1<<20 {
+		clear(f.glyphs)
+		f.maskBytes = 0
+	}
+	owned := image.NewAlpha(image.Rect(0, 0, w, h))
+	for y := 0; y < h; y++ {
+		start := alpha.PixOffset(at.X, at.Y+y)
+		copy(owned.Pix[y*w:(y+1)*w], alpha.Pix[start:start+w])
+	}
+	f.maskBytes += len(owned.Pix)
+	f.glyphs[key] = rasterGlyph{rect.Sub(origin), owned, advance, ok}
+	return rect, owned, image.Point{}, advance, ok
 }
 func (f *fallbackFace) GlyphBounds(r rune) (fixed.Rectangle26_6, fixed.Int26_6, bool) {
 	return f.face(r).GlyphBounds(r)
 }
 func (f *fallbackFace) GlyphAdvance(r rune) (fixed.Int26_6, bool) { return f.face(r).GlyphAdvance(r) }
 func (f *fallbackFace) Kern(a, b rune) fixed.Int26_6 {
+	key := [2]rune{a, b}
+	if v, ok := f.kerns[key]; ok {
+		return v
+	}
 	first, second := f.face(a), f.face(b)
 	if first != second {
 		return 0
 	}
-	return first.Kern(a, b)
+	v := first.Kern(a, b)
+	if f.kerns == nil {
+		f.kerns = make(map[[2]rune]fixed.Int26_6)
+	}
+	if len(f.kerns) >= 2048 {
+		clear(f.kerns)
+	}
+	f.kerns[key] = v
+	return v
 }
 func (f *fallbackFace) Metrics() font.Metrics { return f.primary.Metrics() }
 func (f *fallbackFace) Close() error {
+	f.glyphs, f.kerns, f.maskBytes = nil, nil, 0
 	err := f.primary.Close()
 	if f.fallback != nil {
 		if e := f.fallback.Close(); err == nil {

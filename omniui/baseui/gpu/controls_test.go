@@ -176,3 +176,61 @@ func checkPathPixels(t *testing.T, d *Device) {
 		comparePixels(t, got, want, 1.5, false)
 	}
 }
+
+func TestDamageTracksBorrowedAtlasAndPaths(t *testing.T) {
+	var h damageHistory
+	f := paintcmd.Frame{Atlas: []byte{10, 0, 0, 0}, Commands: []paintcmd.Command{
+		{Kind: paintcmd.Glyph, Stride: 1, Rows: 1},
+		{Kind: paintcmd.Polyline, Vertices: [][2]float32{{1, 1}, {2, 2}}},
+	}}
+	tiles := []image.Rectangle{image.Rect(0, 0, 1, 1), image.Rect(2, 2, 3, 3)}
+	bounds := image.Rect(0, 0, 43, 44)
+	check := func(want image.Rectangle) {
+		t.Helper()
+		if got := h.update(bounds, f, tiles); got != want {
+			t.Fatalf("damage %v want %v", got, want)
+		}
+	}
+	check(bounds)
+	check(image.Rectangle{})
+	f.Atlas[0]++
+	check(image.Rect(0, 0, 16, 16))
+	f.Commands[1].Vertices[1][0]++
+	check(image.Rect(32, 32, 43, 44))
+	f.Commands = f.Commands[:1]
+	tiles = tiles[:1]
+	check(image.Rect(32, 32, 43, 44))
+	f.Background.R++
+	check(bounds)
+	bounds.Max.X++
+	check(bounds)
+}
+
+func TestCompactTileOffsets(t *testing.T) {
+	var compact = controlScratch{compact: true}
+	var plain controlScratch
+	for _, width := range []int{16, 240, 256, 257, 511, 1024, 91} {
+		f := paintcmd.Frame{}
+		for i := 0; i < width; i += 11 {
+			f.Commands = append(f.Commands, paintcmd.Command{Box: [4]float32{float32(i), 0, 7, 19}, Clip: [4]float32{0, 0, float32(width), 32}})
+		}
+		for _, s := range []*controlScratch{&plain, &compact} {
+			if err := s.pack(width, 32, f); err != nil {
+				t.Fatal(err)
+			}
+		}
+		offset := func(i int) float32 {
+			slot := compact.data[1+i/16]
+			return [4][4]float32{slot.Bounds, slot.Color, slot.Bottom, slot.Style}[(i/4)%4][i%4]
+		}
+		for i := range plain.tiles {
+			r := plain.data[1+i].Bounds
+			if offset(i) != r[0] || offset(i+1) != r[1] {
+				t.Fatal("mismatched tile", i, width)
+			}
+		}
+		if int(compact.data[0].Style[2]) != 1+(len(plain.tiles)+16)/16+2*len(f.Commands) {
+			t.Fatal("index table")
+		}
+	}
+}

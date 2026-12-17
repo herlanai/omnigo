@@ -1,15 +1,27 @@
+#ifndef TO_UINT
+#define TO_UINT(v) ((uint)(v))
+#define TO_FLOAT(v) ((float)(v))
+#endif
 // Shared Metal / OpenCL / HLSL control pass. All colors in [0,255].
 // Keep indices in float lanes, but bitcast the packed texture words.
 #define LANE(f,n) (((n)&8u) == 0u ? (((n)&4u) == 0u ? (f).bounds[(n)&3u] : (f).color[(n)&3u]) : (((n)&4u) == 0u ? (f).bottom[(n)&3u] : (f).style[(n)&3u]))
+#ifndef READ_WORD
+#define READ_WORD(n) ASUINT(LANE(fills[TO_UINT(fills[0].style.y)+(n)/16u],n))
+#endif
 #define UNIT(v) clamp((v),0.0f,1.0f)
 if (fills[0].style.x > 0.0f) {
     uint tile = 1u + (px / 16u) + (py / 16u) * ((frameWidth + 15u) / 16u);
+#ifdef COMPACT_TILE_OFFSETS
+    uint prevTile = tile - 1u;
+    float4 header = V4(LANE(fills[1u + prevTile/16u],prevTile),LANE(fills[1u + tile/16u],tile),fills[0].style.z,0.0f);
+#else
     float4 header = fills[tile].bounds;
+#endif
     float4 result = fills[0].color;
-    float2 pos = V2((float)px + 0.5f, (float)py + 0.5f);
-    for (uint j = (uint)header.x; j < (uint)header.y; ++j) {
-        Fill refs = fills[(uint)header.z + j/16u];
-        uint index = (uint)LANE(refs,j);
+    float2 pos = V2(TO_FLOAT(px) + 0.5f, TO_FLOAT(py) + 0.5f);
+    for (uint j = TO_UINT(header.x); j < TO_UINT(header.y); ++j) {
+        Fill refs = fills[TO_UINT(header.z) + j/16u];
+        uint index = TO_UINT(LANE(refs,j));
         Fill op = fills[index];
         float4 limits = op.bottom;
         float2 fraction = min(pos+0.5f,limits.zw)-max(pos-0.5f,limits.xy);
@@ -17,13 +29,13 @@ if (fills[0].style.x > 0.0f) {
         float coverage = fraction.x*fraction.y;
         float4 box = op.bounds;
         float4 ink = op.color;
-        uint kind = (uint)op.style.x;
+        uint kind = TO_UINT(op.style.x);
         float thickness = op.style.y;
         float2 localPos = pos-box.xy;
         bool premul = false;
         if (kind >= 6u) {
             float4 pathInfo = fills[index+1u].color;
-            uint first = (uint)pathInfo.x, countPath = (uint)pathInfo.y;
+            uint first = TO_UINT(pathInfo.x), countPath = TO_UINT(pathInfo.y);
             if (kind == 8u) {
                 bool inside=false;
                 float2 a = fills[first+countPath-1u].bounds.xy;
@@ -102,21 +114,18 @@ if (fills[0].style.x > 0.0f) {
                     float4 ranges = fills[index+1u].bottom;
                     float2 rel = pos-ranges.xy;
                     if (rel.x<0.0f || rel.y<0.0f || rel.x>=ranges.z || rel.y>=ranges.w) continue;
-                    uint baseWord = (uint)op.style.w+(uint)dims.x*(uint)dims.y;
-                    uint sx = baseWord+(uint)rel.x, sy = baseWord+(uint)ranges.z+(uint)rel.y;
-                    Fill xx = fills[(uint)fills[0].style.y+sx/16u];
-                    Fill yy = fills[(uint)fills[0].style.y+sy/16u];
-                    source = V2((float)ASUINT(LANE(xx,sx)),(float)ASUINT(LANE(yy,sy)));
+                    uint baseWord = TO_UINT(op.style.w)+TO_UINT(dims.x)*TO_UINT(dims.y);
+                    uint sx = baseWord+TO_UINT(rel.x), sy = baseWord+TO_UINT(ranges.z)+TO_UINT(rel.y);
+                    source = V2(TO_FLOAT(READ_WORD(sx)),TO_FLOAT(READ_WORD(sy)));
                 }
                 float2 uv = clamp(source,V2(0.0f,0.0f),dims-1.0f);
-                uint sampleID = (uint)uv.y*(uint)dims.x+(uint)uv.x;
-                uint wordID = (uint)op.style.w + (kind==4u ? sampleID/4u : sampleID);
-                Fill block = fills[(uint)fills[0].style.y+wordID/16u];
-                uint bits = ASUINT(LANE(block,wordID));
+                uint sampleID = TO_UINT(uv.y)*TO_UINT(dims.x)+TO_UINT(uv.x);
+                uint wordID = TO_UINT(op.style.w) + (kind==4u ? sampleID/4u : sampleID);
+                uint bits = READ_WORD(wordID);
                 if (kind==4u) {
-                    coverage *= (float)((bits >> (8u*(sampleID&3u))) & 255u)/255.0f;
+                    coverage *= TO_FLOAT((bits >> (8u*(sampleID&3u))) & 255u)/255.0f;
                 } else {
-                    ink = V4((float)(bits&255u),(float)((bits>>8u)&255u),(float)((bits>>16u)&255u),(float)(bits>>24u));
+                    ink = V4(TO_FLOAT(bits&255u),TO_FLOAT((bits>>8u)&255u),TO_FLOAT((bits>>16u)&255u),TO_FLOAT(bits>>24u));
                     premul=true;
                 }
             }

@@ -44,10 +44,17 @@ type Options struct {
 	// Return an empty rectangle when no editable control is focused.
 	TextInputRect func() image.Rectangle
 	Event         func(Event) error
-	Paint         func(width, height int) (*image.RGBA, error)
-	NextFrame     func() (time.Duration, bool)
-	Tick          func() error
-	Ready         func(*Window) error
+	// Direct allows Paint to return nil after native GPU presentation.
+	Direct bool
+	Paint  func(width, height int) (*image.RGBA, error)
+	// PaintTick optionally handles a timer-only frame without other damage.
+	PaintTick func(width, height int) (*image.RGBA, error)
+	// Idle runs once on the UI thread after IdleDelay without a paint.
+	IdleDelay time.Duration
+	Idle      func()
+	NextFrame func() (time.Duration, bool)
+	Tick      func() error
+	Ready     func(*Window) error
 	// Closing runs on the UI thread before the native window is destroyed, including Ready failure.
 	Closing     func()
 	ShouldClose func() bool

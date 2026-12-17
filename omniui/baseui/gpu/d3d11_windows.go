@@ -66,9 +66,13 @@ type d3dRenderer struct {
 	input, output           d3dBuffer
 }
 
-func (r *d3dRenderer) close() {
+func (r *d3dRenderer) trim() {
 	r.input.release()
 	r.output.release()
+	r.input, r.output = d3dBuffer{}, d3dBuffer{}
+}
+func (r *d3dRenderer) close() {
+	r.trim()
 	r.shader.release()
 	r.context.release()
 	r.device.release()
@@ -88,24 +92,24 @@ func openD3D11(driver uintptr) (*d3dRenderer, error) {
 		r.close()
 		return nil, err
 	}
+	if err := r.compile(compositeHLSL, &r.shader); err != nil {
+		r.close()
+		return nil, err
+	}
+	return r, nil
+}
+func (r *d3dRenderer) compile(source []byte, shader **d3dObject) error {
 	var code, diagnostics *d3dObject
 	entry, target := []byte("main\x00"), []byte("cs_5_0\x00")
-	hr, _, _ = compileShader.Call(uintptr(unsafe.Pointer(&compositeHLSL[0])), uintptr(len(compositeHLSL)), 0, 0, 0,
+	hr, _, _ := compileShader.Call(uintptr(unsafe.Pointer(&source[0])), uintptr(len(source)), 0, 0, 0,
 		uintptr(unsafe.Pointer(&entry[0])), uintptr(unsafe.Pointer(&target[0])), 0, 0,
 		uintptr(unsafe.Pointer(&code)), uintptr(unsafe.Pointer(&diagnostics)))
 	defer code.release()
 	defer diagnostics.release()
 	if err := d3dError("compile shader", hr); err != nil {
-		r.close()
-		return nil, err
+		return err
 	}
-	// ID3DBlob::GetBufferPointer, GetBufferSize
-	hr = r.device.call(18, code.call(3), code.call(4), 0, uintptr(unsafe.Pointer(&r.shader)))
-	if err := d3dError("create compute shader", hr); err != nil {
-		r.close()
-		return nil, err
-	}
-	return r, nil
+	return d3dError("create compute shader", r.device.call(18, code.call(3), code.call(4), 0, uintptr(unsafe.Pointer(shader))))
 }
 
 type bufferDesc struct {

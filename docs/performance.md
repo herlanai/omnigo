@@ -1,10 +1,10 @@
 # 性能与健壮性验收
 
-目前没有与参考框架的同工作负载对比，不能声称 100 倍提升。
+下列算法、离屏绘制和窗口测试的统计口径各自独立。
 
 ## 基准范围
 
-当前基准只测算法核心：
+以下微基准只测算法核心。
 
 baseui 新增 `BenchmarkMount100Controls`，测 100 控件的校验、快照与行列布局，不含窗口、GPU 或像素绘制。Go CPU 画廊是功能/视觉验证，不是性能对照。
 
@@ -174,3 +174,30 @@ Go 分配统计不计驱动或 GPU 常驻内存。该场景的耗时比约为 4.
 OMNIGO_TEST_CONTROL_GPU=1 CGO_ENABLED=0 go test -v -count=1 ./examples/control-showcase -run TestDashboardGPU
 OMNIGO_TEST_CONTROL_GPU=1 CGO_ENABLED=0 go test -run '^$' -bench '^BenchmarkDashboardRender2x$' -benchmem -count=5 ./examples/control-showcase
 ```
+
+## 2026-12-18 静态富文本
+
+```sh
+CGO_ENABLED=0 go test ./omniui/baseui -run '^$' -bench '^BenchmarkRichPaint$' -benchmem -count=5
+```
+
+[富文本命令微基准](benchmarks/rich-paint-2026-12-18.txt)在 Apple M2 Max 上用 Go 1.26.6、CGO_ENABLED=0 运行五次。相同布局、2× 缩放、256 组标题和段落，预热后重新生成命令的中位数为 58.15 µs，允许复用为 0.387 µs。每次分配由 472 B 降至 456 B。此测试使用空渲染器，没有 Markdown 解析、GPU 提交、应用事件调度或窗口采样。自定义画布仍逐帧调用。重挂载、主题变化、滚动和缩放会使旧命令失效。
+
+## 2026-12-18 编辑器
+
+编辑器用有序的括号位置索引支持双向查找，删除旧的逐行宽度估算数组，沿用实际字体测量。按行数预留可视行空间，不换行时跳过额外的字体构造。以下数据是同一台 Apple M2 Max 上 OmniGo 修改前后的 Go 微基准，每组执行三次，每次五次迭代，表内为中位数。计时覆盖构建和测量，不包含 macOS 窗口呈现。
+
+| 负载 | 修改前耗时 | 修改后耗时 | 修改前分配 | 修改后分配 |
+| --- | ---: | ---: | ---: | ---: |
+| 10 万行 Go 代码，单字符替换 | 22.94 ms | 16.78 ms | 49.28 MB | 24.21 MB |
+| 10 万行不同文本，首次构建 | 39.87 ms | 38.02 ms | 57.65 MB | 40.32 MB |
+
+这两项分配量使用十进制 MB。极短的热构建样本波动较大，例如不换行的热构建中位数由 5.58 µs 升至 8.08 µs，不能据此推断所有编辑操作都变快。完整的[修改前数据](benchmarks/editor-before-2026-12-18.txt)和[修改后数据](benchmarks/editor-after-2026-12-18.txt)保留了每次测量。
+
+```sh
+CGO_ENABLED=0 go test ./omniui/baseui -run '^$' -bench '^(BenchmarkEditor100K|BenchmarkEditor100KEdit|BenchmarkEditorUnique100KCold)$' -benchmem -benchtime=5x -count=3
+```
+
+## 2026-12-18 窗口内存
+
+Metal 直呈按需分配 CPU 帧缓冲。对于 960 × 600 点的 2× 窗口，省去一份 1920 × 1200 的 RGBA 数组可减少约 8.79 MiB 的 Go 堆分配。原生 Metal 测试覆盖了直呈、截图和位图回退。内置 Inter 字体直接解析嵌入字节，省去所用字重的堆副本。实际进程驻留内存还受系统框架、驱动和物理页分配影响。

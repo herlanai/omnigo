@@ -8,6 +8,7 @@ import (
 	"log"
 	"runtime"
 	"structs"
+	"sync"
 	"time"
 	"unsafe"
 
@@ -48,6 +49,10 @@ type window struct {
 	access          map[string]objc.ID
 	accessRoots     []objc.ID
 	accessFocus     string
+	accessOrder     []*accessEntry
+	accessState     []ui.Accessibility
+	accessRevision  uint64
+	accessValues    []objc.ID
 	accessSelection ui.TextRange
 	imeFocus        string
 	discardingText  bool
@@ -57,10 +62,21 @@ type window struct {
 	web             *embeddedWeb
 	native, view    objc.ID
 	surface         *ui.Surface
+	renderer        *rendererSession
+	metalLayer      objc.ID
+	displayLink     objc.ID
+	lastTick        time.Time
+	layerSize       size
+	layerScale      float64
+	direct          bool
+	idle            *time.Timer
+	idleDeadline    time.Time
 	content         ContentWindowOptions
 	start           time.Time
 	timer           *time.Timer
-	frameToken      uint64
+	frameDeadline   time.Time
+	pendingMount    bool
+	cadence         frameCadence
 }
 
 var frames frameRenderer
@@ -68,7 +84,16 @@ var frames frameRenderer
 var windows = map[objc.ID]*window{}
 var byName = map[string]*window{}
 
-func sel(v string) objc.SEL { return objc.RegisterName(v) }
+var selectors sync.Map
+
+func sel(v string) objc.SEL {
+	if cached, ok := selectors.Load(v); ok {
+		return cached.(objc.SEL)
+	}
+	value := objc.RegisterName(v)
+	selectors.Store(v, value)
+	return value
+}
 func stringID(v string) objc.ID {
 	return objc.ID(objc.GetClass("NSString")).Send(sel("stringWithUTF8String:"), v)
 }
@@ -165,7 +190,11 @@ func runNative(ctx context.Context, options Options) error {
 				if w == nil {
 					return
 				}
-				w.surface.Advance(time.Since(w.start))
+				if kind == "move" && w.displayLink != 0 && w.content.AnimationFrame != nil {
+					w.surface.AdvanceForInput(time.Since(w.start))
+				} else {
+					w.surface.Advance(time.Since(w.start))
+				}
 				p := objc.Send[point](event, sel("locationInWindow"))
 				button, clicks := 0, 0
 				// Tracking events (entered/exited) do not implement mouse-click accessors.
@@ -211,7 +240,12 @@ func runNative(ctx context.Context, options Options) error {
 				if w == nil {
 					return
 				}
-				w.surface.Advance(time.Since(w.start))
+				canCoalesce := up && w.displayLink != 0 && w.surface.Focused() == ""
+				if canCoalesce {
+					w.surface.AdvanceForInput(time.Since(w.start))
+				} else {
+					w.surface.Advance(time.Since(w.start))
+				}
 				code := uint16(event.Send(sel("keyCode")))
 				flags := uint64(event.Send(sel("modifierFlags")))
 				key := map[uint16]string{36: "Enter", 48: "Tab", 49: "Space", 51: "Backspace", 53: "Escape", 115: "Home", 116: "PageUp", 117: "Delete", 119: "End", 121: "PageDown", 123: "Left", 124: "Right", 125: "Down", 126: "Up", 109: "F10"}[code]
@@ -261,8 +295,11 @@ func runNative(ctx context.Context, options Options) error {
 						return
 					}
 				}
+				handled := false
 				if key != "" {
-					if err := w.key(ui.KeyEvent{Key: key, Up: up, Shift: flags&(1<<17) != 0, Command: cmd, Ctrl: flags&(1<<18) != 0, Alt: flags&(1<<19) != 0, Super: cmd, Repeat: event.Send(sel("isARepeat")) != 0}); err != nil {
+					var err error
+					handled, err = w.dispatchKey(ui.KeyEvent{Key: key, Up: up, Shift: flags&(1<<17) != 0, Command: cmd, Ctrl: flags&(1<<18) != 0, Alt: flags&(1<<19) != 0, Super: cmd, Repeat: event.Send(sel("isARepeat")) != 0})
+					if err != nil {
 						log.Print(err)
 					}
 				}
@@ -273,7 +310,18 @@ func runNative(ctx context.Context, options Options) error {
 						log.Print(err)
 					}
 				}
-				if w.content.HandleKey != nil || w.surface.TakeDirty() {
+				if windows[id] != w {
+					return
+				}
+				dirty := w.surface.TakeDirty()
+				if canCoalesce && !handled && !dirty && w.displayLink != 0 {
+					// A non-consuming application handler may still have
+					// updated its model. Rebuild on the pending display tick
+					// instead of presenting twice for the same keystroke.
+					w.pendingMount = w.pendingMount || w.content.HandleKey != nil
+					return
+				}
+				if handled || w.content.HandleKey != nil || dirty {
 					repaint(w)
 				}
 			})
@@ -304,6 +352,16 @@ func runNative(ctx context.Context, options Options) error {
 		return err
 	}
 	viewClass, err := objc.RegisterClass("OmniGoUIAppCanvas", objc.GetClass("NSImageView"), []*objc.Protocol{objc.GetProtocol("NSTextInputClient")}, nil, append([]objc.MethodDef{
+		{Cmd: sel("omniDisplayTick:"), Fn: func(id objc.ID, _ objc.SEL, link objc.ID) {
+			guard(func() {
+				if w := windows[id]; w != nil && w.displayLink == link {
+					w.lastTick = time.Now()
+					if err := paintFrame(w, h, true); err != nil {
+						log.Printf("host animation: %v", err)
+					}
+				}
+			})
+		}},
 		{Cmd: sel("layout"), Fn: func(id objc.ID, cmd objc.SEL) {
 			id.SendSuper(cmd)
 			if w := windows[id]; w != nil {
@@ -370,10 +428,18 @@ func runNative(ctx context.Context, options Options) error {
 							w.timer.Stop()
 							w.timer = nil
 						}
-						w.frameToken++
+						w.frameDeadline = time.Time{}
+						w.stopDisplayLink()
 						w.cancel()
 						closeNativeText(w)
 						closeAccessibility(w)
+						if w.idle != nil {
+							w.idle.Stop()
+						}
+						if w.metalLayer != 0 {
+							w.metalLayer.Send(sel("removeFromSuperlayer"))
+							w.metalLayer = 0
+						}
 						guard(w.content.close)
 						_ = w.surface.Close()
 						if w.web != nil {
@@ -530,8 +596,8 @@ func runNative(ctx context.Context, options Options) error {
 			content.close()
 			return err
 		}
-		surface.SetRenderer(content.Renderer)
 		w.width, w.height, w.surface = viewWidth, viewHeight, surface
+		w.accessRevision = 0
 		surface.SetNativeSelectPresenter(func(items []ui.MenuItem, x, y float64) bool { return w.presentContextMenu(items, x, y, h) })
 		if content.NativeContextMenus {
 			surface.SetContextMenuPresenter(func(items []ui.MenuItem, x, y float64) bool { return w.presentContextMenu(items, x, y, h) })
@@ -580,6 +646,7 @@ func runNative(ctx context.Context, options Options) error {
 				content.WebView.OnReady(web)
 			}
 		}
+		w.renderer = w.content.configureRenderer(surface, openWindowGPU)
 		windows[w.view] = w
 		byName[name] = w
 		if err := paint(w, h); err != nil {
@@ -638,7 +705,14 @@ func runNative(ctx context.Context, options Options) error {
 	}
 	return nil
 }
-func paint(w *window, h *Controller) error {
+func paint(w *window, h *Controller) error { return paintFrame(w, h, false) }
+
+func paintFrame(w *window, h *Controller, animation bool) error {
+	began := time.Now()
+	if w.pendingMount {
+		animation = false
+		w.pendingMount = false
+	}
 	if w.content.TitleBarHidden != nil {
 		if hidden := w.content.TitleBarHidden(); w.titlebarHidden != hidden {
 			w.setTitlebarHidden(hidden)
@@ -647,10 +721,8 @@ func paint(w *window, h *Controller) error {
 	w.layoutWindowButtons()
 	if w.timer != nil {
 		w.timer.Stop()
-		w.timer = nil
+		w.frameDeadline = time.Time{}
 	}
-	w.frameToken++
-	token := w.frameToken
 	if w.content.BeforeRender != nil {
 		if err := w.content.BeforeRender(w.surface); err != nil {
 			return err
@@ -661,50 +733,81 @@ func paint(w *window, h *Controller) error {
 	if windows[w.view] != w {
 		return nil
 	}
-	view := w.content.View()
-	if windows[w.view] != w {
-		return nil
-	}
-	if err := w.surface.Mount(view); err != nil {
-		return err
-	}
-	if w.content.AfterMount != nil {
-		w.content.AfterMount(w.surface)
+	if animation && w.content.AnimationFrame != nil {
+		if err := w.content.AnimationFrame(w.surface); err != nil {
+			return err
+		}
 		if windows[w.view] != w {
 			return nil
+		}
+	} else {
+		view := w.content.View()
+		if windows[w.view] != w {
+			return nil
+		}
+		if err := w.surface.Mount(view); err != nil {
+			return err
+		}
+		if w.content.AfterMount != nil {
+			w.content.AfterMount(w.surface)
+			if windows[w.view] != w {
+				return nil
+			}
 		}
 	}
 	w.surface.Advance(time.Since(w.start))
 	syncNativeInputFocus(w)
 	w.surface.SyncNativeViews()
 	syncAccessibility(w)
-	scale := objc.Send[float64](w.native, sel("backingScaleFactor"))
-	frame, err := frames.pixels(w.surface, w.width, w.height, scale)
-	if err != nil {
+	scale := windowDouble()(w.native, sel("backingScaleFactor"))
+	if err := w.presentControls(scale, h); err != nil {
 		return err
 	}
-	image, err := newFrameImage(frame, w.width, w.height)
-	if err != nil {
-		return err
-	}
-
-	w.view.Send(sel("setImage:"), image)
-	image.Send(sel("release"))
 	// The presented frame reflects every pending change; future events start
 	// from a clean slate so no-op input can skip the whole pipeline.
 	w.surface.TakeDirty()
-	w.view.Send(sel("inputContext")).Send(sel("invalidateCharacterCoordinates"))
-	if delay, scheduled := w.surface.NextWakeup(); scheduled && w.native.Send(sel("isVisible")) != 0 && w.native.Send(sel("isMiniaturized")) == 0 {
+	if w.imeFocus != "" {
+		w.view.Send(sel("inputContext")).Send(sel("invalidateCharacterCoordinates"))
+	}
+	if windows[w.view] != w {
+		return nil
+	}
+	visible := w.visibleForPaint()
+	var delay time.Duration
+	var scheduled bool
+	if visible && w.surface.NeedsAnimation() && w.startDisplayLink() {
+		// AppKit can suspend a link on display changes or occlusion. Keep
+		// one bounded fallback deadline, cancelled by the next real tick.
+		period := w.framePeriod()
+		interval := w.cadence.delay(began, time.Now(), period)
+		if !w.lastTick.IsZero() && began.Sub(w.lastTick) < period {
+			interval = 2 * period
+		}
+		delay, scheduled = w.surface.NextWakeupForFrame(interval)
+	} else {
+		w.stopDisplayLink()
+		if visible {
+			delay, scheduled = w.surface.NextWakeupForFrame(w.cadence.delay(began, time.Now(), w.framePeriod()))
+		}
+	}
+	if scheduled {
+		w.frameDeadline = time.Now().Add(delay)
+		if w.timer != nil {
+			w.timer.Reset(delay)
+			return nil
+		}
 		w.timer = time.AfterFunc(delay, func() {
 			_, err := h.post(h.ctx, func() error {
-				if token != w.frameToken {
+				// Reset can race a previously queued delivery. Only the UI
+				// thread consumes the current deadline, at most once.
+				if windows[w.view] != w || w.frameDeadline.IsZero() || time.Now().Before(w.frameDeadline) {
 					return nil
 				}
-				w.timer = nil
-				if windows[w.view] != w || w.native.Send(sel("isVisible")) == 0 || w.native.Send(sel("isMiniaturized")) != 0 {
+				w.frameDeadline = time.Time{}
+				if !w.visibleForPaint() {
 					return nil
 				}
-				return paint(w, h)
+				return paintFrame(w, h, w.surface.NeedsAnimation())
 			})
 			if err != nil && h.ctx.Err() == nil {
 				log.Printf("host animation scheduling: %v", err)

@@ -29,7 +29,7 @@ OmniGo 是一个正在积极开发的 Go 桌面应用框架。通过声明式配
 | **原生与 Web 两条路径** | 选择 Go 内容窗口，或通过 OmniWeb 将 Web 前端连接到 Go 服务。 |
 | **生命周期托管** | 注册后台服务，统一取消、等待和清理；后台结果经调度回到 UI。 |
 | **按需扩展** | 选择 Markdown、终端、数据库、浏览器等可选插件，按各插件的实现范围使用。 |
-| **可检查的性能** | Go 控件默认使用 CPU，可选 [GPU 控件后端](omniui/baseui/gpu)，macOS 提交 RGBA；提供基准与原生验证入口。 |
+| **可检查的性能** | 桌面 Go 窗口默认启用 [GPU 加速](omniui/baseui/gpu)，优先使用 Metal、DXGI 或 EGL 直呈，设备不可用时回退 CPU。提供[性能基准](docs/performance.md)。 |
 
 [窗口状态、异步任务与测试](docs/window-state.md) · [类型化信号和派生值缓存](omniui/state) · [无窗口交互测试](apptest/window_test.go)
 

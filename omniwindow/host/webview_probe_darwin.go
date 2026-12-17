@@ -48,22 +48,20 @@ func CheckEmbeddedWeb() error {
 		event := objc.ID(objc.GetClass("NSEvent")).Send(sel("otherEventWithType:location:modifierFlags:timestamp:windowNumber:context:subtype:data1:data2:"), uint64(15), point{}, uint64(0), float64(0), int64(0), objc.ID(0), int16(0), int64(0), int64(0))
 		app.Send(sel("postEvent:atStart:"), event, true)
 	}
-	completion := objc.NewBlock(func(_ objc.Block, value objc.ID, jsError objc.ID) {
-		if jsError != 0 {
-			result = fmt.Errorf("native JavaScript failed")
-		} else if value == 0 {
-			result = fmt.Errorf("empty JavaScript result")
+	var page WebPageController = web
+	if page.LoadURL("file:///invalid") == nil {
+		return fmt.Errorf("accepted local URL")
+	}
+	completion := func(value any, err error) {
+		if err != nil {
+			result = err
+		} else if value != "OmniGo WebView probe:Native input" || page.Navigation().Title != "OmniGo WebView probe" {
+			result = fmt.Errorf("unexpected WebKit state: %v, %v", value, page.Navigation())
 		} else {
-			got := objc.Send[string](value, sel("UTF8String"))
-			if got != "OmniGo WebView probe:Native input" {
-				result = fmt.Errorf("unexpected document result: %q", got)
-			} else {
-				loaded = true
-			}
+			loaded = true
 		}
 		stop()
-	})
-	defer completion.Release()
+	}
 	cls, err := objc.RegisterClass("OmniEmbeddedWebProbe", objc.GetClass("NSObject"), nil, nil, []objc.MethodDef{
 		{Cmd: sel("webView:didFinishNavigation:"), Fn: func(_ objc.ID, _ objc.SEL, v objc.ID, _ objc.ID) {
 			if v.Send(sel("superview")) != web.container {
@@ -71,7 +69,7 @@ func CheckEmbeddedWeb() error {
 				stop()
 				return
 			}
-			v.Send(sel("evaluateJavaScript:completionHandler:"), stringID("document.title + ':' + document.querySelector('input').value"), completion)
+			page.Evaluate("document.title + ':' + document.querySelector('input').value", completion)
 		}},
 		{Cmd: sel("webView:didFailProvisionalNavigation:withError:"), Fn: func(objc.ID, objc.SEL, objc.ID, objc.ID, objc.ID) {
 			result = fmt.Errorf("native WebKit load failed")
@@ -85,8 +83,11 @@ func CheckEmbeddedWeb() error {
 	defer delegate.Send(sel("release"))
 	web.web.Send(sel("setNavigationDelegate:"), delegate)
 	defer web.web.Send(sel("setNavigationDelegate:"), objc.ID(0))
-	web.HTML("<!doctype html><title>OmniGo WebView probe</title><input value='Native input'><p>Embedded WebKit is active.</p>")
+	page.LoadHTML("<!doctype html><title>OmniGo WebView probe</title><input value='Native input'><p>Embedded WebKit is active.</p>")
 	window.Send(sel("makeKeyAndOrderFront:"), objc.ID(0))
+	if err := probeWebLayer(parent, surface, web); err != nil {
+		return err
+	}
 	app.Send(sel("run"))
 	if result != nil {
 		return result
@@ -94,12 +95,54 @@ func CheckEmbeddedWeb() error {
 	if !loaded {
 		return fmt.Errorf("native navigation callback missing")
 	}
+	page.Stop()
 	if err = surface.Mount(ui.Text("other", "unmounted")); err != nil {
 		return err
 	}
 	surface.SyncNativeViews()
 	if web.container.Send(sel("isHidden")) == 0 {
 		return fmt.Errorf("unmounted web view remained visible")
+	}
+	cancelled := 0
+	page.Evaluate("document.title", func(_ any, err error) {
+		if err != nil {
+			cancelled++
+		}
+	})
+	web.Close()
+	if cancelled != 1 {
+		return fmt.Errorf("pending script was not cancelled")
+	}
+	return nil
+}
+
+func probeWebLayer(parent objc.ID, s *ui.Surface, web *embeddedWeb) error {
+	w := &window{view: parent, width: width, height: height, surface: s}
+	w.renderer = w.content.configureRenderer(s, openWindowGPU)
+	defer w.content.close()
+	if w.renderer == nil || w.renderer.device == nil {
+		return nil
+	}
+	windows[parent] = w
+	defer delete(windows, parent)
+	defer func() {
+		if w.idle != nil {
+			w.idle.Stop()
+		}
+		if w.metalLayer != 0 {
+			w.metalLayer.Send(sel("removeFromSuperlayer"))
+		}
+	}()
+	if err := w.presentControls(1, &Controller{}); err != nil {
+		return err
+	}
+	if w.metalLayer == 0 || w.metalLayer.Send(sel("isHidden")) != 0 || parent.Send(sel("image")) != 0 {
+		return fmt.Errorf("expected direct Metal presentation")
+	}
+	objc.ID(objc.GetClass("CATransaction")).Send(sel("flush"))
+	layers := parent.Send(sel("layer")).Send(sel("sublayers"))
+	if layers.Send(sel("firstObject")) != w.metalLayer || web.container.Send(sel("layer")).Send(sel("superlayer")) != parent.Send(sel("layer")) {
+		return fmt.Errorf("WebKit is not above Metal")
 	}
 	return nil
 }

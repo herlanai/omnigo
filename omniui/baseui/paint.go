@@ -19,6 +19,7 @@ import (
 // Painter is a clipped drawing context, also usable by Go-only extensions.
 // Coordinates are logical pixels; RenderScaled maps them to physical pixels.
 type Painter struct {
+	surface *Surface
 	batch   *paintBatch
 	image   *image.RGBA
 	clip    Rect
@@ -238,7 +239,7 @@ func (s *Surface) Render() (*image.RGBA, error) { return s.RenderScaled(1, nil) 
 // theme.FontSize*scale and remains caller-owned. Custom-font surfaces require
 // this face for scales other than 1; the default font is scaled automatically.
 func (s *Surface) RenderScaled(scale float64, suppliedFace font.Face) (*image.RGBA, error) {
-	return s.renderScaled(scale, suppliedFace, nil)
+	return s.renderScaled(scale, suppliedFace, nil, false)
 }
 
 // RenderScaledInto redraws into a caller-owned, tightly packed RGBA frame with
@@ -250,11 +251,19 @@ func (s *Surface) RenderScaledInto(dst *image.RGBA, scale float64, suppliedFace 
 	if dst == nil {
 		return errors.New("baseui: nil render target")
 	}
-	_, err := s.renderScaled(scale, suppliedFace, dst)
+	_, err := s.renderScaled(scale, suppliedFace, dst, false)
 	return err
 }
 
-func (s *Surface) renderScaled(scale float64, suppliedFace font.Face, img *image.RGBA) (*image.RGBA, error) {
+// RenderWindow paints to the active native target without reserving a CPU
+// framebuffer. A nil image indicates direct presentation. If no such target
+// is bound, the returned image contains the fallback pixels. Call only on the
+// owning UI goroutine. Use RenderScaled for independent offscreen images.
+func (s *Surface) RenderWindow(scale float64) (*image.RGBA, error) {
+	return s.renderScaled(scale, nil, nil, true)
+}
+
+func (s *Surface) renderScaled(scale float64, suppliedFace font.Face, img *image.RGBA, window bool) (*image.RGBA, error) {
 	if s.closed {
 		return nil, errors.New("baseui: closed surface")
 	}
@@ -278,22 +287,37 @@ func (s *Surface) renderScaled(scale float64, suppliedFace font.Face, img *image
 			face = s.rasterFace(textFaceKey{size: s.theme.FontSize, family: s.theme.FontFamily}, scale)
 		}
 	}
-	if img == nil {
-		img = image.NewRGBA(image.Rect(0, 0, int(w), int(h)))
-	}
 	var batch *paintBatch
+	var prior richPaintRun
 	// Decide before painting so a high-DPI resize never repeats Canvas callbacks.
 	renderer := s.renderer
 	if bounded, ok := renderer.(interface{ SupportsControlSize(width, height int) bool }); ok && !bounded.SupportsControlSize(int(w), int(h)) {
 		renderer = nil
 	}
+	if img == nil {
+		bounds := image.Rect(0, 0, int(w), int(h))
+		if target, ok := renderer.(interface{ DirectWindowActive() bool }); window && ok && target.DirectWindowActive() {
+			img = &image.RGBA{Rect: bounds, Stride: 4 * int(w)}
+		} else {
+			img = image.NewRGBA(bounds)
+		}
+	}
 	if renderer != nil {
-		batch = &paintBatch{renderer: renderer, dst: img}
+		batch = &paintBatch{renderer: renderer, dst: img, glyphs: s.glyphScratch}
+		s.glyphScratch = nil
 		batch.frame = s.renderScratch
+		prior, s.richScratch = s.richScratch, richPaintRun{}
 		s.renderScratch = paintcmd.Frame{}
 		defer func() {
 			clear(batch.frame.Commands)
 			if !s.closed && s.renderer != nil && cap(batch.frame.Atlas) <= 8<<20 {
+				if batch.glyphs != nil {
+					clear(batch.glyphs[:])
+					s.glyphScratch = batch.glyphs
+				}
+				if batch.resume && batch.err == nil && batch.rich.revision == s.accessRevision {
+					s.richScratch = batch.rich
+				}
 				s.renderScratch = paintcmd.Frame{Commands: batch.frame.Commands[:0], Atlas: batch.frame.Atlas[:0]}
 			}
 		}()
@@ -301,10 +325,27 @@ func (s *Surface) renderScaled(scale float64, suppliedFace font.Face, img *image
 	} else {
 		draw.Draw(img, img.Bounds(), image.NewUniform(s.theme.Background), image.Point{}, draw.Src)
 	}
-	for _, entry := range s.entries {
+	// Each Painter is borrowed only until its drawing callback returns.
+	var p Painter
+	// A styled face changes only this draw call. Borrow one scratch copy
+	// per render, including when nested renders run inside callbacks.
+	var styled *Surface
+	for i := 0; i < len(s.entries); i++ {
+		entry := s.entries[i]
+		if batch != nil && !batch.barrierSeen {
+			if batch.rich.end == i && i > 0 {
+				batch.finishRichRun()
+			}
+			if entry.element.cullPaint && batch.rich.end == 0 && len(batch.frame.Atlas) == 0 {
+				if end := s.beginRichRun(batch, prior, i, scale); end > i {
+					i = end - 1
+					continue
+				}
+			}
+		}
 		// Ordinary clipped controls cannot contribute pixels. Preserve callbacks,
 		// overlays and focus decoration whose ink can extend outside their box.
-		if (entry.clip.W <= 0 || entry.clip.H <= 0) && !overlay(entry.element) && entry.element.paint == nil && !(s.focusVisible && s.within(s.focus, entry.element.id)) {
+		if (entry.clip.W <= 0 || entry.clip.H <= 0) && !overlay(entry.element) && (entry.element.paint == nil || entry.element.cullPaint && entry.element.surfacePainter == nil) && !(s.focusVisible && s.within(s.focus, entry.element.id)) {
 			continue
 		}
 		if entry.element.kind == ModalKind && !entry.element.passive {
@@ -340,22 +381,37 @@ func (s *Surface) renderScaled(scale float64, suppliedFace font.Face, img *image
 				entryFace = s.rasterFace(key, scale)
 			}
 		}
-		p := Painter{batch: batch, image: img, clip: entry.clip, face: entryFace, now: s.now, theme: s.theme, scale: scale, focused: !s.inactive && s.focus == entry.element.id}
-		if err := guarded(func() { s.drawElement(&p, entry) }); err != nil {
+		p = Painter{surface: s, batch: batch, image: img, clip: entry.clip, face: entryFace, now: s.now, theme: s.theme, scale: scale, focused: !s.inactive && s.focus == entry.element.id}
+		target := s
+		if metrics := s.elementFace(entry.element); metrics != s.face {
+			if styled == nil {
+				styled = new(Surface)
+			}
+			*styled = *s
+			styled.face = metrics
+			target = styled
+		}
+		if err := guarded(func() { target.drawElement(&p, entry) }); err != nil {
 			return nil, err
 		}
 	}
 	if batch != nil {
+		if batch.rich.end == len(s.entries) {
+			batch.finishRichRun()
+		}
+		batch.frame.Final = true
 		if err := batch.flush(); err != nil {
 			return nil, err
 		}
+	}
+	if img.Pix == nil {
+		return nil, nil
 	}
 	return img, nil
 }
 
 func (s *Surface) drawElement(p *Painter, item entry) {
 	e, r, t := item.element, item.bounds, s.theme
-	s = s.textSurface(e)
 	if e.otpLength > 0 {
 		s.drawOTP(p, item)
 		return
@@ -371,7 +427,7 @@ func (s *Surface) drawElement(p *Painter, item entry) {
 	if e.textColor != nil {
 		fg = *e.textColor
 	}
-	for ancestor := e.id; ancestor != ""; {
+	for ancestor := e.id; len(s.hoverCandidates) > 0 && ancestor != ""; {
 		a := s.entries[s.index[ancestor]]
 		if a.element.hoverOptions != nil && a.element.hoverOptions.tooltip {
 			fg, bg, border = t.Background, t.Text, t.Text
@@ -515,7 +571,11 @@ func (s *Surface) drawElement(p *Painter, item entry) {
 		if e.role == "note" {
 			fg = t.MutedText
 		}
-		lines := s.textLines(e, max(0, r.W-e.textIndent))
+		one := [1]string{e.text}
+		lines := one[:]
+		if e.wrap || strings.Contains(e.text, "\n") {
+			lines = s.textLines(e, max(0, r.W-e.textIndent))
+		}
 		top := r.Y
 		if e.height > 0 {
 			top += max(0, (r.H-s.lineHeight()*float64(len(lines)))/2)

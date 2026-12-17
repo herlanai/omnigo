@@ -48,6 +48,29 @@ WebView 模板直接编辑 `app/web/index.html`，示例为本地便笺交互。
 若采用 React/TypeScript 构建，把输出放到该嵌入目录，在 `before` 中添加构建命令，
 并将 `toolchain` 设为 `web`。RPC 必须使用框架的标准 SDK，参见 [OmniWeb](omniweb.md)。
 
+### Go 布局中的内嵌网页（macOS）
+
+在 `host.WebViewOptions.OnReady` 内通过 `controller, ok := page.(host.WebPageController)`
+取得扩展控制器。检查 `ok` 后将控制器保存在窗口状态中，供 UI 回调使用。OnReady 表示
+控制器可用，页面可能仍在加载。调用 `Navigation()` 获取 URL、标题、加载进度与前进后退状态。
+`LoadURL` 接收绝对 HTTP(S) 地址，`Stop` 停止加载，`Reload` 重新加载。
+
+页面加载后，可在按钮回调中读取文档标题：
+
+```go
+controller.Evaluate("document.title", func(value any, err error) {
+    if err != nil {
+        log.Print(err)
+        return
+    }
+    log.Print(value)
+})
+```
+
+只传入应用自身的脚本，避免拼接外部输入。回调在 UI 线程返回 JSON 兼容值或错误。
+窗口关闭时，未完成的调用收到取消错误。关闭后请丢弃控制器。该能力限于内嵌 WKWebView，
+不会向网页开放 Go 服务。
+
 ## 浏览器
 
 ```sh

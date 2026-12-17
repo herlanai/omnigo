@@ -201,14 +201,18 @@ func (s *Surface) dismissHover() bool {
 // frame. The host should schedule one callback, Advance its clock, and redraw.
 // A false result means no timer is needed. Behavioral delays remain enabled
 // under ReduceMotion; hidden/unmounted hover overlays schedule nothing.
-func (s *Surface) NextWakeup() (time.Duration, bool) {
+func (s *Surface) NextWakeup() (time.Duration, bool) { return s.NextWakeupForFrame(time.Second / 60) }
+
+// NextWakeupForFrame applies the host display cadence only to animation,
+// preserving earlier hover, notification and text cursor deadlines.
+func (s *Surface) NextWakeupForFrame(interval time.Duration) (time.Duration, bool) {
 	if s.closed {
 		return 0, false
 	}
 	delay := time.Duration(0)
 	scheduled := false
 	if s.NeedsAnimation() {
-		delay = time.Second / 60
+		delay = max(time.Millisecond, interval)
 		scheduled = true
 	}
 	if interval := s.focusInterval(); interval > 0 {

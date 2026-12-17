@@ -37,7 +37,13 @@ type Command struct {
 	Samples              image.Rectangle
 }
 
+// StaticRun is an immutable identity for commands [First,Limit) and the
+// atlas bytes they refer to. A new identity is required on any change.
+type StaticRun struct{ First, Limit int }
+
 type Frame struct {
+	Static     *StaticRun
+	Final      bool // final submission, never a Snapshot or CPU barrier
 	Background color.RGBA
 	Commands   []Command
 	// Packed premultiplied RGBA bytes for images, one alpha byte per glyph sample.

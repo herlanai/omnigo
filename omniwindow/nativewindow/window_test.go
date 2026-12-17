@@ -117,3 +117,49 @@ func TestUTF16Input(t *testing.T) {
 		t.Fatal("invalid UTF-16 handling")
 	}
 }
+
+func TestIdleTrimsOnceWithoutPainting(t *testing.T) {
+	b := &fakeBackend{}
+	calls := 0
+	w, err := New(Options{IdleDelay: 30 * time.Second, Idle: func() { calls++ }, Paint: func(width, height int) (*image.RGBA, error) {
+		return image.NewRGBA(image.Rect(0, 0, width, height)), nil
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.driver = b
+	w.frame = frameState{width: 64, height: 64, dirty: true}
+	now := time.Unix(10, 0)
+	for _, sec := range []int{0, 20, 30, 50, 80} {
+		if sec == 20 {
+			w.frame.dirty = true
+		}
+		if err := w.renderFrame(now.Add(time.Duration(sec) * time.Second)); err != nil {
+			t.Fatal(err)
+		}
+		if sec == 30 && w.frameTimeout(now.Add(30*time.Second)) != 20000 {
+			t.Fatal("idle deadline not refreshed")
+		}
+	}
+	if b.frames != 2 || calls != 1 || w.frameTimeout(now.Add(80*time.Second)) != -1 {
+		t.Fatal(b.frames, calls)
+	}
+}
+
+func TestFrameTickPreservesInputDamage(t *testing.T) {
+	now := time.Unix(1, 0)
+	var full, ticks int
+	w := Window{frame: frameState{width: 50, height: 50}, options: Options{Direct: true,
+		Paint:     func(int, int) (*image.RGBA, error) { full++; return nil, nil },
+		PaintTick: func(int, int) (*image.RGBA, error) { ticks++; return nil, nil }}}
+	for _, dirty := range []bool{false, true, false} {
+		w.frame.dirty = dirty
+		w.frame.due = now
+		if err := w.renderFrame(now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if full != 1 || ticks != 2 {
+		t.Fatal(full, ticks)
+	}
+}

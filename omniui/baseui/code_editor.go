@@ -23,7 +23,8 @@ type CodeEditorState struct {
 	viewportVirtualCaret                  int
 	Folded                                map[int]bool
 	foldRanges                            map[int]int
-	bracketPairs                          map[int]int
+	bracketPairs                          []codeBracket
+	structureLanguage                     string
 	structureSource                       string
 	Replace                               *TextBuffer
 	Text                                  *TextBuffer
@@ -31,7 +32,8 @@ type CodeEditorState struct {
 	Find                                  FindBarState
 	cache                                 codeEditorCache
 	measuredSnapshot                      TextSnapshot
-	measuredFont                          string
+	measuredFont                          textFaceKey
+	measuredLineHeight                    float64
 	measuredComposition                   string
 	measuredWidth                         float64
 }
@@ -43,10 +45,8 @@ type codeEditorCache struct {
 	language  string
 	rows      [][]codeRun
 	lineCount int
-	width     float64
 	lines     []string
 	states    []lexicalState
-	widths    []int
 	lexed     int
 }
 
@@ -216,14 +216,11 @@ func CodeEditor(id string, state *CodeEditorState, o CodeEditorOptions) *Element
 	edit.monospace = true
 	edit.codeRows = cache.rows
 	edit.captureTab = true
-	face := codeEditorFace(o, o.FontSize)
-	lineHeight := float64(face.Metrics().Height.Ceil()) + 4
-	if o.LineHeight > 0 {
-		lineHeight = math.Round(o.FontSize * o.LineHeight)
-	}
-	fontKey := fmt.Sprintf("%s/%g", o.FontFamily, o.FontSize)
+	fontKey := textFaceKey{family: o.FontFamily, size: o.FontSize, mono: true}
 	virtualSource, _ := codeVirtualDocument(state.Text)
 	if state.measuredFont != fontKey || !state.measuredSnapshot.Same(state.Text.Snapshot()) || state.measuredComposition != state.Text.Composition() {
+		face := codeEditorFace(o, o.FontSize)
+		state.measuredLineHeight = float64(face.Metrics().Height.Ceil()) + 4
 		state.measuredWidth = 0
 		measureFace := &codeMeasureFace{Face: face}
 		previous := state.measuredLines
@@ -231,7 +228,7 @@ func CodeEditor(id string, state *CodeEditorState, o CodeEditorOptions) *Element
 			previous = nil
 		}
 		widths := make(map[string]codeMeasuredLine, len(previous))
-		for _, line := range strings.Split(virtualSource, "\n") {
+		for line := range strings.SplitSeq(virtualSource, "\n") {
 			width, ok := widths[line]
 			if !ok {
 				width, ok = previous[line]
@@ -247,15 +244,18 @@ func CodeEditor(id string, state *CodeEditorState, o CodeEditorOptions) *Element
 		state.measuredWidth += inputTextInset(edit) + 16
 		state.measuredFont, state.measuredSnapshot = fontKey, state.Text.Snapshot()
 		state.measuredComposition = state.Text.Composition()
+		face.Close()
 	}
-	face.Close()
+	lineHeight := state.measuredLineHeight
+	if o.LineHeight > 0 {
+		lineHeight = math.Round(o.FontSize * o.LineHeight)
+	}
 	edit.MinHeight(o.Height - 10)
 	layoutWidth := state.measuredWidth
 	edit.measureContent = func(width float64) (float64, float64) {
 		layoutWidth = width
-		face := codeEditorFace(o, o.FontSize)
-		rows := state.visualRows(virtualSource, 1e20, o, face)
-		face.Close()
+		// Unwrapped rows use byte offsets only, without glyph metrics.
+		rows := state.visualRows(virtualSource, 1e20, o, nil)
 		state.updateCaretViewport(o, edit, rows, width, o.Height, lineHeight)
 		return max(width, state.measuredWidth), max(o.Height-10, float64(len(rows))*lineHeight+20)
 	}

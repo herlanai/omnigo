@@ -294,11 +294,18 @@ func RichText(id string, spans []TextSpan, o RichTextOptions) *Element {
 		}
 	}
 	e := Canvas(id, plain.String(), func(p *Painter, r Rect) {
+		if p.clip.H <= 0 || p.clip.W <= 0 {
+			return
+		}
 		layout(max(1, r.W))
-		faces := map[int]font.Face{}
+		var faces [6]font.Face
 		defer func() {
-			for _, f := range faces {
-				f.Close()
+			if p.surface == nil {
+				for _, f := range faces {
+					if f != nil {
+						f.Close()
+					}
+				}
 			}
 		}()
 		scale := p.scale
@@ -315,7 +322,12 @@ func RichText(id string, spans []TextSpan, o RichTextOptions) *Element {
 			style := richStyle(fragment.span)
 			f := faces[style]
 			if f == nil {
-				f = richFace(style, o.Size*scale)
+				if p.surface != nil {
+					weight := [6]int{400, 700, 401, 701, 400, 700}[style]
+					f = p.surface.rasterFace(textFaceKey{size: o.Size, weight: weight, mono: style >= 4}, scale)
+				} else {
+					f = richFace(style, o.Size*scale)
+				}
 				faces[style] = f
 			}
 			q := *p
@@ -340,6 +352,7 @@ func RichText(id string, spans []TextSpan, o RichTextOptions) *Element {
 			}
 		}
 	}).Role("text")
+	e.cullPaint = true
 	e.measureContent = func(width float64) (float64, float64) { layout(width); return measuredW, measuredH }
 	if len(links) > 0 && o.OnLink != nil {
 		e.description = "Links: " + strings.Join(links, ", ") + ". Left/Right selects; Enter opens."

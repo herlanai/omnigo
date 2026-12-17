@@ -58,6 +58,8 @@ type Accessibility struct {
 // accessibility snapshot and Render output without executing any browser code.
 type Surface struct {
 	renderScratch        paintcmd.Frame
+	richScratch          richPaintRun
+	glyphScratch         *[256]atlasGlyph
 	renderer             Renderer
 	tooltipsSuspended    bool
 	selectPresenter      func([]MenuItem, float64, float64) bool
@@ -66,6 +68,9 @@ type Surface struct {
 	textWidths           map[textWidthKey]float64
 	splitPointer         float64
 	splitFirst           float64
+	accessRevision       uint64
+	hasBuffer            bool
+	nativeIndices        []int
 	nativeViews          map[*WebViewState]bool
 	textFaces            map[textFaceKey]font.Face
 	rasterFaces          map[textFaceKey]font.Face
@@ -190,9 +195,12 @@ func (s *Surface) Close() error {
 		view.view.Place(Rect{}, Rect{}, false, false)
 	}
 	s.nativeViews = nil
+	s.nativeIndices = nil
 	s.closed = true
 	s.renderer = nil
+	s.richScratch = richPaintRun{}
 	s.renderScratch = paintcmd.Frame{}
+	s.glyphScratch = nil
 	s.root = nil
 	s.selectPresenter = nil
 	s.contextMenuPresenter = nil
@@ -459,7 +467,17 @@ func (s *Surface) lineHeight() float64 { return float64(s.face.Metrics().Height.
 
 // touch marks visual state as changed. Internal mutators call it so hosts can
 // skip full rebuild-and-render passes after input events that changed nothing.
-func (s *Surface) touch() { s.dirty = true }
+func (s *Surface) touch() { s.dirty = true; s.accessRevision++ }
+
+// AccessibilityRevision identifies the current accessibility snapshot within
+// this Surface. Zero requires a fresh snapshot because application-owned text
+// buffers can change independently of Surface methods.
+func (s *Surface) AccessibilityRevision() uint64 {
+	if s.hasBuffer || s.closed {
+		return 0
+	}
+	return s.accessRevision
+}
 
 // TakeDirty reports whether anything since the previous call may have changed
 // the rendered output, and clears the flag. Hosts call it after input
@@ -472,16 +490,19 @@ func (s *Surface) TakeDirty() bool {
 	return dirty
 }
 func (s *Surface) textWidth(text string) float64 {
+	return s.faceTextWidth(s.face, text)
+}
+func (s *Surface) faceTextWidth(face font.Face, text string) float64 {
 	// Cache only short control text and framework-owned (pointer) faces. The
 	// bounded cache is shared by styled Surface copies and distinguishes faces.
 	if !s.ownedFace || len(text) > 256 {
-		return float64(font.MeasureString(s.face, text).Ceil())
+		return float64(font.MeasureString(face, text).Ceil())
 	}
-	key := textWidthKey{s.face, text}
+	key := textWidthKey{face, text}
 	if width, ok := s.textWidths[key]; ok {
 		return width
 	}
-	width := float64(font.MeasureString(s.face, text).Ceil())
+	width := float64(font.MeasureString(face, text).Ceil())
 	if len(s.textWidths) >= 2048 {
 		clear(s.textWidths)
 	}
@@ -514,7 +535,7 @@ func (s *Surface) measure(e *Element, width float64) (float64, float64) {
 }
 func (s *Surface) measureNatural(e *Element, width float64) (float64, float64) {
 	switch e.kind {
-	case TextKind, ButtonKind, BadgeKind, CheckboxKind, RadioKind, SwitchKind, InputKind, TextareaKind:
+	case TextKind, CheckboxKind, RadioKind, SwitchKind, InputKind, TextareaKind:
 		s = s.textSurface(e)
 	}
 	if e.hidden || (e.toast != nil && !e.toast.active) {
@@ -636,7 +657,7 @@ func (s *Surface) measureNatural(e *Element, width float64) (float64, float64) {
 			if e.inlineLink {
 				padding = 0
 			}
-			w = s.textWidth(e.text) + 2*padding + e.textIndent
+			w = s.faceTextWidth(s.elementFace(e), e.text) + 2*padding + e.textIndent
 			if e.role == "combobox" || e.disclosureMark || e.optionMark {
 				w += 20
 			}
@@ -706,6 +727,12 @@ func (s *Surface) layout(e *Element, r, clip Rect, disabled bool, modal, parent 
 			s.layers = append(s.layers, e.id)
 		}
 		clip = Rect{W: float64(s.width), H: float64(s.height)}
+	}
+	if e.buffer != nil {
+		s.hasBuffer = true
+	}
+	if e.nativeView != nil {
+		s.nativeIndices = append(s.nativeIndices, len(s.entries))
 	}
 	entryClip := intersect(r, clip)
 	s.index[e.id] = len(s.entries)
@@ -1286,7 +1313,11 @@ func (s *Surface) Key(ev KeyEvent) error {
 	if s.closed {
 		return errors.New("baseui: closed surface")
 	}
-	// Keyboard events are low frequency; treat every one as a potential change.
+	// A release with no focused control cannot activate or reveal anything.
+	// Keep any dirty flag from earlier input intact.
+	if ev.Up && s.focus == "" {
+		return nil
+	}
 	s.touch()
 	if !ev.Up && !ev.Repeat && (ev.Key == "ContextMenu" || ev.Key == "F10" && ev.Shift) {
 		return s.contextFocused()
@@ -1449,7 +1480,35 @@ func (s *Surface) CommitComposition() error {
 	})
 }
 func (s *Surface) Accessibility() []Accessibility {
-	out := make([]Accessibility, 0, len(s.entries))
+	return s.AppendAccessibility(make([]Accessibility, 0, len(s.entries)))
+}
+
+// UpdateText changes one mounted Text label. The next Mount replaces the
+// snapshot. Explicit dimensions leave neighboring controls in place.
+func (s *Surface) UpdateText(id, text string) error {
+	i, ok := s.index[id]
+	if s.closed || !ok || s.entries[i].element.kind != TextKind {
+		return errors.New("baseui: expected mounted text")
+	}
+	e := s.entries[i].element
+	if e.text == text {
+		return nil
+	}
+	if !e.explicitLabel && e.label == e.text {
+		e.label = text
+	}
+	e.text = text
+	if e.width == 0 || e.height == 0 {
+		s.relayout()
+		s.syncHover()
+	} else {
+		s.touch()
+	}
+	return nil
+}
+
+// AppendAccessibility appends a snapshot to caller-owned storage.
+func (s *Surface) AppendAccessibility(out []Accessibility) []Accessibility {
 	for _, item := range s.entries {
 		e := item.element
 		if e.role == "" {
@@ -1491,6 +1550,17 @@ func (s *Surface) Accessibility() []Accessibility {
 	return out
 }
 func (s *Surface) Advance(now time.Duration) error {
+	return s.advance(now, true)
+}
+
+// AdvanceForInput updates clocks and callbacks when the host already has a
+// continuous frame scheduled. Mere animation time does not invalidate the
+// mounted tree in response to a pointer move. Input changes still mark it dirty.
+func (s *Surface) AdvanceForInput(now time.Duration) error {
+	return s.advance(now, false)
+}
+
+func (s *Surface) advance(now time.Duration, animationFrame bool) error {
 	if s.closed {
 		return errors.New("baseui: closed surface")
 	}
@@ -1518,8 +1588,11 @@ func (s *Surface) Advance(now time.Duration) error {
 		}
 	}
 	// Time-based visuals (spinners, animations, timed callbacks) may differ now.
-	if ranFrames || s.NeedsAnimation() {
+	if ranFrames {
 		s.touch()
+	} else if animationFrame && s.NeedsAnimation() {
+		// Advancing the paint clock alone does not change AX roles or values.
+		s.dirty = true
 	}
 	s.syncHover()
 	return nil

@@ -19,6 +19,8 @@ type embeddedWeb struct {
 	container, web, parent objc.ID
 	closed                 bool
 	detachUpload           func()
+	next                   uint64
+	pending                map[uint64]func(any, error)
 }
 
 func newEmbeddedWeb(parent objc.ID) (*embeddedWeb, error) {
@@ -43,6 +45,7 @@ func newEmbeddedWeb(parent objc.ID) (*embeddedWeb, error) {
 		return nil, err
 	}
 	container.Send(sel("addSubview:"), web)
+	parent.Send(sel("setWantsLayer:"), true)
 	parent.Send(sel("addSubview:"), container)
 	w := &embeddedWeb{container: container, web: web, parent: parent, detachUpload: detachUpload}
 	// Local, functional document: no network is needed to verify native input,
@@ -76,11 +79,16 @@ func (w *embeddedWeb) Close() {
 		return
 	}
 	w.closed = true
+	pending := w.pending
+	w.pending = nil
 	w.detachUpload()
 	w.web.Send(sel("stopLoading"))
 	w.container.Send(sel("removeFromSuperview"))
 	w.web.Send(sel("release"))
 	w.container.Send(sel("release"))
+	for _, done := range pending {
+		guard(func() { done(nil, fmt.Errorf("webview closed")) })
+	}
 }
 
 func (w *embeddedWeb) LoadHTML(value string) { w.HTML(value) }
@@ -110,6 +118,9 @@ func (w *embeddedWeb) LoadURL(raw string) error {
 		return fmt.Errorf("webview: absolute HTTP(S) URL required")
 	}
 	target := objc.ID(objc.GetClass("NSURL")).Send(sel("URLWithString:"), stringID(raw))
+	if target == 0 {
+		return fmt.Errorf("webview: invalid native URL")
+	}
 	request := objc.ID(objc.GetClass("NSURLRequest")).Send(sel("requestWithURL:"), target)
 	w.web.Send(sel("loadRequest:"), request)
 	return nil
@@ -120,13 +131,56 @@ func (w *embeddedWeb) Reload() {
 	}
 }
 
+var _ WebPageController = (*embeddedWeb)(nil)
+
+func (w *embeddedWeb) Stop() {
+	if !w.closed {
+		w.web.Send(sel("stopLoading"))
+	}
+}
+
+func (w *embeddedWeb) Navigation() PageNavigation {
+	if w.closed {
+		return PageNavigation{}
+	}
+	text := func(s objc.ID) string {
+		if s == 0 {
+			return ""
+		}
+		return objc.Send[string](s, sel("UTF8String"))
+	}
+	return PageNavigation{
+		URL:          text(w.web.Send(sel("URL")).Send(sel("absoluteString"))),
+		Title:        text(w.web.Send(sel("title"))),
+		Loading:      w.web.Send(sel("isLoading")) != 0,
+		CanGoBack:    w.web.Send(sel("canGoBack")) != 0,
+		CanGoForward: w.web.Send(sel("canGoForward")) != 0,
+		Progress:     objc.Send[float64](w.web, sel("estimatedProgress")),
+	}
+}
+
 // Evaluate invokes done on the UI thread and never retains the returned native object.
 func (w *embeddedWeb) Evaluate(script string, done func(any, error)) {
+	if done == nil {
+		return
+	}
 	if w.closed {
 		done(nil, fmt.Errorf("webview closed"))
 		return
 	}
+	if w.pending == nil {
+		w.pending = make(map[uint64]func(any, error))
+	}
+	w.next++
+	id := w.next
+	w.pending[id] = done
 	block := objc.NewBlock(func(_ objc.Block, value, problem objc.ID) {
+		callback := w.pending[id]
+		if callback == nil {
+			return
+		}
+		delete(w.pending, id)
+		done := func(value any, err error) { guard(func() { callback(value, err) }) }
 		if problem != 0 {
 			done(nil, fmt.Errorf("javascript: %s", objc.Send[string](problem.Send(sel("localizedDescription")), sel("UTF8String"))))
 			return
@@ -135,7 +189,12 @@ func (w *embeddedWeb) Evaluate(script string, done func(any, error)) {
 			done(nil, nil)
 			return
 		}
+		jsonClass := objc.ID(objc.GetClass("NSJSONSerialization"))
 		wrapped := objc.ID(objc.GetClass("NSArray")).Send(sel("arrayWithObject:"), value)
+		if jsonClass.Send(sel("isValidJSONObject:"), wrapped) == 0 {
+			done(nil, fmt.Errorf("javascript: result is not JSON serializable"))
+			return
+		}
 		var nativeError objc.ID
 		data := objc.ID(objc.GetClass("NSJSONSerialization")).Send(sel("dataWithJSONObject:options:error:"), wrapped, uint64(0), &nativeError)
 		if data == 0 {

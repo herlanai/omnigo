@@ -1,6 +1,7 @@
 package baseui
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"strconv"
@@ -31,23 +32,33 @@ type GridViewOptions struct {
 // overscan. Item receives a stable, unique ID for its subtree. Variable heights,
 // anchor correction after insertion and multi-selection are not implemented.
 func VirtualList(id string, state *VirtualListState, o VirtualListOptions, item func(string, int) *Element) *Element {
-	return virtualView(id, state, o, 1, 0, 0, item)
+	if item == nil {
+		panic("baseui: invalid virtual list")
+	}
+	return virtualView(id, state, o, 1, 0, 0, item, nil)
+}
+
+// VirtualTextList uses Label as the visible row and accessibility label.
+// It retains VirtualList selection, focus, key handling and disabled state
+// without building extra containers for rows that have no detail controls.
+func VirtualTextList(id string, state *VirtualListState, o VirtualListOptions) *Element {
+	return virtualView(id, state, o, 1, 0, 0, nil, nil)
 }
 
 // GridView virtualizes complete rows of fixed-height cells. Width is the actual
 // viewport width; rebuild with the new Width when the host resizes the viewport.
 func GridView(id string, state *VirtualListState, o GridViewOptions, item func(string, int) *Element) *Element {
-	if !finite(o.Width) || !finite(o.MinWidth) || !finite(o.Gap) || o.Width <= 10 || o.MinWidth <= 0 || o.Gap < 0 {
+	if item == nil || !finite(o.Width) || !finite(o.MinWidth) || !finite(o.Gap) || o.Width <= 10 || o.MinWidth <= 0 || o.Gap < 0 {
 		panic("baseui: invalid virtual grid geometry")
 	}
 	columns := max(1, int(math.Floor((o.Width-10+o.Gap)/(o.MinWidth+o.Gap))))
 	if columns > 128 {
 		panic("baseui: virtual grid exceeds 128 columns")
 	}
-	return virtualView(id, state, o.VirtualListOptions, columns, o.Width, o.Gap, item)
+	return virtualView(id, state, o.VirtualListOptions, columns, o.Width, o.Gap, item, nil)
 }
-func virtualView(id string, state *VirtualListState, o VirtualListOptions, columns int, width, gap float64, item func(string, int) *Element) *Element {
-	if state == nil || item == nil || o.Count < 0 || o.Count > 100000000 || !finite(o.RowHeight) || o.RowHeight < 32 || !finite(o.Height) || o.Height <= 0 || o.Height > 16384 || o.Overscan < 0 || o.Overscan > 32 || !finite(state.Scroll.Y) {
+func virtualView(id string, state *VirtualListState, o VirtualListOptions, columns int, width, gap float64, item func(string, int) *Element, prior *Element) *Element {
+	if state == nil || o.Count < 0 || o.Count > 100000000 || !finite(o.RowHeight) || o.RowHeight < 32 || !finite(o.Height) || o.Height <= 0 || o.Height > 16384 || o.Overscan < 0 || o.Overscan > 32 || !finite(state.Scroll.Y) {
 		panic("baseui: invalid virtual list")
 	}
 	rows := (o.Count + columns - 1) / columns
@@ -89,7 +100,7 @@ func virtualView(id string, state *VirtualListState, o VirtualListOptions, colum
 			state.Scroll.Y = top + o.RowHeight - o.Height
 		}
 	}
-	children := []*Element{}
+	children := make([]*Element, 0, end-start+2)
 	if start > 0 {
 		children = append(children, Column(id+"/before").Height(float64(start)*stride))
 	}
@@ -108,6 +119,20 @@ func virtualView(id string, state *VirtualListState, o VirtualListOptions, colum
 			}
 			seen[k] = true
 			prefix := id + "/item/" + k
+			if prior != nil {
+				old := prior.virtualText
+				if i >= old.start && i < old.end {
+					at := i - old.start
+					if old.start > 0 {
+						at++
+					}
+					row := prior.children[at]
+					if row.id == prefix+"/select" && row.selected == (state.Selected == k) && row.disabled == disabled(i) {
+						children = append(children, row)
+						continue
+					}
+				}
+			}
 			choose := Button(prefix+"/select", label(i), func() { selectItem(i) }).Variant(Ghost).Height(32).Role("option")
 			choose.selected = state.Selected == k
 			choose.alignStart = true
@@ -162,11 +187,18 @@ func virtualView(id string, state *VirtualListState, o VirtualListOptions, colum
 				}
 				return true
 			}
+			if item == nil {
+				children = append(children, choose.Height(o.RowHeight).Disabled(disabled(i)))
+				continue
+			}
 			content := item(prefix+"/content", i)
 			if content == nil {
 				panic("baseui: nil virtual item")
 			}
 			cells = append(cells, Column(prefix, choose, content).Gap(0).Height(o.RowHeight).Grow(1).Disabled(disabled(i)))
+		}
+		if item == nil {
+			continue
 		}
 		children = append(children, Row(fmt.Sprintf("%s/row/%d", id, row), cells...).Gap(gap).Height(o.RowHeight))
 		if row < rows-1 {
@@ -178,8 +210,86 @@ func virtualView(id string, state *VirtualListState, o VirtualListOptions, colum
 	}
 	root := ScrollArea(id, &state.Scroll, children...).Gap(0).Height(o.Height).Role("listbox")
 	root.skipTab = o.Count > 0
+	if item == nil {
+		root.virtualText = &virtualTextSnapshot{state, o, start, end}
+	}
 	if width > 0 {
 		root.Width(width)
 	}
 	return root
+}
+
+type virtualTextSnapshot struct {
+	state      *VirtualListState
+	options    VirtualListOptions
+	start, end int
+}
+
+// ScrollVirtualTextList updates a mounted VirtualTextList in logical pixels.
+// Only entering rows need labels. Mount again when the data or options change.
+func (s *Surface) ScrollVirtualTextList(id string, y float64) (err error) {
+	at, ok := s.index[id]
+	if s.closed || !ok || !finite(y) {
+		return errors.New("baseui: invalid virtual text scroll")
+	}
+	root := s.entries[at].element
+	v := root.virtualText
+	if v == nil {
+		return errors.New("baseui: expected mounted virtual text list")
+	}
+	old := v.state.Scroll.Y
+	v.state.Scroll.Y = y
+	var next *Element
+	if err = guarded(func() {
+		next = virtualView(id, v.state, v.options, 1, 0, 0, nil, root)
+	}); err != nil {
+		v.state.Scroll.Y = old
+		return err
+	}
+	// Check the entire snapshot including hidden siblings before swapping
+	// children. A future row key can collide with an unrelated control.
+	ids := make(map[string]bool, len(next.children))
+	for _, child := range next.children {
+		ids[child.id] = true
+	}
+	var conflict func(*Element) bool
+	conflict = func(e *Element) bool {
+		if e == root {
+			return false
+		}
+		if ids[e.id] || (e.kind == PopupKind && !e.hidden && !ids[e.anchor] && e.anchor != id && s.within(e.anchor, id)) {
+			return true
+		}
+		for _, c := range e.children {
+			if conflict(c) {
+				return true
+			}
+		}
+		return false
+	}
+	if conflict(s.root) {
+		v.state.Scroll.Y = old
+		return errors.New("baseui: conflicting row ID or dangling popup anchor")
+	}
+	for _, child := range next.children {
+		if i, found := s.index[child.id]; found && s.entries[i].element == child {
+			continue
+		}
+		child.readOnly = root.readOnly
+		if len(root.children) > 0 {
+			child.surfacePainter = root.children[0].surfacePainter
+		}
+		child.applyStyle(s.theme)
+	}
+	root.children, root.virtualText = next.children, next.virtualText
+	s.relayout()
+	s.updateLayerFocus()
+	if !s.focusEligible(s.focus) {
+		s.focus = ""
+	}
+	if _, ok := s.enabled(s.pressed); !ok {
+		s.pressed = ""
+	}
+	s.syncHover()
+	return nil
 }

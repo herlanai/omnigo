@@ -1,6 +1,6 @@
 # OmniGo 当前能力与支持状态
 
-更新于 2026-12-12。本文是当前能力状态的唯一汇总入口；docs/compatibility 和 validation
+更新于 2026-12-17。本文是当前能力状态的唯一汇总入口；docs/compatibility 和 validation
 中的带日期记录是历史证据，不覆盖本页。实现变化时同时更新本页与对应验收记录。
 CLI `doctor` 输出的是当前构建启用的后端和本机工具检查，不等同于以下实机验收。
 
@@ -15,7 +15,7 @@ OmniGo 为 developer preview，API 尚未冻结。主验收平台为 macOS arm64
 | 根包 Go 内容窗口 | AppKit，原生运行证据 | 已实现，未实机验证 | 默认 Win32，主子窗口探针通过 | 默认 X11，arm64 容器 Xvfb 生命周期通过，amd64 待运行 |
 | 底层软件窗口 | AppKit | AppKit，未实机验证 | Win32，焦点与调整大小通过 | X11，arm64 Xvfb 主窗及子窗通过 |
 | Web 主窗口 | WKWebView，原生探针通过 | WKWebView，未实机验证 | 可选 WebView2，页面交互通过 | 可选 GTK4/WebKitGTK6，已跨编译，未实机验证 |
-| Go 布局内 WebView | WKWebView | 已实现，未实机验证 | 未实现 | 未实现 |
+| Go 布局内 WebView | WKWebView、导航状态、停止/重载、异步脚本与关闭取消 | 已实现，未实机验证 | 未实现 | 未实现 |
 | 原生 unary/batch RPC | WK message/reply，探针通过 | 已实现，未实机验证 | WebView2 message/reply，探针通过 | 未实现，使用 HTTP |
 | Go 控件原生 IME | NSTextInputClient，真实事件探针通过 | 未实机验证 | IMM 插入点和候选区域读回通过，中文输入法待人工验收 | arm64 X11 + Fcitx 5 拼音内联预编辑、取消与提交探针通过 |
 | 高 DPI 和尺寸 | AppKit 原生缩放 | 未实机验证 | GoWindow 支持每屏 DPI，240 DPI 窗口与输入探针通过 | X11 使用像素坐标，arm64 JWM 焦点及调整大小通过 |
@@ -46,7 +46,7 @@ IME、系统读屏和完整手机交互仍未实现，不继承桌面的能力�
 
 ## 控件与性能
 
-- Go 控件默认使用 CPU。可通过 `ContentWindowOptions.Renderer` 或 `Surface.SetRenderer` 启用[GPU 控件后端](../omniui/baseui/gpu)，覆盖控件形状、线条与图表、阴影、图片及文字遮罩合成。macOS arm64 的 Metal 与 OpenCL 通过控件像素对照，AppKit 窗口使用 Metal 验证。字形和 Go 着色函数仍在 CPU 采样，窗口呈现前同步读回 RGBA。Windows Direct3D 11 和 Linux OpenCL 的新控件管线仅交叉编译。此前 Parallels、WARP 和 PoCL 的验证仅覆盖旧图层接口。
+- 桌面 Go 主窗口和子窗口默认启用[GPU 控件后端](../omniui/baseui/gpu)，覆盖控件形状、线条与图表、阴影、图片及文字遮罩合成。macOS arm64 的 Metal 与 OpenCL 通过控件像素对照，AppKit 窗口使用 Metal 验证。字形和 Go 着色函数仍在 CPU 采样，macOS 自动选择的 Metal 设备将普通窗口帧提交给 CAMetalLayer，保留上一帧合成结果并重算变化分块的包围矩形。使用三组输入缓冲和异步提交，回收使用中的槽、读回和关闭时才等待。截图屏障、离屏和无法获取 drawable 的帧保留 RGBA 路径。自动管理的设备支持提交失败后 CPU 回退、后续绘制重试和 30 秒空闲缓冲回收。设备丢失通过注入错误验证，未模拟物理拔卡。Windows 11 ARM64 虚拟机上验证了 D3D11 + DXGI 双缓冲直呈、清理后重建和硬件设备/WARP 的控件像素。Linux ARM64 临时虚拟机在 Alpine 3.22、Xvfb、Mesa 25.1.9 软件渲染下通过 EGL + OpenGL 4.3 直呈、控件像素和清理后重建测试。Windows 和 Linux 均保留位图回退，物理 GPU 仍待验证。见[GPU 后端说明](../omniui/baseui/gpu/README.md)。
 - 86 个参考目录项维持 partial；这是参考能力对齐状态，不是生产质量认证。
 - 文本已有持久化 rope、编辑历史、组合输入、Go 增量词法高亮。
   编辑仍物化全文字符串，高亮仍复制行索引；复杂整形与字素簇导航尚未完成。

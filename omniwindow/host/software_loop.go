@@ -71,7 +71,7 @@ func runSoftware(ctx context.Context, o Options) error {
 			w.close()
 			return nil, nativewindow.Options{}, err
 		}
-		w.surface.SetRenderer(w.content.Renderer)
+
 		windows[id] = w
 		options := w.options()
 		options.Icon = icon

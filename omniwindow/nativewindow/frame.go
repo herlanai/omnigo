@@ -11,7 +11,7 @@ import (
 type frameState struct {
 	width, height int
 	dirty         bool
-	due           time.Time
+	due, idle     time.Time
 }
 
 func (w *Window) drainFrame() {
@@ -47,8 +47,12 @@ func (w *Window) handleEvent(e Event) (closeWindow bool, err error) {
 
 func (w *Window) renderFrame(now time.Time) error {
 	f := &w.frame
+	paint := w.options.Paint
 	if !f.due.IsZero() && !now.Before(f.due) {
 		f.due = time.Time{}
+		if !f.dirty && w.options.PaintTick != nil {
+			paint = w.options.PaintTick
+		}
 		if w.options.Tick != nil {
 			if err := w.options.Tick(); err != nil {
 				return err
@@ -56,12 +60,12 @@ func (w *Window) renderFrame(now time.Time) error {
 		}
 		f.dirty = true
 	}
-	if f.dirty && w.options.Paint != nil && validSize(f.width, f.height) {
-		frame, err := w.options.Paint(f.width, f.height)
+	if f.dirty && paint != nil && validSize(f.width, f.height) {
+		frame, err := paint(f.width, f.height)
 		if err != nil {
 			return err
 		}
-		if frame == nil || frame.Bounds().Dx() != f.width || frame.Bounds().Dy() != f.height {
+		if (frame == nil && !w.options.Direct) || (frame != nil && frame.Bounds().Size() != image.Pt(f.width, f.height)) {
 			return errors.New("nativewindow: framebuffer size mismatch")
 		}
 		if w.options.TextInputRect != nil {
@@ -69,15 +73,34 @@ func (w *Window) renderFrame(now time.Time) error {
 				input.setInputRect(w.options.TextInputRect().Intersect(image.Rect(0, 0, f.width, f.height)))
 			}
 		}
-		if err = w.driver.present(frame); err != nil {
-			return err
+		if frame != nil {
+			if err = w.driver.present(frame); err != nil {
+				return err
+			}
 		}
+		if w.options.Idle != nil && w.options.IdleDelay > 0 {
+			f.idle = now.Add(w.options.IdleDelay)
+		}
+	} else if !f.idle.IsZero() && !now.Before(f.idle) {
+		f.idle = time.Time{}
+		w.options.Idle()
 	}
 	f.dirty = false
 	return nil
 }
 
 func (w *Window) frameTimeout(now time.Time) int {
+	timeout := w.animationTimeout(now)
+	if !w.frame.idle.IsZero() {
+		wait := int(max(time.Millisecond, w.frame.idle.Sub(now)).Milliseconds())
+		if timeout < 0 || wait < timeout {
+			return wait
+		}
+	}
+	return timeout
+}
+
+func (w *Window) animationTimeout(now time.Time) int {
 	if w.options.NextFrame == nil {
 		w.frame.due = time.Time{}
 		return -1

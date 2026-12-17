@@ -3,13 +3,17 @@
 package gpu
 
 import (
+	"bytes"
 	"fmt"
 	"image"
 	"structs"
+	"sync"
 	"unsafe"
 
+	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 	native "github.com/herlanai/omnigo/internal/metal"
+	"github.com/herlanai/omnigo/omniui/baseui/internal/paintcmd"
 )
 
 // The native shader is compiled by Metal at runtime; no external shader compiler
@@ -17,10 +21,15 @@ import (
 const shader = `#include <metal_stdlib>
 using namespace metal;
 struct Fill { float4 bounds; float4 color; float4 bottom; float4 style; };
-struct Parameters { uint width; uint height; uint count; uint unused; float4 background; };
+struct Parameters { uint width; uint height; uint count; uint origin; float4 background; };
+kernel void display_frame(const device uchar4* pixels [[buffer(0)]], constant uint &stride [[buffer(1)]], texture2d<float, access::write> target [[texture(0)]], uint2 pos [[thread_position_in_grid]]) {
+ target.write(float4(pixels[stride == 0 ? 0 : pos.y*stride+pos.x])/255.0f,pos);
+}
 kernel void fill_rects(const device Fill* fills [[buffer(0)]], device uchar4* pixels [[buffer(1)]], constant Parameters& p [[buffer(2)]], uint2 position [[thread_position_in_grid]]) {
+ position += uint2(p.origin & 65535u, p.origin >> 16);
  if (position.x >= p.width || position.y >= p.height) return;
  uint px=position.x, py=position.y, frameWidth=p.width;
+#define COMPACT_TILE_OFFSETS
 #define V2(a,b) float2(a,b)
 #define V4(a,b,c,d) float4(a,b,c,d)
 #define ABS2 abs
@@ -56,13 +65,56 @@ type metalSize struct {
 	Width, Height, Depth uintptr
 }
 type parameters struct {
-	Width, Height, Count, Unused uint32
+	Width, Height, Count, Origin uint32
 	Background                   [4]float32
 }
 type metal struct {
 	device, queue, pipeline objc.ID
-	input, output           metalBuffer
+	output                  metalBuffer
+	slots                   [3]metalSlot
+	next                    int
+	display, layer          objc.ID
+	lastLayer               objc.ID
+	history                 damageHistory
+	presented               bool
+	damage                  image.Rectangle
 }
+
+// A command retains its output resources until completion. Only the input
+// is rewritten by the CPU; the single command queue orders output hazards.
+type metalSlot struct {
+	input   metalBuffer
+	command objc.ID
+}
+
+func (s *metalSlot) retire(wait bool) error {
+	if s.command == 0 {
+		return nil
+	}
+	if !wait && metalGet(s.command, "status") < 4 {
+		return nil
+	}
+	if wait {
+		metalGet(s.command, "waitUntilCompleted")
+	}
+	cmd := s.command
+	s.command = 0
+	defer metalGet(cmd, "release")
+	if metalGet(cmd, "status") != 4 {
+		return nativeError("asynchronous Metal command", metalGet(cmd, "error"))
+	}
+	return nil
+}
+func (m *metal) drain() error {
+	var err error
+	for i := range m.slots {
+		if e := m.slots[i].retire(true); e != nil {
+			err = e
+		}
+	}
+	return err
+}
+
 type metalBuffer struct {
 	handle objc.ID
 	size   uintptr
@@ -83,7 +135,43 @@ func (b *metalBuffer) reserve(device objc.ID, size uintptr) error {
 	return nil
 }
 
-func sel(s string) objc.SEL { return objc.RegisterName(s) }
+// Metal uses integer registers for object handles, selectors, sizes and
+// offsets. Leave pointers and aggregate arguments to typed ABI bindings.
+var messageAddress = sync.OnceValue(func() uintptr {
+	p, err := purego.Dlsym(purego.RTLD_DEFAULT, "objc_msgSend")
+	if err != nil {
+		panic(err)
+	}
+	return p
+})
+
+func metalGet(id objc.ID, name string) objc.ID {
+	v, _, _ := purego.SyscallN(messageAddress(), uintptr(id), uintptr(sel(name)))
+	return objc.ID(v)
+}
+func metalSet(id objc.ID, name string, value objc.ID) {
+	purego.SyscallN(messageAddress(), uintptr(id), uintptr(sel(name)), uintptr(value))
+}
+func bindBuffer(encoder, buffer objc.ID, index uintptr) {
+	purego.SyscallN(messageAddress(), uintptr(encoder), uintptr(sel("setBuffer:offset:atIndex:")), uintptr(buffer), 0, index)
+}
+
+var metalContents = sync.OnceValue(func() func(objc.ID, objc.SEL) unsafe.Pointer {
+	var fn func(objc.ID, objc.SEL) unsafe.Pointer
+	purego.RegisterLibFunc(&fn, purego.RTLD_DEFAULT, "objc_msgSend")
+	return fn
+})
+
+var metalSelectors sync.Map
+
+func sel(s string) objc.SEL {
+	if v, ok := metalSelectors.Load(s); ok {
+		return v.(objc.SEL)
+	}
+	v := objc.RegisterName(s)
+	metalSelectors.Store(s, v)
+	return v
+}
 func ns(s string) objc.ID {
 	return objc.ID(objc.GetClass("NSString")).Send(sel("stringWithUTF8String:"), s)
 }
@@ -98,7 +186,7 @@ func openRenderer() (renderer, error) {
 		return nil, err
 	}
 	pool := objc.ID(objc.GetClass("NSAutoreleasePool")).Send(sel("new"))
-	defer pool.Send(sel("drain"))
+	defer metalGet(pool, "drain")
 	m := &metal{device: native.Device()}
 	if m.device == 0 {
 		return nil, ErrUnavailable
@@ -128,59 +216,245 @@ func openRenderer() (renderer, error) {
 	if m.pipeline == 0 {
 		return nil, nativeError("create pipeline", errorObject)
 	}
+	display := library.Send(sel("newFunctionWithName:"), ns("display_frame"))
+	if display != 0 {
+		defer display.Send(sel("release"))
+		m.display = m.device.Send(sel("newComputePipelineStateWithFunction:error:"), display, &errorObject)
+	}
 	success = true
 	return m, nil
 }
+func (m *metal) trim() {
+	_ = m.drain()
+	for i := range m.slots {
+		if b := m.slots[i].input.handle; b != 0 {
+			b.Send(sel("release"))
+		}
+		m.slots[i] = metalSlot{}
+	}
+	if m.output.handle != 0 {
+		m.output.handle.Send(sel("release"))
+		m.output = metalBuffer{}
+	}
+	m.history = damageHistory{}
+}
+
 func (m *metal) close() {
-	for _, id := range []objc.ID{m.input.handle, m.output.handle, m.pipeline, m.queue, m.device} {
+	m.trim()
+	for _, id := range []objc.ID{m.display, m.pipeline, m.queue, m.device} {
 		if id != 0 {
 			id.Send(sel("release"))
 		}
 	}
 }
 func (m *metal) render(dst *image.RGBA, fills []fill) error {
+	m.history = damageHistory{}
+	return m.submit(dst, fills, dst.Rect, 0)
+}
+
+// WithMetalLayer directs only the final window pass to a borrowed CAMetalLayer.
+// Intermediate snapshots and offscreen renders retain their RGBA contract.
+func (d *Device) WithMetalLayer(layer uintptr, draw func() error) (bool, error) {
+	m, ok := d.backend.(*metal)
+	if !ok || m.display == 0 || layer == 0 || d.closed {
+		return false, draw()
+	}
+	m.layer = objc.ID(layer)
+	m.presented = false
+	defer func() { m.layer = 0 }()
+	err := draw()
+	return m.presented, err
+}
+
+// A byte-identical scene was already validated and remains on the layer.
+// Check offsets against the saved commands before looking into the atlas.
+func (m *metal) reuseFrame(bounds image.Rectangle, f paintcmd.Frame) (bool, error) {
+	h := &m.history
+	if m.layer == 0 || m.layer != m.lastLayer || h.bounds != bounds || h.background != f.Background || len(f.Commands) != len(h.commands) || len(h.atlas) != len(f.Atlas) {
+		return false, nil
+	}
+	for i := 0; i < len(f.Commands); i++ {
+		// Only the same already validated run may bypass comparison. Check
+		// dynamic commands (including scrollbars) on both sides as usual.
+		if run := f.Static; run != nil && run == h.static && i == run.First && run.Limit > i && run.Limit <= len(f.Commands) {
+			i = run.Limit - 1
+			continue
+		}
+		c := f.Commands[i]
+		if c.Offset != h.commands[i].Offset || !sameCommand(h.commands[i], c, h.atlas, f.Atlas) {
+			return false, nil
+		}
+	}
+	for i := range m.slots {
+		if err := m.slots[i].retire(false); err != nil {
+			m.history = damageHistory{}
+			return false, err
+		}
+	}
+	m.damage = image.Rectangle{}
+	m.presented = true
+	return true, nil
+}
+
+func (m *metal) directWindowActive() bool { return m.layer != 0 }
+
+func (*metal) compactTileOffsets() {}
+
+func (m *metal) presentControls(dst *image.RGBA, s *controlScratch, f paintcmd.Frame) error {
+	if m.layer == 0 {
+		return m.render(dst, s.data)
+	}
+	pool := objc.ID(objc.GetClass("NSAutoreleasePool")).Send(sel("new"))
+	defer metalGet(pool, "drain")
+	if metalGet(m.layer, "device") != m.device {
+		m.layer.Send(sel("setDevice:"), m.device)
+	}
+	wasClear := len(m.history.commands) == 0
+	m.damage = m.history.update(dst.Rect, f, s.regions)
+	if wasClear && len(f.Commands) != 0 {
+		// A clear-only frame has no retained per-pixel output.
+		m.damage = dst.Rect
+	}
+	drawable := metalGet(m.layer, "nextDrawable")
+	texture := metalGet(drawable, "texture")
+	if texture == 0 || int(metalGet(texture, "width")) != dst.Rect.Dx() || int(metalGet(texture, "height")) != dst.Rect.Dy() {
+		if dst.Pix == nil {
+			dst.Pix = make([]byte, dst.Stride*dst.Rect.Dy())
+		}
+		if len(s.data) == 0 {
+			if err := s.pack(dst.Rect.Dx(), dst.Rect.Dy(), f); err != nil {
+				return err
+			}
+		}
+		return m.render(dst, s.data)
+	}
+	m.lastLayer = m.layer
+	if err := m.submit(dst, s.data, m.damage, drawable); err != nil {
+		m.history = damageHistory{}
+		return err
+	}
+	m.presented = true
+	return nil
+}
+
+// Prefer an idle buffer that already fits. In particular, intermittent
+// redraws should not grow every slot just because the last frame advanced
+// the ring. Only wait for a command when all slots are still in flight.
+func (m *metal) inputSlot(size uintptr) int {
+	free := -1
+	for n := range m.slots {
+		i := (m.next + n) % len(m.slots)
+		s := &m.slots[i]
+		if s.command != 0 {
+			continue
+		}
+		if s.input.size >= size {
+			return i
+		}
+		if free < 0 || s.input.size > m.slots[free].input.size {
+			free = i
+		}
+	}
+	if free < 0 {
+		return m.next
+	}
+	return free
+}
+
+func (m *metal) submit(dst *image.RGBA, fills []fill, dirty image.Rectangle, drawable objc.ID) error {
 	width, height := dst.Rect.Dx(), dst.Rect.Dy()
 
 	pool := objc.ID(objc.GetClass("NSAutoreleasePool")).Send(sel("new"))
-	defer pool.Send(sel("drain"))
-	params := parameters{Width: uint32(width), Height: uint32(height), Count: uint32(len(fills) - 1), Background: fills[0].Color}
+	defer metalGet(pool, "drain")
+	for i := range m.slots {
+		if err := m.slots[i].retire(drawable == 0); err != nil {
+			return err
+		}
+	}
 	inSize := uintptr(len(fills)) * unsafe.Sizeof(fill{})
-	if err := m.input.reserve(m.device, inSize); err != nil {
+	index := m.inputSlot(inSize)
+	slot := &m.slots[index]
+	if err := slot.retire(true); err != nil {
 		return err
 	}
-	if err := m.output.reserve(m.device, uintptr(width*height*4)); err != nil {
-		return err
-	}
-	input, output := m.input.handle, m.output.handle
-	upload := objc.Send[unsafe.Pointer](input, sel("contents"))
-	if upload == nil {
-		return nativeError("map input", 0)
-	}
-	copy(unsafe.Slice((*fill)(upload), len(fills)), fills)
-	command := m.queue.Send(sel("commandBuffer"))
+	command := metalGet(m.queue, "commandBuffer")
 	if command == 0 {
 		return nativeError("create command", 0)
 	}
-	encoder := command.Send(sel("computeCommandEncoder"))
-	if encoder == 0 {
-		return nativeError("create encoder", 0)
+	clearOnly := drawable != 0 && len(m.history.commands) == 0
+	if !dirty.Empty() && !clearOnly {
+		params := parameters{Origin: uint32(dirty.Min.X) | uint32(dirty.Min.Y)<<16, Width: uint32(width), Height: uint32(height), Count: uint32(len(fills) - 1), Background: fills[0].Color}
+		if err := slot.input.reserve(m.device, inSize); err != nil {
+			return err
+		}
+		if err := m.output.reserve(m.device, uintptr(width*height*4)); err != nil {
+			return err
+		}
+		input, output := slot.input.handle, m.output.handle
+		upload := metalContents()(input, sel("contents"))
+		if upload == nil {
+			return nativeError("map input", 0)
+		}
+		// The shared buffer itself is the cache. Byte equality also handles
+		// the NaNs in packed glyph masks and RGBA texture words.
+		src := unsafe.Slice((*byte)(unsafe.Pointer(&fills[0])), int(inSize))
+		target := unsafe.Slice((*byte)(upload), int(inSize))
+		for start := 0; start < len(src); start += 4096 {
+			end := min(start+4096, len(src))
+			if !bytes.Equal(src[start:end], target[start:end]) {
+				copy(target[start:end], src[start:end])
+			}
+		}
+
+		encoder := metalGet(command, "computeCommandEncoder")
+		if encoder == 0 {
+			return nativeError("create encoder", 0)
+		}
+		metalSet(encoder, "setComputePipelineState:", m.pipeline)
+		bindBuffer(encoder, input, 0)
+		bindBuffer(encoder, output, 1)
+		encoder.Send(sel("setBytes:length:atIndex:"), unsafe.Pointer(&params), unsafe.Sizeof(params), uintptr(2))
+		groupWidth := metalGet(m.pipeline, "threadExecutionWidth")
+		if groupWidth == 0 {
+			groupWidth = 1
+		}
+		encoder.Send(sel("dispatchThreads:threadsPerThreadgroup:"), metalSize{Width: uintptr(dirty.Dx()), Height: uintptr(dirty.Dy()), Depth: 1}, metalSize{Width: uintptr(groupWidth), Height: 1, Depth: 1})
+		metalGet(encoder, "endEncoding")
 	}
-	encoder.Send(sel("setComputePipelineState:"), m.pipeline)
-	encoder.Send(sel("setBuffer:offset:atIndex:"), input, uintptr(0), uintptr(0))
-	encoder.Send(sel("setBuffer:offset:atIndex:"), output, uintptr(0), uintptr(1))
-	encoder.Send(sel("setBytes:length:atIndex:"), unsafe.Pointer(&params), unsafe.Sizeof(params), uintptr(2))
-	groupWidth := m.pipeline.Send(sel("threadExecutionWidth"))
-	if groupWidth == 0 {
-		groupWidth = 1
+	if drawable != 0 {
+		// The swapchain rotates. Copy the retained result to every acquired texture
+		// on the GPU, even when the compositor has no dirty tiles.
+		enc := metalGet(command, "computeCommandEncoder")
+		if enc == 0 {
+			return nativeError("create display encoder", 0)
+		}
+		metalSet(enc, "setComputePipelineState:", m.display)
+		stride := uint32(width)
+		if clearOnly {
+			// A constant background occupies one pixel in the command buffer.
+			stride = 0
+			bg := m.history.background
+			enc.Send(sel("setBytes:length:atIndex:"), unsafe.Pointer(&bg), unsafe.Sizeof(bg), uintptr(0))
+		} else {
+			bindBuffer(enc, m.output.handle, 0)
+		}
+		enc.Send(sel("setBytes:length:atIndex:"), unsafe.Pointer(&stride), unsafe.Sizeof(stride), uintptr(1))
+		enc.Send(sel("setTexture:atIndex:"), metalGet(drawable, "texture"), uintptr(0))
+		enc.Send(sel("dispatchThreads:threadsPerThreadgroup:"), metalSize{Width: uintptr(width), Height: uintptr(height), Depth: 1}, metalSize{Width: 8, Height: 8, Depth: 1})
+		metalGet(enc, "endEncoding")
+		metalSet(command, "presentDrawable:", drawable)
 	}
-	encoder.Send(sel("dispatchThreads:threadsPerThreadgroup:"), metalSize{Width: uintptr(width), Height: uintptr(height), Depth: 1}, metalSize{Width: uintptr(groupWidth), Height: 1, Depth: 1})
-	encoder.Send(sel("endEncoding"))
-	command.Send(sel("commit"))
-	command.Send(sel("waitUntilCompleted"))
-	if command.Send(sel("status")) != 4 {
-		return nativeError("GPU command", command.Send(sel("error")))
+	metalGet(command, "commit")
+	if drawable != 0 {
+		slot.command = metalGet(command, "retain")
+		m.next = (index + 1) % len(m.slots)
+		return nil
 	}
-	pointer := objc.Send[unsafe.Pointer](output, sel("contents"))
+	metalGet(command, "waitUntilCompleted")
+	if metalGet(command, "status") != 4 {
+		return nativeError("GPU command", metalGet(command, "error"))
+	}
+	pointer := objc.Send[unsafe.Pointer](m.output.handle, sel("contents"))
 	if pointer == nil {
 		return nativeError("read output", 0)
 	}

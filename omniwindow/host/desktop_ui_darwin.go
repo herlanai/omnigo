@@ -12,10 +12,15 @@ import (
 )
 
 func (w *window) key(e ui.KeyEvent) error {
+	_, err := w.dispatchKey(e)
+	return err
+}
+
+func (w *window) dispatchKey(e ui.KeyEvent) (bool, error) {
 	if w.content.HandleKey != nil && w.content.HandleKey(e) {
-		return nil
+		return true, nil
 	}
-	return w.surface.Key(e)
+	return false, w.surface.Key(e)
 }
 func (w *window) textInput(s string) error {
 	if w.content.HandleText != nil && w.content.HandleText(s) {

@@ -1,0 +1,17 @@
+goos: darwin
+goarch: arm64
+pkg: github.com/herlanai/omnigo/omniui/baseui
+cpu: Apple M2 Max
+BenchmarkEditor100K/NoWrap-12       	       5	      8075 ns/op	   15819 B/op	      50 allocs/op
+BenchmarkEditor100K/NoWrap-12       	       5	     78158 ns/op	   15889 B/op	      51 allocs/op
+BenchmarkEditor100K/NoWrap-12       	       5	      7575 ns/op	   15889 B/op	      51 allocs/op
+BenchmarkEditor100K/Wrap-12         	       5	      6067 ns/op	   17395 B/op	      53 allocs/op
+BenchmarkEditor100K/Wrap-12         	       5	      8008 ns/op	   17395 B/op	      53 allocs/op
+BenchmarkEditor100K/Wrap-12         	       5	      3675 ns/op	   17395 B/op	      53 allocs/op
+BenchmarkEditor100KEdit-12          	       5	  16780600 ns/op	24212804 B/op	     151 allocs/op
+BenchmarkEditor100KEdit-12          	       5	  16484658 ns/op	24214129 B/op	     164 allocs/op
+BenchmarkEditor100KEdit-12          	       5	  16878633 ns/op	24212380 B/op	     150 allocs/op
+BenchmarkEditorUnique100KCold-12    	       5	  38998175 ns/op	40230532 B/op	  143120 allocs/op
+BenchmarkEditorUnique100KCold-12    	       5	  37690858 ns/op	40349662 B/op	  144184 allocs/op
+BenchmarkEditorUnique100KCold-12    	       5	  38019550 ns/op	40322539 B/op	  143941 allocs/op
+PASS

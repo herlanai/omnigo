@@ -38,6 +38,24 @@ type WebPage interface {
 	SetZoom(float64)
 }
 
+// WebPageController extends WebPage for embedded WKWebView. Use a type
+// assertion in OnReady. Evaluate takes trusted application scripts and
+// reports JSON-compatible results on the UI thread. Closing cancels pending calls.
+type WebPageController interface {
+	WebPage
+	LoadURL(string) error
+	Reload()
+	Stop()
+	Navigation() PageNavigation
+	Evaluate(script string, done func(any, error))
+}
+
+type PageNavigation struct {
+	URL, Title                       string
+	Loading, CanGoBack, CanGoForward bool
+	Progress                         float64
+}
+
 type WebViewOptions struct {
 	URL          string
 	HTML         string
@@ -60,7 +78,14 @@ type ContentWindowOptions struct {
 	Title               string
 	Width, Height       int
 	View                func() *ui.Element
-	// Renderer is optional and caller-owned. Release it in Close.
+	// AnimationFrame optionally updates the mounted tree instead of calling
+	// View and AfterMount on continuous animation ticks. Use this for a
+	// stable layout. Input, invalidation and resize still rebuild the view.
+	// The callback runs on the UI thread after BeforeRender.
+	AnimationFrame func(*ui.Surface) error
+	// Renderer overrides automatic GPU selection and remains caller-owned.
+	// DisableGPU selects CPU painting when Renderer is nil.
+	DisableGPU     bool
 	Renderer       ui.Renderer
 	BeforeRender   func(*ui.Surface) error
 	AfterMount     func(*ui.Surface)

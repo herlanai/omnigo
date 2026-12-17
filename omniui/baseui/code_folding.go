@@ -1,9 +1,23 @@
 package baseui
 
 import (
+	"sort"
 	"strings"
 	"unicode/utf8"
 )
+
+// Store bracket positions in source order. The index is built once per
+// edit, supports binary search in either direction and has no per-key map
+// overhead. Unmatched openers keep a negative partner.
+type codeBracket struct{ at, partner int }
+
+func (s *CodeEditorState) bracketAt(offset int) (int, bool) {
+	i := sort.Search(len(s.bracketPairs), func(i int) bool { return s.bracketPairs[i].at >= offset })
+	if i < len(s.bracketPairs) && s.bracketPairs[i].at == offset && s.bracketPairs[i].partner >= 0 {
+		return s.bracketPairs[i].partner, true
+	}
+	return 0, false
+}
 
 type codeBlock struct{ Start, End int }
 
@@ -11,15 +25,23 @@ type codeBlock struct{ Start, End int }
 // snapshots, search results and undo history.
 func (s *CodeEditorState) structure() {
 	source := s.Text.String()
-	if s.structureSource == source && s.bracketPairs != nil {
+	if s.structureSource == source && s.structureLanguage == s.cache.language && s.foldRanges != nil {
 		return
 	}
 	s.structureSource = source
-	s.bracketPairs = map[int]int{}
+	s.structureLanguage = s.cache.language
+	s.bracketPairs = s.bracketPairs[:0]
+	if cap(s.bracketPairs) == 0 || cap(s.bracketPairs) > len(source)+4096 {
+		n := 0
+		for _, ch := range "()[]{}" {
+			n += strings.Count(source, string(ch))
+		}
+		s.bracketPairs = make([]codeBracket, 0, n)
+	}
 	s.foldRanges = map[int]int{}
 	type bracket struct {
-		at, line int
-		r        rune
+		index, line int
+		r           rune
 	}
 	stack := []bracket{}
 	offset := 0
@@ -32,14 +54,16 @@ func (s *CodeEditorState) structure() {
 			}
 			for at, r := range run.text {
 				if strings.ContainsRune("([{", r) {
-					stack = append(stack, bracket{offset + at, line, r})
+					stack = append(stack, bracket{len(s.bracketPairs), line, r})
+					s.bracketPairs = append(s.bracketPairs, codeBracket{offset + at, -1})
 				}
 				if strings.ContainsRune(")]}", r) && len(stack) > 0 {
 					top := stack[len(stack)-1]
 					if strings.IndexRune("([{", top.r) == strings.IndexRune(")]}", r) {
 						stack = stack[:len(stack)-1]
-						s.bracketPairs[top.at] = offset + at
-						s.bracketPairs[offset+at] = top.at
+						open := &s.bracketPairs[top.index]
+						open.partner = offset + at
+						s.bracketPairs = append(s.bracketPairs, codeBracket{offset + at, open.at})
 						if line > top.line {
 							s.foldRanges[top.line] = max(s.foldRanges[top.line], line)
 						}
@@ -64,7 +88,7 @@ func (s *CodeEditorState) structure() {
 		return n
 	}
 	if s.cache.language == "python" || s.cache.language == "yaml" {
-		lines := strings.Split(source, "\n")
+		lines := s.cache.lines
 		for i, line := range lines {
 			if strings.TrimSpace(line) == "" {
 				continue
@@ -161,12 +185,12 @@ func (s *CodeEditorState) matchingBrackets() (int, int) {
 	s.structure()
 	_, c := s.Text.Selection()
 	at := s.Text.Snapshot().FromRune(c)
-	if end, ok := s.bracketPairs[at]; ok {
+	if end, ok := s.bracketAt(at); ok {
 		return at, end
 	}
 	if at > 0 {
 		_, n := utf8.DecodeLastRuneInString(s.Text.String()[:at])
-		if end, ok := s.bracketPairs[at-n]; ok {
+		if end, ok := s.bracketAt(at - n); ok {
 			return at - n, end
 		}
 	}
@@ -260,7 +284,8 @@ func (s *CodeEditorState) EnclosingSelection(start, end int) (int, int, bool) {
 	snap := s.Text.Snapshot()
 	a, z := snap.FromRune(min(start, end)), snap.FromRune(max(start, end))
 	bestA, bestZ := 0, len(s.Text.String())+1
-	for left, right := range s.bracketPairs {
+	for _, pair := range s.bracketPairs {
+		left, right := pair.at, pair.partner
 		if left >= right {
 			continue
 		}

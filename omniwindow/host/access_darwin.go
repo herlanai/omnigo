@@ -10,10 +10,12 @@ import (
 )
 
 type accessEntry struct {
+	id       objc.ID
 	w        *window
 	state    ui.Accessibility
 	children []objc.ID
 	parent   objc.ID
+	present  bool
 }
 
 var accessibleObjects = map[objc.ID]*accessEntry{}
@@ -262,7 +264,7 @@ func registerAccessibility(repaint func(*window)) error {
 	if err != nil {
 		return err
 	}
-	purego.RegisterFunc(&postAccessibility, address)
+	postAccessibility = func(id, notification objc.ID) { purego.SyscallN(address, uintptr(id), uintptr(notification)) }
 	return nil
 }
 func canvasAccessibilityMethods() []objc.MethodDef {
@@ -283,59 +285,103 @@ func canvasAccessibilityMethods() []objc.MethodDef {
 		}},
 	}
 }
+func accessValueChanged(old, state *ui.Accessibility) bool {
+	return old.Value != state.Value || old.Checked != state.Checked || old.Selected != state.Selected || old.Expanded != state.Expanded
+}
 func syncAccessibility(w *window) {
 	if accessClass == 0 {
 		return
 	}
+	rev := w.surface.AccessibilityRevision()
+	if rev != 0 && rev == w.accessRevision {
+		return
+	}
+	w.accessRevision = rev
 	if w.access == nil {
 		w.access = map[string]objc.ID{}
 	}
 	previousFocus := w.accessFocus
 	w.accessFocus = w.surface.Focused()
-	snapshot := w.surface.Accessibility()
-	present := map[string]bool{}
+	previousLen := len(w.accessState)
+	w.accessState = w.surface.AppendAccessibility(w.accessState[:0])
+	snapshot := w.accessState
 	changed := false
-	valueChanged := []objc.ID{}
-	for _, state := range snapshot {
-		present[state.ID] = true
-		id := w.access[state.ID]
-		if id == 0 {
-			id = objc.ID(accessClass).Send(sel("new"))
-			w.access[state.ID] = id
-			changed = true
-		} else {
-			old := accessibleObjects[id].state
-			if old.Value != state.Value || old.Checked != state.Checked || old.Selected != state.Selected || old.Expanded != state.Expanded {
-				valueChanged = append(valueChanged, id)
+	valueChanged := w.accessValues[:0]
+	if previousLen > len(snapshot) {
+		clear(snapshot[len(snapshot):previousLen])
+	}
+	// Value-only updates preserve the native object hierarchy and order.
+	stable := len(snapshot) == len(w.accessOrder)
+	if stable {
+		for i, state := range snapshot {
+			old := &w.accessOrder[i].state
+			if state.ID != old.ID || state.Parent != old.Parent {
+				stable = false
+				break
 			}
 		}
-		accessibleObjects[id] = &accessEntry{w: w, state: state, parent: w.view}
 	}
-	for key, id := range w.access {
-		if !present[key] {
-			delete(accessibleObjects, id)
-			delete(w.access, key)
-			id.Send(sel("release"))
-			changed = true
+	if stable {
+		for i, state := range snapshot {
+			ref := w.accessOrder[i]
+			if accessValueChanged(&ref.state, &state) {
+				valueChanged = append(valueChanged, ref.id)
+			}
+			ref.state = state
 		}
-	}
-	w.accessRoots = nil
-	for _, state := range snapshot {
-		id := w.access[state.ID]
-		ref := accessibleObjects[id]
-		parent := w.access[state.Parent]
-		if parent != 0 {
-			ref.parent = parent
-			accessibleObjects[parent].children = append(accessibleObjects[parent].children, id)
-		} else {
-			w.accessRoots = append(w.accessRoots, id)
+	} else {
+		clear(w.accessOrder)
+		w.accessOrder = w.accessOrder[:0]
+		for _, state := range snapshot {
+			id := w.access[state.ID]
+			if id == 0 {
+				id = objc.ID(accessClass).Send(sel("new"))
+				w.access[state.ID] = id
+				accessibleObjects[id] = &accessEntry{w: w, id: id}
+				changed = true
+			} else {
+				old := accessibleObjects[id].state
+				if accessValueChanged(&old, &state) {
+					valueChanged = append(valueChanged, id)
+				}
+			}
+			ref := accessibleObjects[id]
+			w.accessOrder = append(w.accessOrder, ref)
+			ref.present = true
+			ref.state, ref.parent, ref.children = state, w.view, ref.children[:0]
+		}
+		for key, id := range w.access {
+			if ref := accessibleObjects[id]; ref.present {
+				ref.present = false
+			} else {
+				delete(accessibleObjects, id)
+				delete(w.access, key)
+				id.Send(sel("release"))
+				changed = true
+			}
+		}
+		w.accessRoots = w.accessRoots[:0]
+		for _, state := range snapshot {
+			id := w.access[state.ID]
+			ref := accessibleObjects[id]
+			parent := w.access[state.Parent]
+			if parent != 0 {
+				ref.parent = parent
+				accessibleObjects[parent].children = append(accessibleObjects[parent].children, id)
+			} else {
+				w.accessRoots = append(w.accessRoots, id)
+			}
 		}
 	}
 	if changed {
 		postAccessibility(w.view, stringID("AXLayoutChanged"))
 	}
-	for _, id := range valueChanged {
-		postAccessibility(id, stringID("AXValueChanged"))
+	w.accessValues = valueChanged
+	if len(valueChanged) > 0 {
+		notification := stringID("AXValueChanged")
+		for _, id := range valueChanged {
+			postAccessibility(id, notification)
+		}
 	}
 	if text, ok := w.surface.NativeText(); ok {
 		if text.Selected != w.accessSelection || previousFocus != w.accessFocus {
@@ -357,5 +403,6 @@ func closeAccessibility(w *window) {
 		id.Send(sel("release"))
 	}
 	w.access = nil
+	w.accessOrder, w.accessState, w.accessValues = nil, nil, nil
 	w.accessRoots = nil
 }

@@ -74,7 +74,7 @@ type codeVisualLine struct {
 // Visual rows retain byte offsets into the unchanged source. Wrapping never
 // inserts line breaks into the document or its undo history.
 func codeVisualLines(source string, width float64, face font.Face) []codeVisualLine {
-	var result []codeVisualLine
+	result := make([]codeVisualLine, 0, strings.Count(source, "\n")+1)
 	start, line := 0, 0
 	for start <= len(source) {
 		end := strings.IndexByte(source[start:], '\n')

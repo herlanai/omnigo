@@ -46,6 +46,8 @@ func (s *Surface) relayout() {
 	clear(s.measures)
 	s.touch()
 	s.entries = s.entries[:0]
+	s.hasBuffer = false
+	s.nativeIndices = s.nativeIndices[:0]
 	s.frameCandidates.frames = s.frameCandidates.frames[:0]
 	s.frameCandidates.animations = s.frameCandidates.animations[:0]
 	s.frameCandidates.notifications = s.frameCandidates.notifications[:0]

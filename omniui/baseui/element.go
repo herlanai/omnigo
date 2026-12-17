@@ -94,6 +94,7 @@ func NewTheme(dark bool) Theme {
 // Element is a build description. Mount snapshots it before handling input,
 // so changes to caller-owned builders cannot alter the displayed frame.
 type Element struct {
+	cullPaint                             bool
 	nativeSelect                          *nativeSelection
 	buttonGroup, joinStart, joinEnd       bool
 	disclosureMark, optionMark            bool
@@ -183,6 +184,7 @@ type Element struct {
 	revealChild                  string
 
 	scroll            *ScrollState
+	virtualText       *virtualTextSnapshot
 	horizontal        bool
 	anchor, autoFocus string
 	placement         Placement
@@ -190,6 +192,7 @@ type Element struct {
 
 	id, label, description, text, placeholder, focusGroup         string
 	kind                                                          Kind
+	explicitLabel                                                 bool
 	role                                                          string
 	children                                                      []*Element
 	width, height, grow, gap, padding                             float64
@@ -225,7 +228,7 @@ func (e *Element) Hidden(v bool) *Element     { e.hidden = v; return e }
 
 // Placeholder displays a hint only while an input is empty; it is not its accessible label.
 func (e *Element) Placeholder(v string) *Element         { e.placeholder = v; return e }
-func (e *Element) Label(v string) *Element               { e.label = v; return e }
+func (e *Element) Label(v string) *Element               { e.label = v; e.explicitLabel = true; return e }
 func (e *Element) Description(v string) *Element         { e.description = v; return e }
 func (e *Element) Variant(v Variant) *Element            { e.variant = v; return e }
 func (e *Element) OnKey(fn func(KeyEvent) bool) *Element { e.onKey = fn; return e }
@@ -254,12 +257,17 @@ func (e *Element) Animate(v bool) *Element { e.animated = v; return e }
 
 // PaintSurface draws after this element's own surface and before its children.
 // The callback runs on the UI goroutine and must not retain Painter.
-func (e *Element) PaintSurface(fn func(*Painter, Rect)) *Element { e.paint = fn; return e }
+func (e *Element) PaintSurface(fn func(*Painter, Rect)) *Element {
+	e.paint = fn
+	e.cullPaint = false
+	return e
+}
 
 // PaintDecoration draws outside the element, bounded by ancestor clipping.
 // The painter is transient and must not be retained.
 func (e *Element) PaintDecoration(fn func(*Painter, Rect)) *Element {
 	e.paint = fn
+	e.cullPaint = false
 	e.decorationOutside = true
 	return e
 }

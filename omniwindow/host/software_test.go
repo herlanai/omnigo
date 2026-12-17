@@ -209,3 +209,36 @@ func TestSoftwareFractionalDPI(t *testing.T) {
 		}
 	}
 }
+
+func TestAnimationTickRetainsMountedTree(t *testing.T) {
+	s, err := ui.NewSurface(120, 90, ui.NewTheme(false))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	var built, updated, painted, after int
+	w := softwareWindow{surface: s, start: time.Now(), content: ContentWindowOptions{
+		View: func() *ui.Element {
+			built++
+			return ui.Column("root", ui.Text("v", "old").Height(24).Width(80), ui.Canvas("art", "draw", func(*ui.Painter, ui.Rect) { painted++ }).Height(32).Animate(true))
+		},
+		AfterMount:     func(*ui.Surface) { after++ },
+		AnimationFrame: func(s *ui.Surface) error { updated++; return s.UpdateText("v", "new") },
+	}}
+	opts := w.options()
+	if _, err := opts.Paint(120, 90); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := opts.PaintTick(120, 90); err != nil {
+		t.Fatal(err)
+	}
+	if built != 1 || after != 1 || updated != 1 || painted != 2 || s.Accessibility()[0].Value != "new" {
+		t.Fatal(built, after, updated, painted, s.Accessibility())
+	}
+	if _, err := opts.Paint(120, 90); err != nil {
+		t.Fatal(err)
+	}
+	if built != 2 || after != 2 || updated != 1 || painted != 3 || s.Accessibility()[0].Value != "old" {
+		t.Fatal("invalidation failed to rebuild")
+	}
+}

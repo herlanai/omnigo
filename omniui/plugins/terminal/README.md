@@ -14,4 +14,4 @@ login shell: PTY size across repeated frames and native resizing, blank-viewport
 focus, long-history wheel scrolling, input after an NSMenu cancellation, Ctrl+C,
 and Chinese preedit/commit. Pixel tests cover light/dark, 1×/2×, active/inactive
 cursor shapes and the absence of a generic form outline. This does not establish
-complete MyGo/Ghostty protocol parity or native support on other platforms.
+full terminal protocol coverage or native support on other platforms.

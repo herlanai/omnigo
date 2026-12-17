@@ -135,3 +135,21 @@ func TestMeasureCacheStaysConsistentAcrossRelayout(t *testing.T) {
 		}
 	}
 }
+
+func TestKeyReleaseWithoutFocus(t *testing.T) {
+	s := surface(t)
+	activated := 0
+	mount(t, s, Button("primary", "Save", func() { activated++ }))
+	release := KeyEvent{Key: "Space", Up: true}
+	s.TakeDirty()
+	if err := s.Key(release); err != nil || s.TakeDirty() {
+		t.Fatal("unfocused release caused repaint", err)
+	}
+	if !s.Focus("primary") || s.Key(KeyEvent{Key: "Space"}) != nil {
+		t.Fatal("press")
+	}
+	s.TakeDirty()
+	if err := s.Key(release); err != nil || !s.TakeDirty() || activated != 1 {
+		t.Fatal("release activation", err, activated)
+	}
+}

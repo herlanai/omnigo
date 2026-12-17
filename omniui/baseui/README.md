@@ -6,7 +6,7 @@
 
 ## 已实现的运行链路
 
-Go 构造 Element → Mount 校验并快照 → Row/Column 布局 → 指针/键盘命中与焦点 → 控件状态/回调 → CPU 或[可选 GPU 绘制](gpu/README.md)。`Surface.Accessibility()` 输出角色、名称、值、几何与状态，供平台无障碍适配器使用；macOS 宿主已接入 NSAccessibility 对象、操作和通知，VoiceOver 人工验收与其他平台适配仍待完成。
+Go 构造 Element → Mount 校验并快照 → Row/Column 布局 → 指针/键盘命中与焦点 → 控件状态/回调 → 桌面窗口默认 [GPU 绘制](gpu/README.md)，独立 Surface 默认 CPU。`Surface.Accessibility()` 输出角色、名称、值、几何与状态，供平台无障碍适配器使用；macOS 宿主已接入 NSAccessibility 对象、操作和通知，VoiceOver 人工验收与其他平台适配仍待完成。
 
 ```go
 import "github.com/herlanai/omnigo/omniui/baseui"
@@ -47,7 +47,15 @@ image, err := surface.Render()
 
 默认绘制为不透明卡片、主次按钮、选中标签页、滑块和开关滑钮添加柔和投影。弹层使用近、远两层阴影。投影不改变布局、焦点范围或点击区域。开关、单选框和复选框在从右到左的布局中将标记放在右侧。
 
-同一 ID 的 Switch、Radio、Checkbox 在重新挂载时用 160 毫秒过渡显示选中与未选中之间的变化。业务值和无障碍状态立即更新。反向切换从当前画面继续，首次挂载、减少动态效果和停用窗口直接显示目标值。宿主应在输入前调用 `Advance`，然后按 `NextWakeup` 安排下一帧。动画期间请求间隔为 1/60 秒，实际帧率取决于绘制开销与宿主调度。
+同一 ID 的 Switch、Radio、Checkbox 在重新挂载时用 160 毫秒过渡显示选中与未选中之间的变化。业务值和无障碍状态立即更新。反向切换从当前画面继续，首次挂载、减少动态效果和停用窗口直接显示目标值。宿主应在输入前调用 `Advance`，然后按 `NextWakeup` 安排下一帧。`NextWakeup` 默认按 60 Hz 请求，宿主可用 `NextWakeupForFrame` 指定帧间隔。macOS 的持续动画优先跟随窗口所在屏幕的显示时钟。
+
+### 复用已挂载的控件
+
+默认情况下每次绘制都会调用 `View`。若持续动画只更新少数内容，可以设置 `ContentWindowOptions.AnimationFrame`。连续动画帧会在 UI 线程依次调用 `BeforeRender` 和 `AnimationFrame`，跳过 `View` 和 `AfterMount`。该回调本身不启动动画。输入、显式刷新和尺寸变化仍可触发完整挂载，因此业务状态应保存在应用里，让 `View` 也能还原当前画面。
+
+- `Surface.UpdateText(id, value)` 修改已挂载的 `Text`，保留显式指定的无障碍标签。宽高都已固定时只标记重绘，否则重新布局。下次挂载以新树为准。
+- `VirtualTextList` 使用 `VirtualListOptions.Label` 作为单行内容，支持选择、禁用和键盘导航。数据和选项稳定时，`Surface.ScrollVirtualTextList(id, y)` 按逻辑像素滚动，复用仍在视口和预加载范围内的行。数据更新后重新挂载。带子控件的行继续用 `VirtualList`。
+- 宿主可使用 `AppendAccessibility` 复用快照存储。只有同一 Surface 的 `AccessibilityRevision()` 非零且保持不变时才能复用上次快照。存在可独立修改的文本缓冲时返回零。
 
 [Glass](glass/README.md) 是可独立导入的 Go 控件包，提供半透明材质和亮边，能与默认控件共用同一布局。
 

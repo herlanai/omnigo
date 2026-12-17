@@ -1,23 +1,37 @@
 package baseui
 
 import (
-	"embed"
+	_ "embed"
 	"golang.org/x/image/font"
 	"golang.org/x/image/font/opentype"
 	"sync"
 )
 
-//go:embed fonts/inter/*.ttf
-var interData embed.FS
+// Parse the immutable embedded bytes directly. FS.ReadFile would retain
+// a second, heap-allocated copy of every weight used by the application.
+//
+//go:embed fonts/inter/Inter-Regular.ttf
+var interRegular []byte
+
+//go:embed fonts/inter/Inter-Medium.ttf
+var interMedium []byte
+
+//go:embed fonts/inter/Inter-SemiBold.ttf
+var interSemiBold []byte
+
+//go:embed fonts/inter/Inter-Bold.ttf
+var interBold []byte
+
+//go:embed fonts/inter/Inter-Italic.ttf
+var interItalic []byte
+
+//go:embed fonts/inter/Inter-BoldItalic.ttf
+var interBoldItalic []byte
 
 var interFonts = func() map[int]func() *opentype.Font {
 	result := map[int]func() *opentype.Font{}
-	for weight, name := range map[int]string{400: "Regular", 500: "Medium", 600: "SemiBold", 700: "Bold", 401: "Italic", 701: "BoldItalic"} {
+	for weight, data := range map[int][]byte{400: interRegular, 500: interMedium, 600: interSemiBold, 700: interBold, 401: interItalic, 701: interBoldItalic} {
 		result[weight] = sync.OnceValue(func() *opentype.Font {
-			data, err := interData.ReadFile("fonts/inter/Inter-" + name + ".ttf")
-			if err != nil {
-				panic(err)
-			}
 			parsed, err := opentype.Parse(data)
 			if err != nil {
 				panic(err)

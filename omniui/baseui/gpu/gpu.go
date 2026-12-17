@@ -1,4 +1,4 @@
-// Package gpu is an opt-in native GPU renderer. It is not imported by baseui.
+// Package gpu is a native GPU renderer. It is not imported by baseui.
 package gpu
 
 import (
@@ -34,6 +34,7 @@ type Device struct {
 	closed   bool
 	fills    []fill
 	controls controlScratch
+	failure  error
 }
 
 func Open() (*Device, error) {
@@ -117,4 +118,17 @@ type fill struct{ Bounds, Color, Bottom, Style [4]float32 }
 
 func rgba(c color.NRGBA) [4]float32 {
 	return [4]float32{float32(c.R) / 255, float32(c.G) / 255, float32(c.B) / 255, float32(c.A) / 255}
+}
+
+// Trim releases reusable buffers while preserving the compiled pipeline.
+// Call on the owning UI goroutine between frames.
+func (d *Device) Trim() {
+	if d == nil || d.closed {
+		return
+	}
+	if b, ok := d.backend.(interface{ trim() }); ok {
+		b.trim()
+	}
+	d.controls = controlScratch{}
+	d.fills = nil
 }

@@ -23,16 +23,19 @@ var softwareActive atomic.Uint64
 // softwareWindow owns one Surface and its native presentation buffer.
 // All state except the controller queue is confined to the event loop.
 type softwareWindow struct {
-	ctx     context.Context
-	cancel  context.CancelFunc
-	native  *nativewindow.Window
-	content ContentWindowOptions
-	surface *ui.Surface
-	board   *clipboard.Clipboard
-	frame   *image.RGBA
-	dpi     int
-	start   time.Time
-	closed  bool
+	ctx           context.Context
+	cancel        context.CancelFunc
+	native        *nativewindow.Window
+	content       ContentWindowOptions
+	surface       *ui.Surface
+	renderer      *rendererSession
+	synced        bool
+	animationTick bool
+	board         *clipboard.Clipboard
+	frame         *image.RGBA
+	dpi           int
+	start         time.Time
+	closed        bool
 }
 
 func (w *softwareWindow) services(h *Controller) WindowServices {
@@ -97,27 +100,51 @@ func (w *softwareWindow) close() {
 }
 func (w *softwareWindow) options() nativewindow.Options {
 	c := w.content
-	return nativewindow.Options{
+	o := nativewindow.Options{
 		PerMonitorDPI: true,
 		Window:        omniwindow.WindowOptions{Title: c.Title, Width: c.Width, Height: c.Height, MinWidth: c.MinWidth, MinHeight: c.MinHeight},
 		Ready: func(n *nativewindow.Window) error {
 			w.native = n
+			w.renderer = w.content.configureRenderer(w.surface, func() (windowGPU, error) { return openNativeGPU(n.NativeHandle()) })
 			softwareActive.Store(uint64(n.NativeHandle()))
 			return w.mount()
 		},
 		TextInputRect: w.inputRect,
 		ShouldClose:   c.CanClose,
-		NextFrame:     w.surface.NextWakeup,
-		Paint:         w.paint,
-		Event:         w.event,
+		NextFrame: func() (time.Duration, bool) {
+			if w.synced {
+				return w.surface.NextWakeupForFrame(time.Millisecond)
+			}
+			return w.surface.NextWakeup()
+		},
+		PaintTick: func(width, height int) (*image.RGBA, error) {
+			w.animationTick = w.surface.NeedsAnimation()
+			defer func() { w.animationTick = false }()
+			return w.paint(width, height)
+		},
+		Direct: true,
+		Paint:  w.paint,
+		Event:  w.event,
 	}
+	o.IdleDelay = rendererIdleDelay
+	o.Idle = func() {
+		if w.renderer != nil {
+			w.renderer.trim()
+		}
+	}
+	return o
 }
 func (w *softwareWindow) mount() error {
+	animation := w.animationTick
+	w.animationTick = false
 	c, s := w.content, w.surface
 	if c.BeforeRender != nil {
 		if err := c.BeforeRender(s); err != nil {
 			return err
 		}
+	}
+	if animation && c.AnimationFrame != nil {
+		return c.AnimationFrame(s)
 	}
 	if err := s.Mount(c.View()); err != nil {
 		return err
@@ -159,8 +186,32 @@ func (w *softwareWindow) paint(width, height int) (*image.RGBA, error) {
 	if w.frame == nil || w.frame.Bounds() != bounds {
 		w.frame = image.NewRGBA(bounds)
 	}
-	if err := w.surface.RenderScaledInto(w.frame, scale, nil); err != nil {
-		return nil, err
+	w.renderer.prepare(time.Now())
+	draw := func() error { return w.surface.RenderScaledInto(w.frame, scale, nil) }
+	var direct bool
+	var err error
+	type windowPresenter interface {
+		WithWindowFrame(int, int, func() error) (bool, error)
+	}
+	var target windowPresenter
+	if w.renderer != nil {
+		target, _ = w.renderer.device.(windowPresenter)
+	}
+	if target != nil {
+		direct, err = target.WithWindowFrame(width, height, draw)
+	} else {
+		err = draw()
+	}
+	if err != nil {
+		if !w.renderer.failed(time.Now()) || w.native == nil {
+			return nil, err
+		}
+		w.native.Invalidate()
+		return nil, nil
+	}
+	w.synced = direct && err == nil
+	if direct {
+		return nil, nil
 	}
 	// Fractional scaling can leave a partial DIP at the right or bottom.
 	// Crop the view, retaining the reusable bitmap and its original stride.

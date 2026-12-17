@@ -21,7 +21,7 @@ jobs:
           go-version-file: go.mod
       - name: Install X11 test environment
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends xvfb xauth libx11-6 xclip jwm x11-utils fcitx5 fcitx5-pinyin libime-data libime-data-language-model
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends xvfb xauth libegl1 libgl1 libgl1-mesa-dri libx11-6 xclip jwm x11-utils fcitx5 fcitx5-pinyin libime-data libime-data-language-model
       - name: Run real native window probes
         shell: bash
         env:
@@ -35,6 +35,7 @@ jobs:
             # The editor and interop tests both use the isolated CLIPBOARD.
             xvfb-run -a go test -p 1 -json -count=1 -timeout=90s . ./omniwindow/nativewindow ./omniwindow/host ./omniwindow/clipboard -run '^Test(Native(WindowLifecycle|OwnedChildLifecycle|GoWindow|X11Editor|X11Selection)|XClipInterop)$' | tee native-results.jsonl
             xvfb-run -a go run ./examples/desktop-smoke
+            MESA_PROCESS_NAME=omnigo-gpu-test LIBGL_ALWAYS_SOFTWARE=1 OMNIGO_TEST_DIRECT=1 xvfb-run -a go test -count=1 -timeout 60s ./omniui/baseui/gpu -run '^TestNativeDirect$'
             common+=(TestNativeX11Editor TestNativeX11Selection TestXClipInterop)
           else
             OMNIGO_TEST_D3D11=warp go test -p 1 -json -count=1 -timeout=90s . ./omniwindow/nativewindow ./omniwindow/host ./omniui/baseui/gpu -run '^Test(Native(WindowLifecycle|OwnedChildLifecycle|GoWindow|Win32Editor|Win32DPI)|SoftwareFractionalDPI|D3D11NativePixels)$' | tee native-results.jsonl

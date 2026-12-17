@@ -38,12 +38,13 @@ func WebView(id string, state *WebViewState) *Element {
 // SyncNativeViews applies the current geometry after layout/scroll. Hosts call
 // it before presenting each frame. Hidden controls preserve their loaded page.
 func (s *Surface) SyncNativeViews() {
+	if len(s.nativeIndices) == 0 && len(s.nativeViews) == 0 {
+		return
+	}
 	next := map[*WebViewState]bool{}
-	for _, item := range s.entries {
+	for _, i := range s.nativeIndices {
+		item := s.entries[i]
 		v := item.element.nativeView
-		if v == nil {
-			continue
-		}
 		next[v] = true
 		visible := !s.closed && item.clip.W > 0 && item.clip.H > 0 && s.inScope(item)
 		v.view.Place(item.bounds, intersect(item.bounds, item.clip), visible, !item.disabled && !item.element.readOnly)

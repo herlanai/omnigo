@@ -4,7 +4,6 @@ import (
 	"go/scanner"
 	"go/token"
 	"strings"
-	"unicode/utf8"
 )
 
 type lexicalState uint8
@@ -88,21 +87,24 @@ func scanCodeLine(line string, before lexicalState, language string) ([]codeRun,
 }
 
 func incrementalCode(old codeEditorCache, text, language string) codeEditorCache {
-	lines := strings.Split(text, "\n")
-	next := codeEditorCache{valid: true, language: language, lineCount: len(lines), lines: lines, rows: make([][]codeRun, len(lines)), states: make([]lexicalState, len(lines)), widths: make([]int, len(lines)), width: 400}
+	n := strings.Count(text, "\n") + 1
+	next := codeEditorCache{valid: true, language: language, lineCount: n, rows: make([][]codeRun, n)}
 	// Plain text has no lexical state. A single run arena references only the
 	// current document; rebuilding it avoids one clone/allocation per line and
 	// never retains obsolete snapshots through incrementally reused runs.
 	if language == "" || language == "text" {
-		arena := make([]codeRun, len(lines))
-		for i, line := range lines {
+		arena := make([]codeRun, n)
+		i := 0
+		for line := range strings.SplitSeq(text, "\n") {
 			arena[i] = codeRun{text: line}
 			next.rows[i] = arena[i : i+1 : i+1]
-			next.widths[i] = utf8.RuneCountInString(line)
-			next.width = max(next.width, float64(next.widths[i])*9+64)
+			i++
 		}
 		return next
 	}
+	lines := strings.Split(text, "\n")
+	next.lines = lines
+	next.states = make([]lexicalState, n)
 	prefix, suffix := 0, 0
 	if old.valid && old.language == language {
 		for prefix < min(len(lines), len(old.lines)) && lines[prefix] == old.lines[prefix] {
@@ -113,7 +115,6 @@ func incrementalCode(old codeEditorCache, text, language string) codeEditorCache
 		}
 		copy(next.rows, old.rows[:prefix])
 		copy(next.states, old.states[:prefix])
-		copy(next.widths, old.widths[:prefix])
 	}
 	state := lexNormal
 	if prefix > 0 {
@@ -129,17 +130,12 @@ func incrementalCode(old codeEditorCache, text, language string) codeEditorCache
 			if state == oldBefore {
 				copy(next.rows[i:], old.rows[oldIndex:])
 				copy(next.states[i:], old.states[oldIndex:])
-				copy(next.widths[i:], old.widths[oldIndex:])
 				break
 			}
 		}
 		next.rows[i], state = scanCodeLine(lines[i], state, language)
 		next.states[i] = state
-		next.widths[i] = utf8.RuneCountInString(lines[i])
 		next.lexed++
-	}
-	for _, width := range next.widths {
-		next.width = max(next.width, float64(width)*9+64)
 	}
 	return next
 }
