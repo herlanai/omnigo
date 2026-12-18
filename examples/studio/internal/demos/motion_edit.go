@@ -25,23 +25,34 @@ import (
 )
 
 type motionEdit struct {
-	tab, track        int
-	transition, style ui.SelectState
-	gpu               *gpu.Device
-	title, path, font *ui.TextBuffer
-	seed              uint64
-	gains             [4]float64
-	source            audio.Sound
-	extra             audio.Sound
-	video             []image.Image
-	captions          media.Captions
-	starts, ends      [3]int
-	gain              float64
-	progress          *motionProgress
-	dragging          bool
+	motionCanvas
+	videoPath           string
+	tab, track          int
+	transition, style   ui.SelectState
+	gpu                 *gpu.Device
+	title, path, font   *ui.TextBuffer
+	seed                uint64
+	gains               [4]float64
+	source              audio.Sound
+	extra               audio.Sound
+	video               []image.Image
+	captions            media.Captions
+	starts, ends        [3]int
+	gain                float64
+	progress            *motionProgress
+	dragging            bool
+	speed, opacity      float64
+	reverse, loop, zoom bool
+	visualizer          bool
+	original            []timeline.Scene
+	generatedStyle      audio.Style
+	genre               string
 }
 
 func (m *motionDemo) initEdit() {
+	m.width, m.height = ui.NewTextBuffer(""), ui.NewTextBuffer("")
+	m.setOutput(timeline.VideoSize{Width: 1920, Height: 1080})
+	m.original = m.comp.Scenes
 	m.transition.Value = "淡化"
 	m.style.Value = "分解和弦"
 	m.title = ui.NewTextBuffer("")
@@ -51,34 +62,74 @@ func (m *motionDemo) initEdit() {
 	m.source = m.comp.Sound
 	m.ends = [3]int{240, 240, 240}
 	m.gain = .8
+	m.speed, m.opacity = 1, 1
 }
 
 // Rebuild with immutable callback captures. An export already in flight keeps
 // its previous clip references and owns a different device.
 func (m *motionDemo) rebuild() error {
 	c := m.comp
-	c.Scenes = append([]timeline.Scene(nil), c.Scenes...)
-	c.Scenes[1].Transition = map[string]transition.Kind{"擦除": transition.Wipe, "推移": transition.Slide, "溶解": transition.Dissolve}[m.transition.Value]
+	preview := m.previewSize()
+	c.Width, c.Height, c.Scale = preview.Width, preview.Height, 1
+	c.Draw = nil
+	c.Scenes = append([]timeline.Scene(nil), m.original...)
+	c.Scenes[1].Draw = film.Spectrum(c.Sound)
+	c.Scenes[1].Ease = animation.Smooth
+	c.Scenes[1].Transition = map[string]transition.Kind{"擦除": transition.Wipe, "推移": transition.Slide, "溶解": transition.Dissolve, "光圈": transition.Iris, "百叶窗": transition.Blinds, "斜切": transition.Diagonal}[m.transition.Value]
+	if m.visualizer {
+		vis, err := film.Visualizer(c.Sound, "wide", m.genre, 120)
+		if err != nil {
+			return err
+		}
+		c.Draw = vis.Draw
+		c.Scenes = nil
+	}
 	c.Layers = nil
 	if frames := m.video; len(frames) > 0 {
 		start := m.starts[0]
-		c.Layers = append(c.Layers, timeline.Layer{Start: start, Frames: min(len(frames), m.ends[0]-start), Bitmap: func(_ context.Context, i int) (image.Image, error) { return frames[i], nil }})
+		layer := timeline.Layer{Start: start, Frames: m.videoLength(), Playback: timeline.Playback{Rate: m.speed, Length: len(frames), Reverse: m.reverse, Loop: m.loop}, Bitmap: func(_ context.Context, i int) (image.Image, error) { return frames[i], nil }}
+		fit := timeline.Cover
+		if m.contain {
+			fit = timeline.Contain
+		}
+		zoom, opacity := m.zoom, m.opacity
+		layer.Transform = func(f animation.Frame) timeline.Pose {
+			z := 1.
+			if zoom {
+				z += .22 * animation.Smooth(f.Progress())
+			}
+			return timeline.Pose{Opacity: opacity, Zoom: z, Fit: fit}
+		}
+		c.Layers = append(c.Layers, layer)
 	}
 	if title, cues := strings.TrimSpace(m.title.String()), m.captions; title != "" || len(cues) > 0 {
+		unit := film.Unit(animation.Frame{Width: c.Width, Height: c.Height})
+		columns := max(2, int(float64(c.Width)*.81/(11*unit)))
+		pages, err := cues.Pages(columns, 2)
+		if err != nil {
+			return err
+		}
+		titlePages, err := (media.Captions{{Text: title, End: time.Duration(m.ends[1]-m.starts[1]) * time.Second / 30}}).Pages(columns, 2)
+		if err != nil {
+			return err
+		}
 		c.Layers = append(c.Layers, timeline.Layer{Start: m.starts[1], Frames: m.ends[1] - m.starts[1], Draw: func(p *ui.Painter, f animation.Frame) {
-			text := title
-			if line := cues.At(f.Time); line != "" {
+			text := titlePages.At(f.Time)
+			if line := pages.At(f.Time); line != "" {
 				text = line
 			}
 			if text == "" {
 				return
 			}
 			lines := strings.Split(text, "\n")
-			h := float64(len(lines))*22 + 16
-			p.Fill(ui.Rect{X: 28, Y: 300 - h, W: 584, H: h}, color.NRGBA{A: 195}, 8)
-			q := p.Clipped(ui.Rect{X: 36, Y: 300 - h, W: 570, H: h})
+			u := film.Unit(f)
+			w, bottom := float64(f.Width), float64(f.Height)*.82
+			h := (float64(len(lines))*22 + 16) * u
+			box := ui.Rect{X: w * .055, Y: bottom - h, W: w * .89, H: h}
+			p.Fill(box, color.NRGBA{A: 195}, 8*u)
+			q := p.Clipped(box)
 			for i, line := range lines {
-				q.StyledText(42, 324-h+float64(i)*22, line, ui.TextSpan{Bold: true}, 16, color.NRGBA{255, 255, 255, 255})
+				q.StyledText(box.X+12*u, box.Y+(24+float64(i)*22)*u, line, ui.TextSpan{Bold: true}, max(6, min(96, 16*u)), color.NRGBA{255, 255, 255, 255})
 			}
 		}})
 	}
@@ -140,7 +191,8 @@ func mixed(ctx context.Context, music, extra audio.Sound, start, end int, gain f
 }
 
 func (d *Demo) arrangeMotion(m *motionDemo) {
-	style := map[string]audio.Style{"抒情": audio.Ballad, "舞曲": audio.Dance}[m.style.Value]
+	style := map[string]audio.Style{"抒情": audio.Ballad, "舞曲": audio.Dance, "Lo-Fi": audio.LoFi, "电影配乐": audio.Cinematic, "放克": audio.Funk, "爵士": audio.Jazz}[m.style.Value]
+	genre := m.style.Value
 	seed, font, gains := m.seed+1, strings.TrimSpace(m.font.String()), m.gains
 	extra, start, end, gain := m.extra, m.starts[2], m.ends[2], m.gain
 	d.motionJob(m, "正在编曲…", func(ctx context.Context) (func(), error) {
@@ -149,7 +201,7 @@ func (d *Demo) arrangeMotion(m *motionDemo) {
 			return nil, err
 		}
 		mix, err := mixed(ctx, song, extra, start, end, gain)
-		return func() { m.seed = seed; m.source = song; m.comp.Sound = mix }, err
+		return func() { m.genre = genre; m.generatedStyle = style; m.seed = seed; m.source = song; m.comp.Sound = mix }, err
 	})
 }
 
@@ -177,9 +229,10 @@ func (d *Demo) importMotion(m *motionDemo) {
 				return nil, errors.New("字幕文件超过 1 MiB")
 			}
 			cues, err := media.ParseCaptions(string(data))
+
 			return func() { m.track = 1; m.captions = cues }, err
 		case ".mp4", ".webm", ".mov", ".mkv", ".gif":
-			reader, err := media.OpenVideo(name, 480, 270, 30, o)
+			reader, err := media.OpenVideoBounded(ctx, name, 480, 30, o)
 			if err != nil {
 				return nil, err
 			}
@@ -197,7 +250,7 @@ func (d *Demo) importMotion(m *motionDemo) {
 				copy(dst.Pix, frame.(*image.NRGBA).Pix)
 				images = append(images, dst)
 			}
-			return func() { m.track = 0; m.video = images }, nil
+			return func() { m.track = 0; m.video = images; m.videoPath = name }, nil
 		default:
 			sound, err := media.LoadAudio(ctx, name, o)
 			if err != nil {
@@ -207,6 +260,14 @@ func (d *Demo) importMotion(m *motionDemo) {
 			return func() { m.track = 2; m.extra = sound; m.comp.Sound = mix }, err
 		}
 	})
+}
+
+func (m *motionDemo) videoLength() int {
+	n := m.ends[0] - m.starts[0]
+	if m.loop {
+		return n
+	}
+	return min(n, int(math.Ceil(float64(len(m.video))/m.speed)))
 }
 
 func (m *motionDemo) timeline(seek func(int)) *ui.Element {
@@ -230,7 +291,7 @@ func (m *motionDemo) timeline(seek func(int)) *ui.Element {
 			start, end := 0, 240
 			if i == 0 && len(m.video) > 0 {
 				start = m.starts[0]
-				end = min(m.ends[0], start+len(m.video))
+				end = start + m.videoLength()
 			}
 			if i == 1 {
 				if len(m.comp.Layers) == 0 || m.comp.Layers[len(m.comp.Layers)-1].Draw == nil {
@@ -247,7 +308,10 @@ func (m *motionDemo) timeline(seek func(int)) *ui.Element {
 			}
 			col := []color.NRGBA{{71, 97, 202, 255}, {173, 95, 188, 255}, {30, 136, 118, 255}, {181, 102, 62, 255}}[i]
 			p.Fill(ui.Rect{X: x + w*float64(start)/240, Y: y, W: w * float64(end-start) / 240, H: 23}, col, 4)
-			if i == 0 && len(m.video) == 0 {
+			if i == 0 && len(m.video) == 0 && m.visualizer {
+				p.Text(x+8, y+17, "Afterglow", color.NRGBA{255, 255, 255, 255})
+			}
+			if i == 0 && len(m.video) == 0 && !m.visualizer {
 				p.Line(x+w/2, y, x+w/2, y+23, 2, p.Theme().Surface)
 				if w > 200 {
 					p.Text(x+8, y+17, "Motion", color.NRGBA{255, 255, 255, 255})
@@ -293,7 +357,7 @@ func choices(names ...string) []ui.Option {
 }
 
 func (d *Demo) inspector(m *motionDemo) *ui.Element {
-	tabs := []string{"画面", "素材", "编曲"}
+	tabs := []string{"画面", "素材", "编曲", "尺寸"}
 	pick := ui.Tabs("motion/tabs", "编辑", tabs[m.tab], choices(tabs...), func(s string) {
 		for i, name := range tabs {
 			if name == s {
@@ -313,8 +377,10 @@ func (d *Demo) inspector(m *motionDemo) *ui.Element {
 		}))
 	}
 	switch m.tab {
+	case 3:
+		add(d.canvasSettings(m)...)
 	case 0:
-		add(ui.Text("motion/translabel", "场景转场").FontSize(13), ui.Select("motion/transition", "场景转场", &m.transition, choices("淡化", "擦除", "推移", "溶解"), func(string) { d.refreshMotion(m) }))
+		add(ui.Text("motion/translabel", "场景转场").FontSize(13), ui.Select("motion/transition", "场景转场", &m.transition, choices("淡化", "擦除", "推移", "溶解", "光圈", "百叶窗", "斜切"), func(string) { d.refreshMotion(m) }).Disabled(m.visualizer))
 		slider("exposure", "曝光", &m.comp.Effects.Exposure, -2, 2, .1, true)
 		slider("saturation", "饱和度", &m.comp.Effects.Saturation, -1, 1, .1, true)
 		slider("vignette", "暗角", &m.comp.Effects.Vignette, 0, 1, .05, true)
@@ -363,6 +429,11 @@ func (d *Demo) inspector(m *motionDemo) *ui.Element {
 					d.refreshMotion(m)
 				}
 			}))
+		if i == 0 && len(m.video) > 0 {
+			slider("rate", "播放速度", &m.speed, .25, 3, .25, true)
+			slider("opacity", "不透明度", &m.opacity, 0, 1, .05, true)
+			add(ui.Row("motion/modifiers", ui.Switch("motion/reverse", "倒放", m.reverse, func(v bool) { m.reverse = v; d.refreshMotion(m) }), ui.Switch("motion/loop", "循环", m.loop, func(v bool) { m.loop = v; d.refreshMotion(m) }), ui.Switch("motion/zoom", "推近", m.zoom, func(v bool) { m.zoom = v; d.refreshMotion(m) })).Gap(8))
+		}
 		if i == 2 {
 			slider("gain", "音效音量", &m.gain, 0, 2, .05, false)
 			add(ui.Button("motion/remix", "应用混音", func() {
@@ -377,6 +448,7 @@ func (d *Demo) inspector(m *motionDemo) *ui.Element {
 			switch i {
 			case 0:
 				m.video = nil
+				m.videoPath = ""
 			case 1:
 				m.captions = nil
 				m.title.Set("")
@@ -389,7 +461,7 @@ func (d *Demo) inspector(m *motionDemo) *ui.Element {
 			d.refreshMotion(m)
 		}).Variant(ui.Outline))
 	case 2:
-		add(ui.Select("motion/style", "编曲风格", &m.style, choices("分解和弦", "抒情", "舞曲")),
+		add(ui.Select("motion/style", "编曲风格", &m.style, choices("分解和弦", "抒情", "舞曲", "Lo-Fi", "电影配乐", "放克", "爵士")),
 			ui.Input("motion/font", "SF2 音色库", m.font).Placeholder("SF2 路径，留空用合成器"))
 		for i, name := range []string{"旋律", "和声", "贝斯", "鼓组"} {
 			slider(fmt.Sprintf("track-%d", i), name, &m.gains[i], 0, 2, .05, false)

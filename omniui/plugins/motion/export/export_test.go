@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"image"
 	"image/color"
 	"image/gif"
 	"os"
@@ -69,5 +70,31 @@ func TestFilesAndCancellation(t *testing.T) {
 	}
 	if err = Images(t.Context(), c, name, Options{}); err == nil {
 		t.Fatal("missing placeholder")
+	}
+}
+
+func TestParallel(t *testing.T) {
+	c := movie()
+	count := 0
+	err := Frames(t.Context(), c, Options{Workers: 4, Samples: 2}, func(i int, img *image.RGBA) error {
+		if i != count || img.RGBAAt(0, 0).R != byte(8*i+2) {
+			t.Fatal(i, count)
+		}
+		count++
+		return nil
+	})
+	if err != nil || count != 30 {
+		t.Fatal(err, count)
+	}
+	stop := errors.New("stop")
+	err = Frames(t.Context(), c, Options{Workers: 4}, func(i int, img *image.RGBA) error { return stop })
+	if !errors.Is(err, stop) {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	err = Frames(ctx, c, Options{Workers: 3, Progress: func(int, int) { cancel() }}, func(int, *image.RGBA) error { return nil })
+	if !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
 	}
 }

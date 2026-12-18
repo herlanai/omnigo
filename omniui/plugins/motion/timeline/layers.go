@@ -5,7 +5,6 @@ import (
 	"errors"
 	"image"
 	"image/color"
-	"math"
 
 	ui "github.com/herlanai/omnigo/omniui/baseui"
 	"github.com/herlanai/omnigo/omniui/plugins/motion/animation"
@@ -20,6 +19,9 @@ type Layer struct {
 	Bitmap                func(context.Context, int) (image.Image, error)
 	Rect                  ui.Rect // zero fills the canvas
 	Radius                float64
+	Playback              Playback
+	// Transform receives output-local time, independent of the source playback rate.
+	Transform func(animation.Frame) Pose
 }
 
 type placement struct {
@@ -33,7 +35,11 @@ func (c Composition) validateLayers() error {
 		if l.Start < 0 || l.Offset < 0 || l.Offset > 86400*c.FPS || l.Frames < 1 || (l.Draw == nil) == (l.Bitmap == nil) || !(l.Radius >= 0 && l.Radius <= 8192) {
 			return errors.New("motion: invalid layer")
 		}
-		if r := l.Rect; r != (ui.Rect{}) && !(math.Abs(r.X) <= 65536 && math.Abs(r.Y) <= 65536 && r.W > 0 && r.H > 0 && r.W <= 65536 && r.H <= 65536) {
+		p := l.Playback
+		if !(p.Rate >= 0 && p.Rate <= 64) || p.Length < 0 || p.Length > 86400*c.FPS || ((p.Loop || p.Reverse) && p.Length == 0) || l.Bitmap == nil && (p != (Playback{}) || l.Transform != nil) {
+			return errors.New("motion: invalid bitmap playback")
+		}
+		if !validRect(l.Rect) {
 			return errors.New("motion: invalid layer bounds")
 		}
 	}
@@ -54,12 +60,28 @@ func (r *Renderer) overlay(ctx context.Context, at float64) error {
 		f := makeFrame(c, pos, l.Offset+l.Frames)
 		item := placement{layer: l, frame: f}
 		if l.Bitmap != nil {
-			img, err := l.Bitmap(ctx, f.Index)
+			local := at - float64(l.Start)
+			img, err := l.Bitmap(ctx, l.Offset+l.Playback.source(local))
 			if err != nil {
 				return err
 			}
 			if img == nil || img.Bounds().Empty() {
 				return errors.New("motion: missing layer image")
+			}
+			if l.Transform != nil {
+				pose := l.Transform(makeFrame(c, local, l.Frames))
+				box := pose.Rect
+				if box == (ui.Rect{}) {
+					box = l.Rect
+				}
+				if box == (ui.Rect{}) {
+					box = ui.Rect{W: float64(f.Width), H: float64(f.Height)}
+				}
+				img, err = pose.raster(img, box, c.Scale)
+				if err != nil {
+					return err
+				}
+				item.layer.Rect = box
 			}
 			item.img = img
 		}

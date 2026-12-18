@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/herlanai/omnigo/omniui/plugins/motion/audio"
 	"github.com/herlanai/omnigo/omniui/plugins/motion/audio/sf2"
@@ -25,9 +26,23 @@ func SoundFont() string {
 	return ""
 }
 
-// Score revoices the same eight-second shot list with an editable four-part arrangement.
+// Arrangement returns the editable notes and the corresponding GM programs.
+func Arrangement(style audio.Style, seed uint64, bars int, tempo float64) (audio.Composition, []int, error) {
+	swing := map[audio.Style]float64{audio.Jazz: .92, audio.LoFi: .66, audio.Funk: .18}[style]
+	c, err := audio.Arrange(audio.Arrangement{Tonic: 62, Minor: style != audio.Jazz, Style: style, Bars: bars, Tempo: tempo, Seed: seed, Swing: swing, Humanize: .6})
+	if err != nil {
+		return audio.Composition{}, nil, err
+	}
+	programs := [][]int{{11, 46, 32, 0}, {40, 0, 42, 0}, {80, 4, 38, 0}, {11, 4, 33, 0}, {60, 48, 42, 0}, {66, 27, 36, 0}, {65, 0, 32, 0}}[style]
+	return c, programs, nil
+}
+
 func Score(ctx context.Context, style audio.Style, seed uint64, font string, gains [4]float64) (audio.Sound, error) {
-	c, err := audio.Arrange(audio.Arrangement{Tonic: 62, Minor: true, Style: style, Bars: 4, Tempo: 120, Seed: seed})
+	return Soundtrack(ctx, style, seed, font, gains, 4, 120)
+}
+
+func Soundtrack(ctx context.Context, style audio.Style, seed uint64, font string, gains [4]float64, bars int, tempo float64) (audio.Sound, error) {
+	c, programs, err := Arrangement(style, seed, bars, tempo)
 	if err != nil {
 		return audio.Sound{}, err
 	}
@@ -36,7 +51,6 @@ func Score(ctx context.Context, style audio.Style, seed uint64, font string, gai
 		if err != nil {
 			return audio.Sound{}, err
 		}
-		programs := [][4]int{{11, 46, 32, 0}, {40, 0, 42, 0}, {80, 4, 38, 0}}[style]
 		for i := range c.Tracks {
 			number := 0
 			if i == 3 {
@@ -46,11 +60,19 @@ func Score(ctx context.Context, style audio.Style, seed uint64, font string, gai
 			if err != nil {
 				return audio.Sound{}, err
 			}
-			c.Tracks[i].Gain = 2.5
+			c.Tracks[i].Gain = [4]float64{1.55, 1.25, 2, 1.85}[i]
 		}
 	}
 	for i, g := range gains {
 		c.Tracks[i].Gain *= g
 	}
-	return audio.Render(ctx, c)
+	song, err := audio.Render(ctx, c)
+	if err != nil {
+		return audio.Sound{}, err
+	}
+	room := .18
+	if style == audio.Cinematic {
+		room = .45
+	}
+	return audio.Master(ctx, song, audio.MasterSettings{Reverb: room, Echo: .075, Delay: min(4*time.Second, time.Duration(float64(time.Second)*45/c.Tempo)), Compression: .55, Peak: .88, FadeIn: 4 * time.Millisecond, FadeOut: 180 * time.Millisecond})
 }

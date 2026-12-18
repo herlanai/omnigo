@@ -13,7 +13,7 @@ func TestBlend(t *testing.T) {
 			prev.SetRGBA(x, y, color.RGBA{R: byte(x + 10), A: 255})
 		}
 	}
-	for _, kind := range []Kind{Fade, Wipe, Slide, Dissolve} {
+	for _, kind := range []Kind{Fade, Wipe, Slide, Dissolve, Iris, Blinds, Diagonal} {
 		for _, progress := range []float64{0, .5, 1} {
 			full := image.NewRGBA(image.Rect(0, 0, 7, 3))
 			in := full.SubImage(image.Rect(1, 1, 5, 3)).(*image.RGBA)
@@ -38,6 +38,12 @@ func TestBlend(t *testing.T) {
 							ok = x < 2 && got == next || x >= 2 && got == old
 						case Slide:
 							ok = x < 2 && got == old+2 || x >= 2 && got == next-2
+						case Iris:
+							ok = (x == 1 || x == 2) && got == next || (x == 0 || x == 3) && got == old
+						case Blinds:
+							ok = x%2 == 0 && got == next || x%2 == 1 && got == old
+						case Diagonal:
+							ok = x < 3-2*y && got == next || x >= 3-2*y && got == old
 						case Dissolve:
 							ok = got == old || got == next
 						}

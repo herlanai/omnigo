@@ -1,11 +1,14 @@
 package media
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"image"
+	"image/png"
 	"io"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -136,4 +139,24 @@ func (v *VideoReader) Frame(ctx context.Context, index int) (image.Image, error)
 		return nil, ctx.Err()
 	}
 	return v.current, nil
+}
+
+// OpenVideoBounded preserves display aspect ratio and caps the long edge.
+// Probe a single small frame through the same FFmpeg executable so rotation
+// and non-square source pixels are accounted for without requiring ffprobe.
+func OpenVideoBounded(ctx context.Context, path string, longEdge, fps int, o Options) (*VideoReader, error) {
+	if longEdge < 1 || longEdge > 8192 || fps < 1 || fps > 240 {
+		return nil, errors.New("motion: invalid video bounds")
+	}
+	filter := "scale=w='if(gte(dar,1),1024,max(1,round(1024*dar)))':h='if(gte(dar,1),max(1,round(1024/dar)),1024)',setsar=1"
+	data, err := decode(ctx, path, o, 8<<20, "-frames:v", "1", "-an", "-vf", filter, "-c:v", "png", "-f", "image2pipe")
+	if err != nil {
+		return nil, err
+	}
+	cfg, err := png.DecodeConfig(bytes.NewReader(data))
+	if err != nil {
+		return nil, err
+	}
+	scale := float64(longEdge) / float64(max(cfg.Width, cfg.Height))
+	return OpenVideo(path, max(1, int(math.Round(float64(cfg.Width)*scale))), max(1, int(math.Round(float64(cfg.Height)*scale))), fps, o)
 }

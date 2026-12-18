@@ -160,3 +160,30 @@ func TestNativeComposite(t *testing.T) {
 		}
 	}
 }
+
+func TestPlaybackAndPose(t *testing.T) {
+	c := movie()
+	red := image.NewRGBA(image.Rect(2, 2, 6, 4))
+	for i := 0; i < len(red.Pix); i += 4 {
+		red.Pix[i] = 200
+		red.Pix[i+3] = 255
+	}
+	index := -1
+	c.Layers = []Layer{{Offset: 6, Frames: 20, Playback: Playback{Rate: .5, Length: 3, Reverse: true, Loop: true}, Bitmap: func(_ context.Context, i int) (image.Image, error) { index = i; return red, nil }, Transform: func(f animation.Frame) Pose { return Pose{Opacity: .5, Fit: Contain} }}}
+	for i, want := range []int{8, 8, 7, 7, 6, 6, 8} {
+		img, err := renderFrame(t.Context(), c, i)
+		if err != nil || index != want {
+			t.Fatal(i, index, err)
+		}
+		if got := img.RGBAAt(45, 25).R; got < 99 || got > 130 {
+			t.Fatal(got)
+		}
+		if img.RGBAAt(40, 0).R != byte(i*8) {
+			t.Fatal("contain")
+		}
+	}
+	c.Layers[0].Playback.Length = 0
+	if _, err := NewRenderer(c); err == nil {
+		t.Fatal("accepted unbounded reverse")
+	}
+}

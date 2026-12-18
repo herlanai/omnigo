@@ -11,18 +11,24 @@ const (
 	Arpeggio Style = iota
 	Ballad
 	Dance
+	LoFi
+	Cinematic
+	Funk
+	Jazz
 )
 
 // Arrangement creates an editable 4/4 score with separate lead, harmony,
 // bass and percussion tracks. Progression holds one-based scale degrees.
 type Arrangement struct {
-	Tonic       int // MIDI pitch of the first degree, 36..83
-	Minor       bool
-	Progression []int
-	Bars        int
-	Tempo       float64
-	Seed        uint64
-	Style       Style
+	Tonic           int // MIDI pitch of the first degree, 36..83
+	Minor           bool
+	Progression     []int
+	Bars            int
+	Tempo           float64
+	Seed            uint64
+	Style           Style
+	Swing, Humanize float64   // 0..1, eighth-note swing and timing/velocity variation
+	Sections        []Section // optional, durations must add up to Bars
 }
 
 func Arrange(a Arrangement) (Composition, error) {
@@ -32,7 +38,7 @@ func Arrange(a Arrangement) (Composition, error) {
 	if a.Tempo == 0 {
 		a.Tempo = 120
 	}
-	if a.Tonic < 36 || a.Tonic > 83 || a.Bars < 1 || a.Bars > 1024 || !(a.Tempo >= 1 && a.Tempo <= 1000) || float64(a.Bars)*240/a.Tempo > 600 || a.Style < Arpeggio || a.Style > Dance {
+	if a.Tonic < 36 || a.Tonic > 83 || a.Bars < 1 || a.Bars > 1024 || !(a.Tempo >= 1 && a.Tempo <= 1000) || float64(a.Bars)*240/a.Tempo > 600 || a.Style < Arpeggio || a.Style > Jazz || !(a.Swing >= 0 && a.Swing <= 1 && a.Humanize >= 0 && a.Humanize <= 1) {
 		return Composition{}, errors.New("audio: invalid arrangement")
 	}
 	scale := [7]int{0, 2, 4, 5, 7, 9, 11}
@@ -41,7 +47,9 @@ func Arrange(a Arrangement) (Composition, error) {
 	}
 	if len(a.Progression) == 0 {
 		a.Progression = []int{1, 5, 6, 4}
-		if a.Minor {
+		if a.Style == Jazz {
+			a.Progression = []int{2, 5, 1, 6}
+		} else if a.Minor {
 			a.Progression = []int{1, 6, 3, 7}
 		}
 	}
@@ -54,6 +62,9 @@ func Arrange(a Arrangement) (Composition, error) {
 		{Instrument: Bell, Gain: .24, Pan: -.18}, {Instrument: Pluck, Gain: .19, Pan: .2}, {Instrument: Bass, Gain: .2}, {Instrument: Kick, Gain: .24},
 	}}
 	pitch := func(i int) int { return a.Tonic + scale[i%7] + 12*(i/7) }
+	if a.Style >= LoFi || a.Swing != 0 || a.Humanize != 0 || len(a.Sections) > 0 {
+		return arrangeBand(a, c, pitch)
+	}
 	for bar := range a.Bars {
 		random := rand.New(rand.NewPCG(a.Seed, uint64(bar)))
 		root := a.Progression[bar%len(a.Progression)] - 1

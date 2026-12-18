@@ -19,6 +19,7 @@ import (
 
 // These aliases keep existing compositions interoperable with the subpackages.
 type (
+	VideoSize    = timeline.VideoSize
 	Frame        = animation.Frame
 	SpringConfig = animation.SpringConfig
 	DrawFunc     = timeline.DrawFunc
@@ -26,6 +27,9 @@ type (
 	Composition  = timeline.Composition
 	Scene        = timeline.Scene
 	Layer        = timeline.Layer
+	Pose         = timeline.Pose
+	Playback     = timeline.Playback
+	Fit          = timeline.Fit
 	Renderer     = timeline.Renderer
 	Effects      = effects.Settings
 	Transition   = transition.Kind
@@ -37,10 +41,16 @@ type (
 )
 
 const (
+	Cover    = timeline.Cover
+	Contain  = timeline.Contain
+	Stretch  = timeline.Stretch
 	Fade     = transition.Fade
 	Wipe     = transition.Wipe
 	Slide    = transition.Slide
 	Dissolve = transition.Dissolve
+	Iris     = transition.Iris
+	Blinds   = transition.Blinds
+	Diagonal = transition.Diagonal
 )
 
 func Smooth(t float64) float64                     { return animation.Smooth(t) }
@@ -80,3 +90,6 @@ func Video(ctx context.Context, c Composition, path string, o Options) error {
 func Audio(ctx context.Context, s audio.Sound, path string, o Options) error {
 	return export.Audio(ctx, s, path, o)
 }
+
+func ParseVideoSize(value string) (VideoSize, error) { return timeline.ParseVideoSize(value) }
+func VideoPresets() []VideoSize                      { return timeline.VideoPresets() }

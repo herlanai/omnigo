@@ -2,6 +2,21 @@
 
 用 Go 定义画面和配乐，按帧号渲染，无需窗口、WebView 或 Node.js。设计参考 [NSGo Stage](https://github.com/nsgo-dev/nsgo-stage)，实现使用 OmniGo 的公开 Go API。插件不依赖 NSGo。压缩格式使用外部 FFmpeg，SF2 音色库可选。
 
+[同类框架对照、实际测量与后续优先级](COMPARISON.md)
+
+## 音乐视频与 MIDI
+
+先在仓库根目录运行。WAV 和 MIDI 可直接由 Go 生成。需要真实采样音色时，把 MOTION_SF2 指向可信的 General MIDI 音色库。用相同风格、速度、小节数和种子分别生成视频、音频和乐谱。
+
+```sh
+go run ./examples/motion -visualizer portrait -music lofi -bpm 96 -bars 8 -seed 13 -scale 2 -workers 4 -out build/motion/afterglow.mp4
+go run ./examples/motion -music lofi -bpm 96 -bars 8 -seed 13 -out build/motion/lofi.wav
+go run ./examples/motion -music lofi -bpm 96 -bars 8 -seed 13 -out build/motion/lofi.mid
+go run ./examples/motion -visualizer square -audio build/motion/lofi.wav -bpm 96 -out build/motion/square.mp4
+```
+
+`-visualizer` 接受 portrait、square、wide、比例或像素宽高。时长按音频采样数向上取整到整帧。外部音频采用 LoadAudio 的解码上限，节拍脉冲用指定的 BPM，不自动识别速度。频谱来自实际声音。Studio 窗口中可打开「音乐可视化」，生成配乐后点 MID 保存乐谱。MID 保留音符和 GM 音色编号，混音、音效和采样不随之导出。
+
 ## 包结构
 
 从 `github.com/herlanai/omnigo/omniui/plugins/motion/` 按需导入。每个子包都可以独立使用，子包之间通过公开类型协作。根包 [motion.go](motion.go) 保留统一入口，旧项目可继续使用 `motion.Composition`、`motion.NewPlayer` 和 `motion.Video` 等 API。
@@ -33,7 +48,34 @@ CGO_ENABLED=0 go run ./examples/motion -gpu -scale 2 -samples 2 -music ballad -s
 
 在 Omni Studio 的「扩展插件」中打开 Omni Motion。播放、暂停或拖动滑块，开启「播放配乐」试听。PNG 保存当前帧，WAV 和 MP4 导出整段，文件位于用户下载目录下的独立 Omni-Motion-* 文件夹。MP4 需要安装 FFmpeg，可在预览中输入可执行文件的绝对路径。
 
-Studio 示例固定为 8 秒、640 × 360、30 fps。可以在时间轴上拖动定位。右侧「画面」调整转场、滤镜和 GPU，「素材」按本地路径导入视频、字幕、音效各一份，切换轨道后调整起止帧。视频会缩放并缓存前 8 秒的 480 × 270 画面，导出也使用这份缓存。音效修改后点「应用混音」。在「编曲」选择风格和四轨音量，点「生成新配乐」切换种子。MP4 显示提交帧数，可取消。关闭窗口前请导出，当前不保存工程。
+### 画幅和分辨率
+
+在 Studio 的「尺寸」页或预览下方点击当前尺寸，选择画幅和导出分辨率。也可以填写宽、高，按 ⇄ 交换方向，然后点击「应用尺寸」。预览采用较小的画布，PNG 和 MP4 按选定的像素尺寸渲染。内置短片和音乐可视化会根据画幅调整构图。
+
+| 画幅 | 默认像素宽 × 高 | 常见用途 |
+| --- | --- | --- |
+| 16:9 | 1920 × 1080 | [YouTube 横屏](https://support.google.com/youtube/answer/6375112?hl=en) |
+| 9:16 | 1080 × 1920 | [Shorts](https://support.google.com/youtube/answer/15424877?hl=en)、[TikTok 信息流](https://ads.tiktok.com/help/article/tiktok-auction-in-feed-ads?lang=en) |
+| 3:4、4:3 | 1080 × 1440、1440 × 1080 | 竖版图文、经典横屏 |
+| 1:1 | 1080 × 1080 | [方形广告](https://support.google.com/google-ads/answer/13547298?hl=en) |
+| 4:5、5:4 | 1080 × 1350、1350 × 1080 | 信息流 |
+| 2:3、3:2 | 1080 × 1620、1620 × 1080 | 海报、摄影 |
+| 21:9、1:2、2:1 | 2520 × 1080、1080 × 2160、2160 × 1080 | 超宽、长竖屏、宽屏 |
+
+平台标签仅提示适用场景。发布前请核对具体版位的时长、编码和安全区要求。
+
+```sh
+go run ./examples/motion -list-sizes
+go run ./examples/motion -size 3:4 -out build/motion/post.mp4
+go run ./examples/motion -visualizer 9:16 -music lofi -bars 8 -out build/motion/short.mp4
+go run ./examples/motion -size 3840x2160 -out build/motion/landscape.png
+```
+
+`-size` 可以覆盖可视化的默认画幅，不能与额外的 `-scale` 缩放叠加。Go 代码可用 `motion.VideoPresets()` 枚举画幅，用 `motion.ParseVideoSize("9:16")` 或 `motion.ParseVideoSize("1200x628")` 获取宽高，再赋给 Composition。比例输入以 1080 为目标短边，`size.AtShortEdge(2160)` 可调整分辨率，按原比例取最接近的偶数宽高。精确尺寸要求每边为正偶数且不超过 8192，总像素不超过 16,777,216。自定义 Draw 需按逻辑画布宽高布局。
+
+### Studio 编辑和导出
+
+Studio 示例为 8 秒、30 fps，默认输出 1920 × 1080。可以在时间轴上拖动定位。右侧「画面」调整转场、滤镜和 GPU，「素材」按本地路径导入视频、字幕、音效各一份，切换轨道后调整起止帧。视频预览保留原片比例，缓存前 8 秒，长边为 480 像素。「居中裁切」铺满画布，「完整显示」保留全部画面。PNG 和 MP4 导出时重新读取原片，解码长边上限为 4096 像素，需保留源文件和 FFmpeg。音效修改后点「应用混音」。在「编曲」选择风格和四轨音量，点「生成新配乐」切换种子。MP4 显示提交帧数，可取消。关闭窗口前请导出，当前不保存工程。
 
 ## 编写画面
 
@@ -71,9 +113,9 @@ func main() {
 - Width 和 Height 是物理像素，Scale 是 1 到 8 的整数倍，须整除宽高。默认 Scale 为 1。背景默认透明，视频和 JPEG 以黑色打底。FPS 为 1 到 240 的整数，时长最多 24 小时，每边最多 8192 像素，画面最多 16 Mi 个像素。
 - 画面选择 Draw、View、Scenes 之一。Draw 回调使用 f.Time、f.Position 和 f.Rand(seed)，画笔只在回调内有效。不要依赖 p.Now()、机器时间或上一次回调。字体、音频、短视频等资源在渲染前加载。跨机器字体可能不同。
 - View 接收 func(motion.Frame) *ui.Element。每次采样都会创建独立 Surface、挂载控件并将时钟推进到当前时间。通过帧参数构造完整状态，不能重放用户输入或捕获原生 WebView。预览和导出使用各自的 UI 状态，不要在工作线程读取窗口。
-- Scenes 中每段有独立 Frames 和从零开始的局部时间。后一个 Scene 的 Overlap 从前一段末尾借用帧数，Transition 可选 Fade、Wipe、Slide 或 Dissolve。总帧数等于各段长度之和减去重叠部分，可让 Composition.Frames 为零自动推算。禁止三段同时重叠。
+- Scenes 中每段有独立 Frames 和从零开始的局部时间。后一个 Scene 的 Overlap 从前一段末尾借用帧数，Transition 可选 Fade、Wipe、Slide、Dissolve、Iris、Blinds 或 Diagonal。总帧数等于各段长度之和减去重叠部分，可让 Composition.Frames 为零自动推算。禁止三段同时重叠。Scene.Ease 可设为 animation.Smooth 或其他返回 0 到 1 的函数。
 - Options.Samples 设为 2 到 16 会在每帧区间内多次采样并平均预乘 RGBA，产生运动模糊。使用浮点 Position 或 Time 才能体现帧内运动。Options.Progress 在导出每帧后同步调用，取消使用 context。
-- ParseCaptions 支持 SRT 与 WebVTT 基本文本时间轴，调用 cues.At(f.Time) 获取可见文本，再由画笔排版。多行和内联标记原样保留，无样式解释。
+- ParseCaptions 支持 SRT 与 WebVTT 基本文本时间轴，调用 cues.At(f.Time) 获取可见文本，再由画笔排版。多行和内联标记原样保留，无样式解释。cues.Pages(54, 2) 每页最多两行，每行按 54 个显示列估算，每条字幕的时间平均分给各页。
 - LoadClip 将本地可信短片解码成指定尺寸、帧率的 NRGBA 切片，通过 p.Image 绘制。音轨由 LoadAudio 单独解码。LoadClip 最多 128 MiB、4096 帧。长视频用 OpenVideo 按帧解码，见下文。
 
 ## 图层、视频与滤镜
@@ -88,6 +130,19 @@ c.Layers = append(c.Layers, timeline.Layer{
 })
 c.Effects = effects.Settings{Exposure: .2, Saturation: -.1, Vignette: .25, Blur: 1}
 ```
+
+可在上例的图层上继续配置播放和构图。
+
+```go
+layer := &c.Layers[len(c.Layers)-1]
+layer.Playback = timeline.Playback{Rate: 1.5, Length: 45, Reverse: true, Loop: true}
+layer.Transform = func(f animation.Frame) timeline.Pose {
+    t := animation.Smooth(f.Progress())
+    return timeline.Pose{Fit: timeline.Cover, Zoom: 1 + .2*t, Opacity: 1, Rotation: .05*t}
+}
+```
+
+Playback 针对 Bitmap。Rate 默认 1，上限 64，源帧按向下取整采样。Length 从 Offset 算起，循环和倒放需要正长度。越界时保持最后一帧。Transform 使用输出图层的局部时间，Opacity 需显式填写，Rotation 用弧度，按框中心缩放旋转。Fit 可选 Stretch、Contain、Cover。空间变换在 CPU 完成，视频声轨需单独处理。
 
 图层按数组顺序覆盖场景，Start 是全片帧号，Offset 是源素材偏移。Bitmap 和 Draw 二选一，Draw 收到局部帧。示例要求视频至少有 70 帧。VideoReader 在首次读取时启动 FFmpeg，返回的图像仅在下一次读取不同帧之前有效，倒放或大幅跳转会重启解码。每个并行任务独占读取器，持续使用到渲染完成。视频声音另用 LoadAudio 混入。
 
@@ -111,9 +166,30 @@ if err != nil { return err }
 c.Sound = song
 ```
 
-导入路径为 `github.com/herlanai/omnigo/omniui/plugins/motion/audio`。Sound 使用 48 kHz 双声道交错 float32 PCM。Track.Notes 使用全曲拍数，Compose 内的 Beat 从本小节零点开始。显式设置 Gain 和 Velocity，零表示静音。支持 Sine、Bell、Pluck、Bass、Kick，也可用 Track.Sample 和 RootMIDI 载入乐器单音并线性重采样。Clips 允许配置起点、源偏移、循环、声像和淡入淡出。音轨混合后峰值超限时统一缩小。离线音频最多 10 分钟，视频导出时按帧数和帧率补静音或裁剪。
+导入路径为 `github.com/herlanai/omnigo/omniui/plugins/motion/audio`。Sound 使用 48 kHz 双声道交错 float32 PCM。Track.Notes 使用全曲拍数，Compose 内的 Beat 从本小节零点开始。显式设置 Gain 和 Velocity，零表示静音。支持 Sine、Bell、Pluck、Bass、Kick、ElectricPiano、Pad、DrumKit，也可用 Track.Sample 和 RootMIDI 载入乐器单音并线性重采样。Clips 允许配置起点、源偏移、循环、声像和淡入淡出。音轨混合后峰值超限时统一缩小。离线音频最多 10 分钟，视频导出时按帧数和帧率补静音或裁剪。
 
-使用 `audio.Arrange(audio.Arrangement{Bars: 4, Tempo: 120, Seed: 7, Style: audio.Ballad})` 获取可编辑的旋律、和声、贝斯和鼓组。可替换调式、主音和和弦级数。命令行风格为 arpeggio、ballad、dance。固定种子可复现乐谱。
+使用 `audio.Arrange(audio.Arrangement{Bars: 4, Tempo: 120, Seed: 7, Style: audio.Ballad})` 获取可编辑的旋律、和声、贝斯和鼓组。可替换调式、主音和和弦级数。命令行风格为 arpeggio、ballad、dance、lofi、cinematic、funk、jazz。固定种子可复现乐谱。
+
+```go
+score, err := audio.Arrange(audio.Arrangement{
+    Style: audio.Jazz, Tempo: 132, Bars: 8, Seed: 13, Swing: .92, Humanize: .6,
+    Sections: []audio.Section{
+        {Bars: 4, Energy: .6, Fill: true},
+        {Bars: 4, Energy: .95, Shift: 2},
+    },
+})
+if err != nil { return err }
+if err := audio.MIDI(ctx, score, []int{65, 0, 32, 0}, "jazz.mid"); err != nil { return err }
+dry, err := audio.Render(ctx, score)
+if err != nil { return err }
+song, err := audio.Master(ctx, dry, audio.MasterSettings{
+    Reverb: .18, Echo: .08, Compression: .55, Peak: .88, FadeOut: 180*time.Millisecond,
+})
+if err != nil { return err }
+c.Sound = song
+```
+
+Swing、Humanize 和 Energy 范围为 0 到 1，段落总长度必须等于 Bars。Shift 移动旋律音级，Fill 加入段尾鼓花。MIDI 只写显式音符，采用格式 1、480 PPQ，每轨指定一个从零开始的 GM 音色。Master 保持原时长，尾音需预留时间。Peak 是线性采样峰值，不能用于认定 LUFS 或真峰值合规。Sound.Spectrum(t, bands) 对双声道分别进行 2048 点 FFT，输出 1 到 128 个对数频带的线性振幅。
 
 可选包 `motion/audio/sf2` 通过 go-meltysynth 加载可信本地音色库。用 `sf2.Open(path)` 打开库，`bank.Presets()` 列出预置，将 `bank.Patch(0, 0)` 返回的音色赋给 Track.Patch，检查每一步错误。鼓组使用 bank 128。已有 MIDI 可调用 `bank.MIDI(ctx, reader, time.Second)` 保留一秒尾音。示例见 [score.go](../../../examples/motion/film/score.go)。
 
@@ -129,6 +205,8 @@ c.Sound = song
 | Video | MP4、MOV 使用 libx264 和 AAC，WebM 使用 libvpx-vp9 和 libopus。宽高需为偶数 |
 | Audio / audio.WAV | WAV 使用 Go，MP3 需要 libmp3lame，AAC 和 M4A 使用 FFmpeg AAC |
 | NewPlayer / Preview | 用 ui.Timeline 驱动，Play、Pause、Seek、Index 按帧定位。窗口关闭时调用 Close，错误可通过 Err 读取 |
+
+export.Options.Workers 为 0 或 1 时串行，2 到 16 时并行绘制并顺序提交。并行仅适用于 CPU 和并发安全的绘制回调。使用单个流式 VideoReader 或 GPU 时保持串行。
 
 压缩音视频使用外部 FFmpeg 可执行文件，按 Options.FFmpeg、MOTION_FFMPEG、PATH 的顺序查找。输出先写入同目录临时文件，成功后替换目标。图片序列按单张发布，取消后保留已完成的图片。
 

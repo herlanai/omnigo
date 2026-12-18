@@ -40,6 +40,7 @@ type Composition struct {
 type Scene struct {
 	Frames, Overlap int
 	Transition      transition.Kind
+	Ease            func(float64) float64 // optional mapping of normalized transition progress
 	Draw            DrawFunc
 	View            ViewFunc
 }
@@ -69,7 +70,7 @@ func NewRenderer(c Composition) (*Renderer, error) {
 	if c.Scale == 0 {
 		c.Scale = 1
 	}
-	if c.Width < 1 || c.Height < 1 || c.Width > 8192 || c.Height > 8192 || c.Width*c.Height > 16<<20 || c.Scale < 1 || c.Scale > 8 || c.Width%c.Scale != 0 || c.Height%c.Scale != 0 || c.FPS < 1 || c.FPS > 240 {
+	if !(VideoSize{c.Width, c.Height}).valid() || c.Scale < 1 || c.Scale > 8 || c.Width%c.Scale != 0 || c.Height%c.Scale != 0 || c.FPS < 1 || c.FPS > 240 {
 		return nil, errors.New("motion: invalid dimensions, scale or fps")
 	}
 	if err := c.Effects.Validate(); err != nil {
@@ -206,6 +207,9 @@ func (r *Renderer) sample(at float64) error {
 		return err
 	}
 	t := (at - float64(s.start) + 1) / float64(s.Overlap+1)
+	if s.Ease != nil {
+		t = s.Ease(t)
+	}
 	return s.Transition.Blend(r.dst, r.other, t)
 }
 

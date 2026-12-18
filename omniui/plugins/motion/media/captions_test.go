@@ -14,3 +14,10 @@ func TestCaptions(t *testing.T) {
 		t.Fatal("backwards cue")
 	}
 }
+
+func TestPages(t *testing.T) {
+	p, err := (Captions{{0, 3 * time.Second, "中文字幕\nhi go"}}).Pages(4, 1)
+	if err != nil || len(p) != 4 || p[0].Text != "中文" || p[1].Text != "字幕" || p[2].Text != "hi" || p[3].Text != "go" || p[3].End != 3*time.Second {
+		t.Fatal(p, err)
+	}
+}

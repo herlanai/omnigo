@@ -25,8 +25,8 @@ func Video(ctx context.Context, c timeline.Composition, path string, o Options) 
 	}
 	frames := r.Len()
 	r.Close()
-	if c.Width%2 != 0 || c.Height%2 != 0 {
-		return errors.New("motion: video requires even dimensions")
+	if err := (timeline.VideoSize{Width: c.Width, Height: c.Height}).Validate(); err != nil {
+		return err
 	}
 	video, sound := "libx264", "aac"
 	switch strings.ToLower(filepath.Ext(path)) {

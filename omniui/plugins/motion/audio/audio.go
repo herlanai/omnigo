@@ -24,6 +24,9 @@ const (
 	Pluck
 	Bass
 	Kick
+	ElectricPiano
+	Pad
+	DrumKit // GM note numbers: kick, snare, closed/open hat, toms and crash
 )
 
 type Note struct {
@@ -79,7 +82,7 @@ func level(gain, pan float64) (float64, float64, error) {
 	}
 	return gain * math.Sqrt(1-max(0, pan)), gain * math.Sqrt(1+min(0, pan)), nil
 }
-func voice(inst Instrument, hz, t, left float64) float64 {
+func voice(inst Instrument, key int, hz, t, left float64) float64 {
 	a := 2 * math.Pi * hz * t
 	v := math.Sin(a)
 	switch inst {
@@ -89,6 +92,12 @@ func voice(inst Instrument, hz, t, left float64) float64 {
 		v = (v + .35*math.Sin(a*2) + .15*math.Sin(a*3)) * math.Exp(-5*t)
 	case Bass:
 		v = (v + .16*math.Sin(a*2)) * (.6 + .4*math.Exp(-4*t))
+	case ElectricPiano:
+		v = (.77*math.Sin(a+1.6*math.Exp(-6*t)*math.Sin(2*a)) + .23*math.Sin(2.004*a)) * math.Exp(-1.7*t)
+	case Pad:
+		v = (.5*v + .25*math.Sin(.996*a) + .25*math.Sin(1.004*a)) * min(1, t*5, left*6)
+	case DrumKit:
+		v = drum(key, t)
 	case Kick:
 		v = math.Sin(a+25*(1-math.Exp(-32*t))) * math.Exp(-13*t)
 	}
@@ -163,7 +172,7 @@ func Render(ctx context.Context, c Composition) (Sound, error) {
 				}
 				continue
 			}
-			v := n.Velocity * voice(tr.Instrument, hz, float64(i-start)/SampleRate, float64(end-i)/SampleRate)
+			v := n.Velocity * voice(tr.Instrument, n.MIDI, hz, float64(i-start)/SampleRate, float64(end-i)/SampleRate)
 			out[2*i] += float32(l * v)
 			out[2*i+1] += float32(r * v)
 		}
@@ -172,7 +181,7 @@ func Render(ctx context.Context, c Composition) (Sound, error) {
 		if tr.Patch != nil && tr.Sample.Len() != 0 {
 			return Sound{}, errors.New("audio: choose either a patch or a sample")
 		}
-		if _, _, err := level(tr.Gain, tr.Pan); err != nil || tr.Instrument < Sine || tr.Instrument > Kick || tr.RootMIDI < 0 || tr.RootMIDI > 127 || len(tr.Sample.Samples)%2 != 0 {
+		if _, _, err := level(tr.Gain, tr.Pan); err != nil || tr.Instrument < Sine || tr.Instrument > DrumKit || tr.RootMIDI < 0 || tr.RootMIDI > 127 || len(tr.Sample.Samples)%2 != 0 {
 			return Sound{}, errors.New("audio: invalid track")
 		}
 		for _, n := range tr.Notes {

@@ -78,7 +78,7 @@ func TestMotionTransportAndExport(t *testing.T) {
 	}
 	defer file.Close()
 	img, err := png.DecodeConfig(file)
-	if err != nil || img.Width != 640 || img.Height != 360 {
+	if err != nil || img.Width != 1920 || img.Height != 1080 {
 		t.Fatal(img, err)
 	}
 	mount()
@@ -96,6 +96,9 @@ func TestMotionTransportAndExport(t *testing.T) {
 }
 
 func TestMotionEditing(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	d := New("plugin/motion")
 	defer d.Close()
 	d.motionWide = true
@@ -145,11 +148,53 @@ func TestMotionEditing(t *testing.T) {
 	}
 	m.tab = 2
 	mount()
+	m.style.Value = "爵士"
 	before := m.comp.Sound.Samples
 	press("motion/arrange")
 	if m.seed != 1 || m.comp.Sound.Len() != 8*48000 || &before[0] == &m.comp.Sound.Samples[0] {
 		t.Fatal(d.Message)
 	}
+	press("motion/MID")
+	data, err := os.ReadFile(d.Message)
+	if err != nil || len(data) < 14 || string(data[:4]) != "MThd" {
+		t.Fatal(d.Message, err)
+	}
+	m.visualizer = true
+	d.refreshMotion(m)
+	if m.comp.Draw == nil || len(m.comp.Scenes) != 0 {
+		t.Fatal("visualizer")
+	}
+	mount()
+	press("motion/output-size")
+	press("motion/ratio/trigger")
+	press("motion/ratio/option/9:16")
+	if m.output.Width != 1080 || m.output.Height != 1920 || m.comp.Width != 360 || m.comp.Height != 640 {
+		t.Fatal(m.output, m.comp.Width, m.comp.Height)
+	}
+	press("motion/PNG")
+	file, err := os.Open(d.Message)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := png.DecodeConfig(file)
+	file.Close()
+	if err != nil || cfg.Width != 1080 || cfg.Height != 1920 {
+		t.Fatal(cfg, err)
+	}
+	m.width.Set("777")
+	press("motion/apply-size")
+	if m.output.Width != 1080 {
+		t.Fatal("invalid size applied")
+	}
+	m.width.Set("900")
+	m.height.Set("1200")
+	press("motion/swap")
+	press("motion/apply-size")
+	if m.output.Width != 1200 || m.output.Height != 900 {
+		t.Fatal(m.output)
+	}
+	press("motion/ratio/trigger")
+	press("motion/ratio/option/9:16")
 	img, err := s.Render()
 	if err != nil {
 		t.Fatal(err)
