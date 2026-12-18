@@ -1,5 +1,15 @@
 [
   {
+    "description": "编辑视频、字幕和音效，生成四轨配乐，预览 GPU 合成并导出 PNG、WAV 和 MP4。视频编码需 FFmpeg。",
+    "group": "plugins",
+    "id": "plugin/motion",
+    "implementation": "omniui/plugins/motion",
+    "kind": "plugin",
+    "status": "partial",
+    "symbol": "Composition",
+    "title": "Omni Motion"
+  },
+  {
     "id": "typography",
     "title": "Typography",
     "group": "forma",

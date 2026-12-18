@@ -11,6 +11,7 @@
 | chromium | CEF 原生浏览器、标签页、导航、主题、Chrome 扩展、CDP、助手、打包与 Studio 启动 | Windows/Intel 原生验收、Linux 宿主、布局内嵌视图 |
 | dsh-go | Go Panel、omnix Agent、工具审批、会话历史、取消与预算 | 虚拟列表、原生设备验收、持久化恢复、完整 skills/subagent/plan 能力 |
 | fetch | 有界流式 HTTP、重定向策略、取消 | OmniWeb 客户端和页面生命周期 |
+| [motion](motion) | 离屏动画、Go 控件场景、时间轴预览、合成配乐、字幕、音视频导出 | 压缩格式需外部 FFmpeg，可选 SF2 音色库与 GPU 离屏绘制 |
 | [game](game) | 固定步长、场景树、动作映射、图集动画、地块、粒子、资源缓存、性能采样 | 手柄后端 |
 | [gameui](game/ui) | 模型查看、摇杆、精灵、背包装备、技能、小地图、场景和地图编辑器 | CPU 模型预览 |
 | [gameaudio](../../docs/game-lab.md) | PCM 音乐与音效、声像与距离衰减、macOS 播放 | 其他系统设备、HRTF |

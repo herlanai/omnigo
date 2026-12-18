@@ -35,7 +35,7 @@ var aq struct {
 
 type output struct {
 	queue   uintptr
-	mixer   *Mixer
+	write   func([]float32)
 	failure atomic.Int32
 	closed  atomic.Bool
 	once    sync.Once
@@ -63,7 +63,7 @@ func (o *output) fill(b *buffer) {
 	if o.closed.Load() {
 		return
 	}
-	o.mixer.Mix(unsafe.Slice((*float32)(b.Data), int(b.Capacity)/4))
+	o.write(unsafe.Slice((*float32)(b.Data), int(b.Capacity)/4))
 	b.Size = b.Capacity
 	if code := aq.enqueue(o.queue, b, 0, 0); code != 0 && !o.closed.Load() {
 		o.failure.Store(code)
@@ -86,11 +86,20 @@ func Open(m *Mixer) (Output, error) {
 	if m == nil {
 		return nil, ErrUnavailable
 	}
+	return OpenPCM(m.Mix)
+}
+
+// OpenPCM streams stereo 48 kHz PCM. The audio-thread callback must fill all
+// samples immediately without blocking, retaining the buffer or calling Close.
+func OpenPCM(write func([]float32)) (Output, error) {
+	if write == nil {
+		return nil, ErrUnavailable
+	}
 	aq.once.Do(load)
 	if aq.err != nil {
 		return nil, aq.err
 	}
-	o := &output{mixer: m}
+	o := &output{write: write}
 	f := format{Rate: SampleRate, ID: 0x6c70636d, Flags: 9, Packet: 8, Frames: 1, Frame: 8, Channels: 2, Bits: 32}
 	if err := status(aq.create(&f, aq.callback, 0, 0, 0, 0, &o.queue)); err != nil {
 		return nil, err

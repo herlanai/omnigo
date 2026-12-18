@@ -1,0 +1,4 @@
+interface:
+  display_name: "Omni Motion"
+  short_description: "Create films and soundtracks with Omni Motion"
+  default_prompt: "Use $omni-motion to create a short animated video with a synchronized score."

@@ -62,6 +62,12 @@ func Window(key string, dark bool, services host.WindowServices) (host.ContentWi
 	if key == "plugin/borderbeam" {
 		content.Width, content.Height = 960, 820
 	}
+	if key == "plugin/motion" {
+		content.Title = "Omni Motion"
+		d.motionWide = true
+		content.Width, content.Height = 1080, 820
+		content.MinWidth, content.MinHeight = 900, 560
+	}
 	content.BeforeRender = func(surface *ui.Surface) error {
 		if !d.AppearanceDirty {
 			return nil

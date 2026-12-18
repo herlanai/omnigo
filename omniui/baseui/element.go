@@ -255,6 +255,23 @@ func (e *Element) FocusInterval(interval time.Duration) *Element {
 
 func (e *Element) Animate(v bool) *Element { e.animated = v; return e }
 
+// ObserveFrame runs on the owning goroutine after the element's animation
+// clock advances. The observer also sees suspension and unmount. It does not
+// request a continuous frame by itself.
+func (e *Element) ObserveFrame(fn func(now time.Duration, active, reduced bool)) *Element {
+	if fn == nil {
+		return e
+	}
+	advance := e.onFrame
+	e.onFrame = func(now time.Duration, active, reduced bool) {
+		if advance != nil {
+			advance(now, active, reduced)
+		}
+		fn(now, active, reduced)
+	}
+	return e
+}
+
 // PaintSurface draws after this element's own surface and before its children.
 // The callback runs on the UI goroutine and must not retain Painter.
 func (e *Element) PaintSurface(fn func(*Painter, Rect)) *Element {

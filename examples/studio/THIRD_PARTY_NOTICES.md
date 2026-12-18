@@ -48,3 +48,13 @@ transitively imports mattn/go-sqlite3 v1.14.22 (MIT, bundled SQLite public-domai
 notices); actual plugin connections use github.com/liustack/sqlite v0.1.7 (MIT).
 Complete license texts are included under `omniui/plugins/licenses` and copied
 into Studio bundles.
+
+### Omni Motion
+
+SoundFont synthesis uses [go-meltysynth](https://github.com/sinshu/go-meltysynth)
+by Nobuaki Tanaka, under the MIT license. See the included license in `licenses`.
+
+Builds with the optional [GeneralUser GS](https://github.com/mrbumpy409/GeneralUser-GS)
+SoundFont include the work of S. Christian Collins. See
+`licenses/GeneralUser-GS-LICENSE.txt` for the terms and the author's note
+about the origins of some samples. FFmpeg is supplied by the user.

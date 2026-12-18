@@ -10,6 +10,7 @@ import (
 )
 
 type pluginState struct {
+	motion                            *motionDemo
 	panel                             *dshgo.Panel
 	terminal                          *terminalDemo
 	beam                              borderbeam.State
@@ -31,6 +32,8 @@ func (d *Demo) pluginContent() *ui.Element {
 	}
 	s := d.plugins
 	switch d.ID {
+	case "plugin/motion":
+		return d.motionContent()
 	case "plugin/sqlite":
 		return d.sqliteContent()
 	case "plugin/omnibrowser":

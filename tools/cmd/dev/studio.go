@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -72,6 +73,11 @@ func studio(ctx context.Context, root, mode string) error {
 		return err
 	}
 	if mac {
+		if os.Getenv("OMNI_STUDIO_BUNDLE_GS") == "1" {
+			if err := bundleGeneralUser(root, resources); err != nil {
+				return err
+			}
+		}
 		if err := copyTree(filepath.Join(output, "AppIcon.icns"), filepath.Join(resources, "AppIcon.icns")); err != nil {
 			return err
 		}
@@ -134,6 +140,26 @@ func studio(ctx context.Context, root, mode string) error {
 		fmt.Printf("Package: %s\n", archive)
 		if mac {
 			fmt.Println("Ad-hoc signed for local validation. Developer ID signing and notarization are not configured.")
+		}
+	}
+	return nil
+}
+
+// Only bundle the verified GeneralUser release together with its license.
+func bundleGeneralUser(root, resources string) error {
+	for _, asset := range []struct{ file, dir, sum string }{
+		{"GeneralUser-GS-LICENSE.txt", "licenses", "7b32efefdf95ce38a043799f0659853ddc00fbaa14d8c50f0aca16b9b8b405be"},
+		{"GeneralUser-GS.sf2", "", "9575028c7a1f589f5770fccc8cff2734566af40cd26ed836944e9a5152688cfe"},
+	} {
+		data, err := os.ReadFile(filepath.Join(root, "build", "motion", asset.file))
+		if err != nil {
+			return err
+		}
+		if fmt.Sprintf("%x", sha256.Sum256(data)) != asset.sum {
+			return fmt.Errorf("unexpected GeneralUser GS release file %s", asset.file)
+		}
+		if err := os.WriteFile(filepath.Join(resources, asset.dir, asset.file), data, 0644); err != nil {
+			return err
 		}
 	}
 	return nil
