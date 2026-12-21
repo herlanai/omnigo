@@ -1,0 +1,18 @@
+{
+ "Version":1,
+ "Resources":{
+  "marble":{"Mode":"dynamic","Bullet":true,"Shapes":[{"Radius":0.32,"Density":1,"Friction":0.9,"Restitution":0.12}]},
+  "rail":{"Mode":"static","Shapes":[{"Half":{"X":3.2,"Y":0.12},"Friction":0.8}]},
+  "finish":{"Mode":"static","Shapes":[{"Half":{"X":0.68,"Y":0.18},"Sensor":true}]},
+  "peg":{"Mode":"static","Shapes":[{"Radius":0.24,"Restitution":0.5}]}
+ },
+ "Nodes":[
+  {"ID":"ball","Resource":"marble","Offset":{"X":2,"Y":1.4}},
+  {"ID":"ramp","Resource":"rail","Offset":{"X":4.4,"Y":4},"Angle":0.0872664626},
+  {"ID":"goal","Resource":"finish","Offset":{"X":10.9,"Y":7}},
+  {"ID":"p1","Resource":"peg","Offset":{"X":12,"Y":4.5}},
+  {"ID":"p2","Resource":"peg","Offset":{"X":13,"Y":5.5}},
+  {"ID":"p3","Resource":"peg","Offset":{"X":3,"Y":6.6}},
+  {"ID":"p4","Resource":"peg","Offset":{"X":4,"Y":5.8}}
+ ]
+}

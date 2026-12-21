@@ -6,6 +6,7 @@ import (
 	"image/color"
 	"time"
 
+	"github.com/herlanai/omnigo/examples/marbledrop"
 	ui "github.com/herlanai/omnigo/omniui/baseui"
 	"github.com/herlanai/omnigo/omniui/plugins/game"
 	"github.com/herlanai/omnigo/omniui/plugins/game/gpu"
@@ -16,6 +17,8 @@ import (
 
 // State is scoped to one Studio demo window, including native resources.
 type controlPreview struct {
+	board  *marbledrop.Board
+	nav    navigationDemo
 	lab    *gameLab
 	viewer gameui.Viewer
 	stick  gameui.Stick
@@ -34,6 +37,10 @@ type controlPreview struct {
 func newControlPreview(id string) *controlPreview {
 	d := &controlPreview{}
 	switch id {
+	case "game-control/physics":
+		d.board, d.err = marbledrop.New(marbledrop.Default, true)
+	case "game-control/navigation":
+		d.nav.reset()
 	case "game-control/model", "game-control/metal":
 		d.mesh, d.err = gltf.Load(crystals, "crystals.gltf")
 		if d.err == nil && id == "game-control/model" {
@@ -96,6 +103,10 @@ func (d *controlPreview) view(id string) *ui.Element {
 		return ui.Text("control/error", d.err.Error()).Wrap(true)
 	}
 	switch id {
+	case "game-control/physics":
+		return d.board.View()
+	case "game-control/navigation":
+		return d.nav.view()
 	case "game-control/model":
 		v := &d.viewer
 		return ui.Column("model", v.View("model/view", "水晶模型").Height(330),

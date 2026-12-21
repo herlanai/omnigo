@@ -1,12 +1,14 @@
 # OmniGo 2D / 3D 游戏运行时
 
+[刚体、场景资源、动画状态机、3D 导航和独立游戏导出](../../../docs/game-export.md) · [Marble Drop 示例](../../../examples/marbledrop)
+
 在 Studio 侧栏打开 **游戏控件**，选择卡片后点击「打开 Go 原生演示」。需要完整游戏时进入 **游戏 → 接水晶 · 2D / 3D**，点击 Start。聚焦游戏画面后可用方向键换道，也可以点击 Left 和 Right。两种视图使用同一套接水晶规则，方便比较正交 2D 绘制和透视 3D 绘制。
 
 场景组织参考了 [Godot 的节点与场景](https://docs.godotengine.org/en/stable/getting_started/step_by_step/nodes_and_scenes.html)。OmniGo 采用 Go 对象保存场景，宿主提供时钟和输入。
 
 | 模块 | 职责 |
 | --- | --- |
-| `omniui/plugins/game` | 固定步长、暂停、场景树、逐节点更新、2D 摄像机、矩形碰撞查询、图集动画 |
+| `omniui/plugins/game` | 固定步长、暂停、场景树、逐节点更新、2D 摄像机、射线与矩形扫掠、角色滑动、触发区、瓦片寻路、图集动画 |
 | `omniui/plugins/game/scene3d` | 索引网格、实例变换、3D 包围盒、透视相机、屏幕投影、射线拾取、裁剪、深度缓冲和 CPU 三角形绘制 |
 | [game/ui](ui) | 包名 gameui，模型查看器、虚拟摇杆、图集精灵、HUD、场景和地图编辑器 |
 | [game/gpu](gpu) | 包名 gamegpu，可选 Metal 渲染器 |
@@ -35,11 +37,43 @@ player.Update = func(p *game.Point, dt time.Duration) {
 loop := game.Loop{}
 ```
 
-每帧调用 `loop.Advance(now, paused, root.Step)` 并处理返回的错误。用 `root.Walk(game.Point{}, game.Point.Add, visit)` 按绘制顺序读取世界坐标。可以在两次遍历之间增删节点。碰撞检测返回是否重叠，得分、反弹或销毁等响应由游戏决定。
+每帧调用 `loop.Advance(now, paused, root.Step)` 并处理返回的错误。用 `root.Walk(game.Point{}, game.Point.Add, visit)` 按绘制顺序读取世界坐标。可以在两次遍历之间增删节点。`Box.Overlaps` 判断当前矩形是否重叠，连续移动与阻挡可使用下面的 `Space2D`。
 
 3D 场景可用 `game.Node[scene3d.Transform]`，根节点的 Local 设为 `scene3d.Identity()`，遍历时使用 `scene3d.Transform.Compose`。用 `scene3d.NewMesh` 创建共享几何，将各实例通过 `mesh.AppendTo` 写入三角形列表，再提交给窗口持有的 `scene3d.Renderer`。渲染器返回的图像在下一帧会被复用，需要保存截图时应先复制像素。
 
 可运行示例见 [Studio 游戏演示](../../../examples/studio/internal/demos/catch_game.go)。此演示使用 CPU 渲染。需要硬件加速时可选用 [gamegpu Metal 后端](gpu)，支持网格实例化和 2D 图集精灵。[Game Lab](../../../docs/game-lab.md) 提供盒碰撞、角色动画、场景和地图编辑器。
+
+## 2D 碰撞与寻路
+
+从[可执行 Go 示例](example_navigation_test.go)开始，或在 [Studio 演示](../../../docs/game-lab.md#2d-碰撞与寻路)中修改地图。下面的代码为横版角色创建一块薄平台。速度单位是每秒世界单位，Y 轴向下。
+
+```go
+const terrain = 1 << 0
+world := game.Space2D{Solids: []game.Collider2D{{
+    Layer: terrain,
+    Bounds: game.Box{Min: game.Point{Y: 96}, Size: game.Point{X: 320, Y: 2}},
+}}}
+hero := game.CharacterBody2D{
+    Bounds: game.Box{Min: game.Point{X: 12}, Size: game.Point{X: 16, Y: 24}},
+    Mask: terrain,
+}
+step := func(dt time.Duration, jump bool) error {
+    if jump && hero.OnFloor {
+        hero.Velocity.Y = -320
+    }
+    hero.Velocity.Y += 960 * dt.Seconds()
+    return hero.MoveAndSlide(world, dt)
+}
+```
+
+在每次固定步调用 `step` 并处理错误。步长须大于零且不超过 100 ms。角色以左上角定位，碰到静态矩形会消除法向速度，沿另一轴走完剩余时间。落地、贴墙和顶头标志反映本步结束时的接触。出生点已穿入障碍时返回错误并保持原状态，应用应修正出生点或地图。
+
+- **查询**　`Space2D.Raycast(from, to, mask)` 使用两个端点，`Sweep(box, delta, mask)` 使用位移。命中条件为 `Layer & mask != 0`，零掩码忽略所有层。返回最近命中的行程比例、法线和位置。起点在障碍内时比例和法线均为零。纯擦边不算命中。无效的静态矩形和地图层会被跳过。
+- **地块**　`TileLayer2D` 用 `Origin` 和正的 `CellSize` 定义网格，`Layers` 把地块编号映射为碰撞位。空格和未映射地块不阻挡。地图只遍历扫掠包围矩形附近的格子，独立矩形按切片顺序扫描。修改地图后，下次查询直接读取新值。
+- **触发区**　每步移动结束后向 `Area2D.Update` 传入所有被监测物体的快照，保持 ID 唯一且稳定。返回进入和离开的 ID，切片有效至下次调用。移除物体或改变掩码也能触发离开。两次采样间完全穿过的物体可能漏报，高速命中请用扫掠查询。
+- **寻路**　`AStarGrid2D.FindPath` 接收格子坐标，普通地面权重取 1，障碍取 0，泥地可取 3。权重回调也会收到空格编号 -1。直走基础代价 10，开启 `Diagonal` 后斜走代价 14，夹角两侧都可通行才允许斜走。返回路径含起点和终点，不可达时返回 nil。编辑地图后重新调用即可。搜索器按用过的最大地图保留工作内存，每个并发搜索应单独持有一个实例。
+
+设计参考 Godot 的 [CharacterBody2D](https://docs.godotengine.org/en/stable/classes/class_characterbody2d.html)、[Area2D](https://docs.godotengine.org/en/stable/classes/class_area2d.html) 和 [AStarGrid2D](https://docs.godotengine.org/en/stable/classes/class_astargrid2d.html)。这些 Go 接口独立运行，未实现 Godot 场景文件加载。当前 2D 碰撞仅处理轴对齐静态矩形，尚无斜坡、移动平台或刚体冲量。寻路以单格为单位，大型角色需要自行预留净空。
 
 ## 游戏循环与渲染基准
 

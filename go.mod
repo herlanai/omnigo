@@ -31,7 +31,9 @@ require (
 )
 
 require (
+	github.com/ByteArena/box2d v1.0.2
 	github.com/dlclark/regexp2/v2 v2.11.0 // indirect
+	github.com/gazed/vu v0.74.0
 	github.com/go-sourcemap/sourcemap v2.1.3+incompatible // indirect
 	github.com/google/pprof v0.0.0-20260802141513-ef3492d7dac3 // indirect
 	github.com/sinshu/go-meltysynth v0.0.0-20230205031334-05d311382fc4

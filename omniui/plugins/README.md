@@ -12,14 +12,14 @@
 | dsh-go | Go Panel、omnix Agent、工具审批、会话历史、取消与预算 | 虚拟列表、原生设备验收、持久化恢复、完整 skills/subagent/plan 能力 |
 | fetch | 有界流式 HTTP、重定向策略、取消 | OmniWeb 客户端和页面生命周期 |
 | [motion](motion) | 离屏动画、Go 控件场景、时间轴预览、合成配乐、字幕、音视频导出 | 压缩格式需外部 FFmpeg，可选 SF2 音色库与 GPU 离屏绘制 |
-| [game](game) | 固定步长、场景树、动作映射、图集动画、地块、粒子、资源缓存、性能采样 | 手柄后端 |
+| [game](game) | 固定步长、场景树、动作映射、2D 角色与刚体、触发区、A* 寻路、[可复用场景与导出](../../docs/game-export.md) | 手柄后端、群体避让 |
 | [gameui](game/ui) | 模型查看、摇杆、精灵、背包装备、技能、小地图、场景和地图编辑器 | CPU 模型预览 |
 | [gameaudio](../../docs/game-lab.md) | PCM 音乐与音效、声像与距离衰减、macOS 播放 | 其他系统设备、HRTF |
 | [gamegpu](game/gpu) | Metal 网格实例化和 2D 精灵批量绘制 | 直接呈现、其他 GPU 后端 |
 | glass | 真实 CPU 背景采样、模糊/折射、透明度回退 | 融合面板、GPU、原生材质、滚动边缘 |
 | loading | Ring、Dots、Bars、Clock、Ripple、Orbit、Pulse | 其余样式及参考关键帧 |
 | permissionflow | macOS 两类权限查询及屏幕录制请求 | 其他权限、引导面板、Windows |
-| scene3d | 静态 glTF/GLB、CPU 光照与特效、相机、盒碰撞、运行时骨骼蒙皮 | glTF 动画导入、完整 PBR |
+| scene3d | 静态 glTF/GLB、CPU 光照与特效、相机、导航网格、骨骼状态机、可选球与旋转盒刚体 | glTF 动画导入、完整 PBR |
 | sfsymbols | AppKit 系统符号转自有位图 | 完整样式/主题和实机验收 |
 | [sqlite](sqlite/README.md) | GORM 模型迁移、泛型 CRUD、分页筛选、事务、原生 SQL、Studio 交互演示 | 前端桥、完整选项/资源策略 |
 | terminal | macOS/Linux PTY、有限 VT 屏幕、颜色/光标/备用屏和原生输入视口 | 完整 VT、宽字符、选择/搜索/IME、Windows ConPTY |

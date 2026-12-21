@@ -92,3 +92,29 @@ func TestLab(t *testing.T) {
 		t.Fatal("back")
 	}
 }
+
+func TestLabRoute(t *testing.T) {
+	l, err := newLab(crystals)
+	if err != nil {
+		t.Fatal(err)
+	}
+	goal := l.physics.Bodies[1].Position
+	goal.X, goal.Y, goal.Z = 3, 0, -1
+	l.navigate(goal)
+	if len(l.route) < 2 {
+		t.Fatal(l.message)
+	}
+	for i := range 300 {
+		if err := l.tick(time.Second / 60); err != nil {
+			t.Fatal(err)
+		}
+		if i == 5 && l.machine.State() != "Move" {
+			t.Fatal(l.machine.State())
+		}
+	}
+	p := l.physics.Bodies[1].Position
+	p.Y = 0
+	if d := goal.Sub(p); d.Dot(d) > .0025 || l.machine.State() != "Idle" {
+		t.Fatal(p, l.machine.State(), l.route)
+	}
+}

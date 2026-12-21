@@ -34,6 +34,8 @@ type Animator struct {
 	state          string
 	elapsed        time.Duration
 	world, palette []Transform
+	pose, source   []JointPose
+	fade, progress time.Duration
 }
 
 func (a *Animator) State() string { return a.state }
@@ -63,11 +65,13 @@ func (a *Animator) Play(name string) error {
 	if name != a.state {
 		a.state = name
 		a.elapsed = 0
+		a.fade = 0
+		a.progress = 0
 	}
 	return nil
 }
 func dot4(a, b [4]float64) float64 { return a[0]*b[0] + a[1]*b[1] + a[2]*b[2] + a[3]*b[3] }
-func blendPose(a, b JointPose, t float64) Transform {
+func interpolate(a, b JointPose, t float64) JointPose {
 	q, r := a.Rotation, b.Rotation
 	if q == ([4]float64{}) {
 		q[3] = 1
@@ -83,9 +87,16 @@ func blendPose(a, b JointPose, t float64) Transform {
 		q[i] = q[i]*(1-t) + sign*t*r[i]
 	}
 	n := math.Sqrt(dot4(q, q))
-	v := Vec3{q[0] / n, q[1] / n, q[2] / n}
-	rotate := func(p Vec3) Vec3 { return p.Add(v.Cross(p).Scale(2 * q[3] / n)).Add(v.Cross(v.Cross(p)).Scale(2)) }
-	return Transform{rotate(Vec3{X: 1}), rotate(Vec3{Y: 1}), rotate(Vec3{Z: 1}), a.Offset.Scale(1 - t).Add(b.Offset.Scale(t))}
+	for i := range q {
+		q[i] /= n
+	}
+	return JointPose{a.Offset.Scale(1 - t).Add(b.Offset.Scale(t)), q}
+}
+func jointTransform(p JointPose) Transform {
+	q := p.Rotation
+	v := Vec3{q[0], q[1], q[2]}
+	rotate := func(p Vec3) Vec3 { return p.Add(v.Cross(p).Scale(2 * q[3])).Add(v.Cross(v.Cross(p)).Scale(2)) }
+	return Transform{rotate(Vec3{X: 1}), rotate(Vec3{Y: 1}), rotate(Vec3{Z: 1}), p.Offset}
 }
 
 // Advance returns a borrowed skinning palette. Keep Bones and States immutable during playback.
@@ -96,6 +107,8 @@ func (a *Animator) Advance(dt time.Duration) ([]Transform, error) {
 		return nil, errors.New("scene3d: no active animation or invalid time")
 	}
 	end := keys[len(keys)-1].At
+	// Fade time is independent of the destination clip's loop period.
+	a.progress += min(dt, a.fade-a.progress)
 	if m.Loop {
 		dt %= end
 		if dt >= end-a.elapsed {
@@ -109,9 +122,15 @@ func (a *Animator) Advance(dt time.Duration) ([]Transform, error) {
 	if len(a.world) != len(a.Bones) {
 		a.world = make([]Transform, len(a.Bones))
 		a.palette = make([]Transform, len(a.Bones))
+		a.pose = make([]JointPose, len(a.Bones))
 	}
 	for i, b := range a.Bones {
-		local := blendPose(prev.Pose[i], next.Pose[i], t)
+		pose := interpolate(prev.Pose[i], next.Pose[i], t)
+		if a.progress < a.fade {
+			pose = interpolate(a.source[i], pose, float64(a.progress)/float64(a.fade))
+		}
+		a.pose[i] = pose
+		local := jointTransform(pose)
 		if b.Parent >= 0 {
 			local = a.world[b.Parent].Compose(local)
 		}

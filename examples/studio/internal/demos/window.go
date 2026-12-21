@@ -2,6 +2,7 @@ package demos
 
 import (
 	"fmt"
+	"github.com/herlanai/omnigo/demo/wingsuit/flight"
 	"github.com/herlanai/omnigo/examples/studio/games"
 	"github.com/herlanai/omnigo/examples/studio/games/offroad"
 	ui "github.com/herlanai/omnigo/omniui/baseui"
@@ -13,6 +14,9 @@ import (
 func Window(key string, dark bool, services host.WindowServices) (host.ContentWindowOptions, error) {
 	if !Supported(key) && key != "web-view" {
 		return host.ContentWindowOptions{}, fmt.Errorf("no executable Go demo: %s", key)
+	}
+	if key == flight.ID {
+		return flight.Window(services), nil
 	}
 	d := New(key)
 	d.TitleBarAvailable = services.SupportsTitleBar

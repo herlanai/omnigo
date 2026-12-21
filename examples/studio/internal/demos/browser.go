@@ -44,6 +44,9 @@ func (d *Demo) Close() {
 	if d.plugins != nil && d.plugins.motion != nil {
 		d.plugins.motion.close()
 	}
+	if d.wingsuit != nil {
+		d.wingsuit.Close()
+	}
 	if d.race != nil {
 		d.race.Close()
 	}

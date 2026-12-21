@@ -25,6 +25,8 @@ type gameLab struct {
 	physics    s.Physics
 	controller s.CharacterController
 	animation  s.Animator
+	machine    *s.StateMachine
+	route      []s.Vec3
 	skin       s.Skinner
 	weights    []s.Influence
 	hero       *s.Mesh
@@ -92,6 +94,13 @@ func newLab(files embed.FS) (*gameLab, error) {
 		return s.Motion{Loop: true, Keys: []s.Keyframe{{At: 0, Pose: pose(-angle)}, {At: 220 * time.Millisecond, Pose: pose(angle)}, {At: 440 * time.Millisecond, Pose: pose(-angle)}}}
 	}
 	l.animation = s.Animator{Bones: []s.Bone{{Parent: -1, InverseBind: s.Identity()}, {Parent: 0, InverseBind: s.Identity()}}, States: map[string]s.Motion{"Idle": motion(.03), "Move": motion(.32)}}
+	l.machine, err = s.NewStateMachine(&l.animation, "Idle", []s.Transition{
+		{From: "Idle", Event: "walk", To: "Move", Fade: 120 * time.Millisecond},
+		{From: "Move", Event: "rest", To: "Idle", Fade: 160 * time.Millisecond},
+	})
+	if err != nil {
+		return nil, err
+	}
 	l.particles = game.Particles{Limit: 128, Gravity: game.Point{Y: 130}}
 	l.inventory.Bag = []gameui.Item{{Name: "Sunstone", Slot: "Charm", Count: 1}, {Name: "Moonstone", Slot: "Charm", Count: 1}}
 	atlas := image.NewNRGBA(image.Rect(0, 0, 48, 16))
@@ -155,14 +164,61 @@ func (l *gameLab) quiet() {
 		l.mixer.Stop(l.track)
 	}
 }
+func (l *gameLab) navigate(goal s.Vec3) {
+	l.route = nil
+	// Rebuild from the edited obstacles only when a new target is chosen.
+	floor, err := s.Terrain(33, 25, .25, make([]float64, 33*25), color.NRGBA{})
+	if err != nil {
+		l.message = err.Error()
+		return
+	}
+	var obstacles []s.Bounds
+	for i, b := range l.editor.Bounds {
+		obstacles = append(obstacles, b.Transformed(l.editor.World.Objects[i].Transform))
+	}
+	nav, err := s.NewNavMesh(floor, func(a, b, c s.Vec3) bool {
+		for _, box := range obstacles {
+			if min(a.X, b.X, c.X) < box.Max.X+.32 && max(a.X, b.X, c.X) > box.Min.X-.32 &&
+				min(a.Z, b.Z, c.Z) < box.Max.Z+.32 && max(a.Z, b.Z, c.Z) > box.Min.Z-.32 {
+				return false
+			}
+		}
+		return true
+	})
+	if err != nil {
+		l.message = err.Error()
+		return
+	}
+	start := l.physics.Bodies[1].Position
+	start.Y = 0
+	l.route = nav.Path(start, goal, .36)
+	l.message = ""
+	if len(l.route) == 0 {
+		l.message = "No route to that point"
+	}
+}
 func (l *gameLab) tick(dt time.Duration) error {
 	b := &l.physics.Bodies[1]
 	move := l.stick.Value()
-	state := "Idle"
 	if move != (game.Point{}) {
-		state = "Move"
+		l.route = nil
 	}
-	if err := l.animation.Play(state); err != nil {
+	for len(l.route) > 0 {
+		d := l.route[0].Sub(b.Position)
+		dist := math.Hypot(d.X, d.Z)
+		if dist < .025 {
+			l.route = l.route[1:]
+			continue
+		}
+		scale := 1 / max(dist, l.controller.Speed*dt.Seconds())
+		move = game.Point{X: d.X * scale, Y: d.Z * scale}
+		break
+	}
+	event := "rest"
+	if move != (game.Point{}) {
+		event = "walk"
+	}
+	if _, err := l.machine.Send(event); err != nil {
 		return err
 	}
 	for i, bounds := range l.editor.Bounds {
@@ -186,7 +242,7 @@ func (l *gameLab) tick(dt time.Duration) error {
 	}
 	b.Position.X = max(-4, min(4, b.Position.X))
 	b.Position.Z = max(-3, min(3, b.Position.Z))
-	_, err := l.animation.Advance(dt)
+	_, err := l.machine.Advance(dt)
 	l.particles.Step(dt)
 	return err
 }
@@ -207,13 +263,7 @@ func (l *gameLab) draw(p *ui.Painter, r ui.Rect) {
 		l.message = failure.Error()
 		return
 	}
-	if l.animation.State() == "" {
-		if err := l.animation.Play("Idle"); err != nil {
-			l.message = err.Error()
-			return
-		}
-	}
-	palette, err := l.animation.Advance(0)
+	palette, err := l.machine.Advance(0)
 	if err != nil {
 		l.message = err.Error()
 		return
@@ -239,6 +289,11 @@ func (l *gameLab) draw(p *ui.Painter, r ui.Rect) {
 		return
 	}
 	p.Image(r, frame, 6)
+	for _, point := range l.route {
+		if pt, ok := camera.Project(point, w, h); ok {
+			p.Fill(ui.Rect{X: r.X + pt.X*r.W/float64(w) - 2, Y: r.Y + pt.Y*r.H/float64(h) - 2, W: 4, H: 4}, mint, 2)
+		}
+	}
 	if pt, ok := camera.Project(tr.Origin, w, h); ok {
 		pos := game.Point{X: pt.X * r.W / float64(w), Y: pt.Y * r.H / float64(h)}
 		l.trail.Push(pos)
@@ -263,6 +318,7 @@ func (l *gameLab) view(back func()) *ui.Element {
 			l.tab = name
 			l.loop.Reset()
 			l.jump = false
+			l.route = nil
 		}).Disabled(l.tab == name))
 	}
 	var body *ui.Element
@@ -304,7 +360,16 @@ func (l *gameLab) view(back func()) *ui.Element {
 			sound = "Mute"
 		}
 		body = ui.Column("lab/play",
-			ui.Canvas("lab/world", "Crystal garden", l.draw).Height(190).Animate(true),
+			ui.Canvas("lab/world", "Crystal garden", l.draw).Height(190).Animate(true).OnPointer(func(e ui.PointerEvent, r ui.Rect) {
+				if e.Kind != "up" || !r.Contains(e.X, e.Y) {
+					return
+				}
+				w, h := max(1, min(1024, int(r.W))), max(1, min(1024, int(r.H)))
+				ray, ok := l.editor.Camera.ScreenRay((e.X-r.X)*float64(w)/r.W, (e.Y-r.Y)*float64(h)/r.H, w, h)
+				if ok && ray.Direction.Y < 0 {
+					l.navigate(ray.Origin.Add(ray.Direction.Scale(-ray.Origin.Y / ray.Direction.Y)))
+				}
+			}),
 			ui.Row("lab/actions", l.stick.View("lab/stick", "Move", nil).Width(78).Height(78),
 				gameui.SkillBar("lab/skills", []gameui.Skill{{Name: "Jump"}}, 0, func(int) { l.jump = true }),
 				ui.Button("lab/sound", sound, func() {

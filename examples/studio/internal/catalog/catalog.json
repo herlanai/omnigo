@@ -1833,7 +1833,14 @@
     "description": "沿三条轨道接住水晶，在落点偏远时扩展接球板。",
     "evidence": [
       "omniui/plugins/game/game_test.go",
-      "omniui/plugins/game/tree_test.go"
+      "omniui/plugins/game/tree_test.go",
+      "omniui/plugins/game/space2d_test.go",
+      "omniui/plugins/game/path2d_test.go",
+      "omniui/plugins/game/packed_test.go",
+      "omniui/plugins/game/rigid2d/world_test.go",
+      "omniui/plugins/game/ui/placement_test.go",
+      "examples/marbledrop/play_test.go",
+      "examples/studio/internal/demos/game_controls_test.go"
     ],
     "genre": "动作街机",
     "group": "games",
@@ -1843,7 +1850,11 @@
       "Bounded fixed-step explicit clock, pause and interpolation",
       "Camera coordinate transforms and integer pixel fit",
       "Digital action mapping with multiple bindings and latched input edges",
-      "Scene tree with fixed-step behaviors, composed positions and 2D overlap queries"
+      "Scene tree with fixed-step behaviors, composed positions and 2D overlap queries",
+      "Layer-filtered 2D box sweeps, raycasts, character sliding and sampled trigger transitions",
+      "Live rectangular tile collision and weighted A* grid navigation",
+      "Optional Box2D dynamics, sensors, compound fixtures and joint definitions",
+      "Typed packed scenes, placement editor and local macOS arm64 game export"
     ],
     "kind": "plugin",
     "reference": {
@@ -1851,7 +1862,8 @@
       "goFiles": 11
     },
     "remaining": [
-      "Gamepad backends and complete native game View lifecycle"
+      "Gamepad backends and complete native game View lifecycle",
+      "Slope following for kinematic characters, nested scene files and cross-platform game export"
     ],
     "status": "partial",
     "symbol": "Loop.Advance",
@@ -1934,6 +1946,9 @@
       "omniui/plugins/game/scene3d/gltf/load_test.go",
       "omniui/plugins/game/ui/controls_test.go",
       "omniui/plugins/game/scene3d/world_test.go",
+      "omniui/plugins/game/scene3d/machine_test.go",
+      "omniui/plugins/game/scene3d/navigation_test.go",
+      "omniui/plugins/game/rigid3d/world_test.go",
       "examples/studio/internal/demos/game_lab_test.go"
     ],
     "genre": "透视动作",
@@ -1945,7 +1960,9 @@
       "Camera validation and pixel/triangle budgets",
       "Indexed mesh instances, affine transforms, transformed collision bounds and reusable render targets",
       "Static glTF/GLB import and optional gameui orbit preview",
-      "CPU terrain, planar shadows, skybox, fog, bloom, camera rigs, box contacts and programmable skeletal animation"
+      "CPU terrain, planar shadows, skybox, fog, bloom, camera rigs, box contacts and programmable skeletal animation",
+      "Event-driven skeletal animation transitions with pose blending and indexed triangle navigation",
+      "Optional discrete rotating box and sphere dynamics in rigid3d"
     ],
     "kind": "plugin",
     "reference": {
@@ -1953,7 +1970,8 @@
       "goFiles": 8
     },
     "remaining": [
-      "PBR lighting, OBJ, glTF animation import and full reference View"
+      "PBR lighting, OBJ, glTF animation import and full reference View",
+      "Continuous 3D contacts, 3D joints, navigation baking and crowd avoidance"
     ],
     "status": "partial",
     "symbol": "Render",
@@ -2107,6 +2125,26 @@
     "symbol": "Dial"
   },
   {
+    "description": "拖动弹珠、挡板或接收槽，调整斜坡角度后试玩。通过场景 JSON 保存或导入关卡。",
+    "group": "game-controls",
+    "id": "game-control/physics",
+    "implementation": "omniui/plugins/game/ui/placement.go",
+    "kind": "control",
+    "status": "partial",
+    "symbol": "gameui.PlacementEditor · rigid2d.World",
+    "title": "刚体关卡编辑器"
+  },
+  {
+    "description": "沿绿点走向终点，或向右冲刺测试闸门碰撞。点击地图内格增删墙体，聚焦地图后可用方向键移动。",
+    "group": "game-controls",
+    "id": "game-control/navigation",
+    "implementation": "omniui/plugins/game/space2d.go",
+    "kind": "control",
+    "status": "partial",
+    "symbol": "game.CharacterBody2D · Area2D · AStarGrid2D",
+    "title": "2D 碰撞与寻路"
+  },
+  {
     "description": "加载 glTF 水晶模型，拖动旋转，使用按钮缩放和复位。",
     "group": "game-controls",
     "id": "game-control/model",
@@ -2205,6 +2243,16 @@
     "status": "partial",
     "symbol": "gamegpu.Renderer",
     "title": "Metal 混合渲染"
+  },
+  {
+    "description": "空格起飞或暂停，方向键或拖动操控，V 切换视角，H 切换辅助。穿过山门和 8 道光环，在谷底着陆。",
+    "genre": "3D 峡谷飞行",
+    "group": "games",
+    "id": "game/wingsuit",
+    "implementation": "examples/studio/games",
+    "kind": "game",
+    "status": "playable",
+    "title": "穿云 · 翼装飞行"
   },
   {
     "description": "穿过 8 道旗门，漏过每道加时 5 秒。↑ 加速，↓ 刹车，← → 转向，空格暂停，回车重赛。",

@@ -7,6 +7,8 @@ type Control struct {
 }
 
 var Controls = []Control{
+	{"game-control/physics", "刚体关卡编辑器", "gameui.PlacementEditor · rigid2d.World", "ui/placement.go", "拖动弹珠、挡板或接收槽，调整斜坡角度后试玩。通过场景 JSON 保存或导入关卡。"},
+	{"game-control/navigation", "2D 碰撞与寻路", "game.CharacterBody2D · Area2D · AStarGrid2D", "space2d.go", "沿绿点走向终点，或向右冲刺测试闸门碰撞。点击地图内格增删墙体，聚焦地图后可用方向键移动。"},
 	{"game-control/model", "3D 模型查看器", "gameui.Viewer", "ui/viewer.go", "加载 glTF 水晶模型，拖动旋转，使用按钮缩放和复位。"},
 	{"game-control/stick", "虚拟摇杆与小地图", "gameui.Stick · MiniMap", "ui/controls.go", "拖动摇杆，观察方向数值和地图标记。松开后自动回中。"},
 	{"game-control/sprite", "精灵动画", "gameui.Sprite · game.Clip", "ui/controls.go", "使用图集播放像素水晶动画，暂停后可逐帧检查。"},

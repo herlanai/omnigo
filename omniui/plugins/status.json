@@ -124,14 +124,26 @@
         "Bounded fixed-step explicit clock, pause and interpolation",
         "Camera coordinate transforms and integer pixel fit",
         "Digital action mapping with multiple bindings and latched input edges",
-        "Scene tree with fixed-step behaviors, composed positions and 2D overlap queries"
+        "Scene tree with fixed-step behaviors, composed positions and 2D overlap queries",
+        "Layer-filtered 2D box sweeps, raycasts, character sliding and sampled trigger transitions",
+        "Live rectangular tile collision and weighted A* grid navigation",
+        "Optional Box2D dynamics, sensors, compound fixtures and joint definitions",
+        "Typed packed scenes, placement editor and local macOS arm64 game export"
       ],
       "remaining": [
-        "Gamepad backends and complete native game View lifecycle"
+        "Gamepad backends and complete native game View lifecycle",
+        "Slope following for kinematic characters, nested scene files and cross-platform game export"
       ],
       "evidence": [
         "omniui/plugins/game/game_test.go",
-        "omniui/plugins/game/tree_test.go"
+        "omniui/plugins/game/tree_test.go",
+        "omniui/plugins/game/space2d_test.go",
+        "omniui/plugins/game/path2d_test.go",
+        "omniui/plugins/game/packed_test.go",
+        "omniui/plugins/game/rigid2d/world_test.go",
+        "omniui/plugins/game/ui/placement_test.go",
+        "examples/marbledrop/play_test.go",
+        "examples/studio/internal/demos/game_controls_test.go"
       ],
       "reference": {
         "directory": "/Users/bittime/dev/golet/backend/plugins/game",
@@ -208,10 +220,13 @@
         "Camera validation and pixel/triangle budgets",
         "Indexed mesh instances, affine transforms, transformed collision bounds and reusable render targets",
         "Static glTF/GLB import and optional gameui orbit preview",
-        "CPU terrain, planar shadows, skybox, fog, bloom, camera rigs, box contacts and programmable skeletal animation"
+        "CPU terrain, planar shadows, skybox, fog, bloom, camera rigs, box contacts and programmable skeletal animation",
+        "Event-driven skeletal animation transitions with pose blending and indexed triangle navigation",
+        "Optional discrete rotating box and sphere dynamics in rigid3d"
       ],
       "remaining": [
-        "PBR lighting, OBJ, glTF animation import and full reference View"
+        "PBR lighting, OBJ, glTF animation import and full reference View",
+        "Continuous 3D contacts, 3D joints, navigation baking and crowd avoidance"
       ],
       "evidence": [
         "omniui/plugins/game/scene3d/scene_test.go",
@@ -219,6 +234,9 @@
         "omniui/plugins/game/scene3d/gltf/load_test.go",
         "omniui/plugins/game/ui/controls_test.go",
         "omniui/plugins/game/scene3d/world_test.go",
+        "omniui/plugins/game/scene3d/machine_test.go",
+        "omniui/plugins/game/scene3d/navigation_test.go",
+        "omniui/plugins/game/rigid3d/world_test.go",
         "examples/studio/internal/demos/game_lab_test.go"
       ],
       "reference": {

@@ -4,6 +4,7 @@ package games
 
 import (
 	"fmt"
+	"github.com/herlanai/omnigo/demo/wingsuit/flight"
 	"github.com/herlanai/omnigo/examples/studio/games/art"
 	"github.com/herlanai/omnigo/examples/studio/games/offroad"
 	ui "github.com/herlanai/omnigo/omniui/baseui"
@@ -16,6 +17,7 @@ type Entry struct {
 }
 
 var Library = []Entry{
+	{flight.ID, "穿云 · 翼装飞行", "3D 峡谷飞行", "空格起飞或暂停，方向键或拖动操控，V 切换视角，H 切换辅助。穿过山门和 8 道光环，在谷底着陆。", func() Session { return flight.New().View }},
 	{offroad.ID, "松岭越野", "3D 越野计时赛", "穿过 8 道旗门，漏过每道加时 5 秒。↑ 加速，↓ 刹车，← → 转向，空格暂停，回车重赛。", func() Session { return offroad.New().View }},
 	{"game/weiqi", "十九路围棋", "围棋 · 本地双人", "黑先白后，点击交叉点落子。双方连续停着后共同标记死子，按面积计分，白贴 7.5 点。", weiqi},
 	{"game/tidal-dock", "潮汐码头", "落块消除", "填满一行卸下货箱，回收五枚金色信标。聚焦货舱后用 ← → 移动，↑ 旋转，↓ 加速，空格速降，回车暂停。", tidalDock},

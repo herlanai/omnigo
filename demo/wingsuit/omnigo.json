@@ -1,0 +1,23 @@
+{
+  "package": ".",
+  "output": "../../build/wingsuit/bin/player",
+  "goos": "darwin",
+  "goarch": "arm64",
+  "bundle": {
+    "name": "Sky Pass",
+    "id": "com.herlanai.omnigo.skypass",
+    "version": "1.1.1",
+    "icon": "assets/AppIcon.icns",
+    "licenses": [
+      "../../LICENSE",
+      "../../internal/scaffold/desktop/licenses/go-LICENSE.txt",
+      "../../internal/scaffold/desktop/licenses/go-fonts-NOTICE.txt",
+      "../../internal/scaffold/desktop/licenses/inter-OFL.txt",
+      "../../internal/scaffold/desktop/licenses/purego-LICENSE.txt",
+      "../../internal/scaffold/desktop/licenses/x-image-LICENSE.txt",
+      "../../internal/scaffold/desktop/licenses/x-sys-LICENSE.txt",
+      "../../internal/scaffold/desktop/licenses/x-text-LICENSE.txt"
+    ],
+    "destination": "../../build/wingsuit/1.1.1"
+  }
+}

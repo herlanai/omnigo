@@ -1,0 +1,10 @@
+{
+  "Name":"Marble Drop",
+  "ID":"com.herlanai.omnigo.marbledrop",
+  "Version":"1.0.0",
+  "Game":"github.com/herlanai/omnigo/examples/marbledrop",
+  "Icon":"icon.svg",
+  "Scene":"level.json",
+  "Width":760,
+  "Height":540
+}

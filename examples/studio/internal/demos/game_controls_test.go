@@ -46,6 +46,40 @@ func TestGameControls(t *testing.T) {
 			}
 			render()
 			switch c.ID {
+			case "game-control/physics":
+				press("scene/edit/right")
+				press("scene/edit/undo")
+				press("scene/edit/redo")
+				press("scene/data-button")
+				press("scene/import")
+				press("scene/play")
+				press("scene/stop")
+			case "game-control/navigation":
+				status := func(want string) {
+					t.Helper()
+					for _, node := range s.Accessibility() {
+						if node.ID == "nav/status" && node.Value == want {
+							return
+						}
+					}
+					t.Fatalf("missing navigation status %q", want)
+				}
+				status("最短路线还剩 16 步    ·    视线受阻")
+				press("nav/dash")
+				status("最短路线还剩 11 步    ·    视线受阻")
+				press("nav/gate")
+				status("最短路线还剩 7 步    ·    视线畅通")
+				press("nav/next")
+				if s.Focus("nav/gate") {
+					t.Fatal("gate can close on player")
+				}
+				press("nav/dash")
+				status("已进入终点区域")
+				press("nav/reset")
+				for range 16 {
+					press("nav/next")
+				}
+				status("已进入终点区域")
 			case "game-control/model":
 				press("model/in")
 				press("model/reset")

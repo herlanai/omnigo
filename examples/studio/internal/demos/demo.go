@@ -3,11 +3,13 @@ package demos
 
 import (
 	"fmt"
+	"github.com/herlanai/omnigo/demo/wingsuit/flight"
 	"github.com/herlanai/omnigo/examples/studio/games"
 	"github.com/herlanai/omnigo/examples/studio/games/offroad"
 	"github.com/herlanai/omnigo/i18n"
 	ui "github.com/herlanai/omnigo/omniui/baseui"
 	"github.com/herlanai/omnigo/omniui/baseui/loading"
+	"log"
 	"strings"
 	"time"
 )
@@ -35,6 +37,7 @@ func Supported(id string) bool {
 type Demo struct {
 	motionWide        bool
 	race              *offroad.Race
+	wingsuit          *flight.Game
 	gameControl       *controlPreview
 	play              games.Session
 	shortcuts         *shortcutDemo
@@ -305,6 +308,15 @@ func (d *Demo) View() *ui.Element {
 		for _, entry := range games.Library {
 			if entry.ID != d.ID {
 				continue
+			}
+			if entry.ID == flight.ID {
+				if d.wingsuit == nil {
+					d.wingsuit = flight.New()
+					if err := d.wingsuit.EnableMetal(); err != nil {
+						log.Printf("Sky Pass: using CPU preview: %v", err)
+					}
+				}
+				return d.wingsuit.View()
 			}
 			if entry.ID == offroad.ID && d.race == nil {
 				d.initRace()
