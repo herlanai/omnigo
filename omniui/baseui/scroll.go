@@ -125,6 +125,14 @@ func (s *Surface) ScrollTo(id string, x, y float64) error {
 	s.relayout()
 	return nil
 }
+
+// OnWheel lets a control consume wheel input before a surrounding scroll
+// view. Return false at a boundary to allow scrolling to continue outside.
+func (e *Element) OnWheel(handle func(WheelEvent) bool) *Element {
+	e.onWheel = handle
+	return e
+}
+
 func (s *Surface) Wheel(ev WheelEvent) error {
 	if s.closed {
 		return errors.New("baseui: closed surface")
@@ -148,6 +156,12 @@ func (s *Surface) Wheel(ev WheelEvent) error {
 	for target != "" {
 		item := s.entries[s.index[target]]
 		e := item.element
+		if e.onWheel != nil && !item.disabled && !e.readOnly {
+			var handled bool
+			if err := guarded(func() { handled = e.onWheel(ev) }); err != nil || handled {
+				return err
+			}
+		}
 		if e.scroll != nil {
 			if item.disabled || e.readOnly {
 				return nil

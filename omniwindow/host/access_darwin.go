@@ -42,6 +42,8 @@ func accessRole(role string) string {
 		return "AXRadioButton"
 	case "textbox", "searchbox":
 		return "AXTextField"
+	case "spinbutton":
+		return "AXIncrementor"
 	case "slider":
 		return "AXSlider"
 	case "tree", "treegrid", "table", "grid":
@@ -60,7 +62,7 @@ func accessRole(role string) string {
 		return "AXRadioButton"
 	case "menu":
 		return "AXMenu"
-	case "menuitem":
+	case "menuitem", "menuitemcheckbox", "menuitemradio":
 		return "AXMenuItem"
 	}
 	return "AXGroup"
@@ -229,7 +231,7 @@ func registerAccessibility(repaint func(*window)) error {
 			if r == nil {
 				return 0
 			}
-			if r.state.Role == "checkbox" || r.state.Role == "switch" || r.state.Role == "radio" {
+			if r.state.Role == "checkbox" || r.state.Role == "switch" || r.state.Role == "radio" || r.state.Role == "menuitemradio" || r.state.Role == "menuitemcheckbox" {
 				v := 0
 				if r.state.Checked {
 					v = 1

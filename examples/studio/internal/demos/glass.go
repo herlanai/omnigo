@@ -16,6 +16,13 @@ import (
 const glassControlsID = "glass-controls"
 
 type glassDemo struct {
+	reel                            glass.DateReelState
+	commit                          glass.ActionState
+	confirmSlide                    glass.SlideState
+	searchLayers                    glass.SearchState
+	notices                         glass.ToasterState
+	previewPopup                    bool
+	motionMenu                      ui.MenuState
 	start                           ui.TimeInputState
 	limit                           ui.NumberInputState
 	tags                            ui.TokenFieldState
@@ -44,7 +51,7 @@ type glassDemo struct {
 func (d *Demo) glassContent() *ui.Element {
 	if d.glass == nil {
 		d.glass = &glassDemo{
-			browsePage: 1, start: ui.TimeInputState{Value: time.Date(2026, 12, 1, 9, 30, 0, 0, time.UTC)},
+			reel: glass.DateReelState{Value: time.Date(2026, 12, 22, 18, 30, 0, 0, time.UTC)}, browsePage: 1, start: ui.TimeInputState{Value: time.Date(2026, 12, 1, 9, 30, 0, 0, time.UTC)},
 			limit: ui.NumberInputState{Value: 25}, tags: ui.TokenFieldState{Tokens: []string{"Focus"}},
 			finish: "regular", page: "workspace", layout: "list", location: "Library", search: ui.NewTextBuffer(""),
 			repetitions: 3, date: ui.NewDatePickerState(ui.Date{Year: 2026, Month: 12, Day: 1}),
@@ -56,6 +63,8 @@ func (d *Demo) glassContent() *ui.Element {
 	s := d.glass
 	var body *ui.Element
 	switch s.page {
+	case "motion":
+		body = s.motion()
 	case "inputs":
 		body = s.inputs()
 	case "navigation":
@@ -64,14 +73,15 @@ func (d *Demo) glassContent() *ui.Element {
 		body = s.workspace()
 	}
 	var pages []ui.NavigationItem
-	for _, item := range []ui.Option{{ID: "workspace", Label: "Workspace"}, {ID: "inputs", Label: "Inputs"}, {ID: "navigation", Label: "Navigation"}} {
-		pages = append(pages, ui.NavigationItem{ID: item.ID, Label: item.Label, Action: func() { s.page = item.ID }})
+	for _, item := range []ui.Option{{ID: "workspace", Label: "Workspace"}, {ID: "inputs", Label: "Inputs"}, {ID: "navigation", Label: "Navigation"}, {ID: "motion", Label: "Motion"}} {
+		pages = append(pages, ui.NavigationItem{ID: item.ID, Label: item.Label, Action: func() { s.page = item.ID; d.PreviewScroll.Y = 0 }})
 	}
 	return ui.Column("glass-controls/demo",
 		d.windowHeader(ui.Text("heading", "Glass Studio").FontSize(36).FontWeight(700)),
 		ui.Row("glass-controls/nav", ui.Row("glass-controls/tab-region", glass.TabBar("pages", s.page, pages)).Grow(1),
 			glass.SegmentedControl("glass-controls/mode", "Backdrop", s.backdrop, []ui.Option{{ID: "color", Label: "Spectrum"}, {ID: "solid", Label: "Solid"}}, func(v string) { s.backdrop = v })),
 		ui.ScrollArea("glass-controls/scroll", &d.PreviewScroll, body).Grow(1),
+		glass.Toaster("glass-controls/toast", &s.notices),
 		glass.Dialog("glass-controls/dialog", "Review settings", s.open, func() { s.open = false },
 			ui.Text("glass-controls/summary", fmt.Sprintf("%s · %.0f%% intensity", s.name.String(), s.level)).Wrap(true),
 			glass.Button("glass-controls/done", "Done", func() { s.open = false }).Variant(ui.Primary)),
@@ -223,4 +233,48 @@ func (s *glassDemo) navigation() *ui.Element {
 			glass.Accordion("collection/details", []ui.AccordionItem{{ID: "settings", Title: "Session details", Content: ui.Text("collection/summary", fmt.Sprintf("%s · %.0f minutes · %s", title, s.limit.Value, s.start.Value.Format("15:04")))}}, s.details, false, func(v map[string]bool) { s.details = v }),
 			glass.Pagination("collection/pages", s.browsePage, len(collections), func(v int) { s.browsePage = v }),
 		)).Gap(18)
+}
+
+// motion keeps state in the Studio window so switching pages never starts
+// a second action or discards the user's date, query or notification history.
+func (s *glassDemo) motion() *ui.Element {
+	announce := func(title string) {
+		s.notices.Add(ui.ToastOptions{Title: title, Description: s.reel.Value.Format("Mon, 02 Jan 2006 15:04"), Duration: 6 * time.Second})
+	}
+	reset := func() { s.confirmSlide.Reset(); s.commit.Reset() }
+	return ui.Row("motion",
+		glass.Card("motion/time",
+			ui.Heading("motion/title", "Plan a session", 2),
+			glass.DateReel("motion/reel", "Session time", &s.reel, glass.DateReelOptions{Mode: glass.DateAndTime, OnChange: func(time.Time) { reset() }}),
+			glass.SlideToConfirm("motion/slide", "Slide to confirm", &s.confirmSlide, glass.ActionOptions{SuccessLabel: "Confirmed", Start: func(done func(error)) { done(nil); announce("Time confirmed") }}).Width(0),
+			glass.ActionButton("motion/apply", "Use this time", &s.commit, glass.ActionOptions{SuccessLabel: "Time applied", Start: func(done func(error)) {
+				s.start.Value = s.reel.Value
+				done(nil)
+				announce("Start time updated")
+			}}).Width(0),
+			glass.ButtonGroup("motion/group", "Schedule actions", []ui.ToolbarItem{{ID: "reset", Label: "Reset", Action: reset}, {ID: "preview", Label: "Preview", Action: func() { s.previewPopup = true }}, {ID: "notify", Label: "Notify", Action: func() { announce("Reminder") }}}, false),
+			glass.Popover("motion/preview", "motion/group/preview", s.previewPopup, func() { s.previewPopup = false }, ui.Text("motion/summary", s.reel.Value.Format("Mon, 02 Jan 2006 15:04")), glass.Button("motion/close", "Close", func() { s.previewPopup = false })),
+		).Grow(1),
+		glass.Card("motion/library", ui.Heading("motion/library/title", "Session library", 2),
+			glass.Search("motion/search", "Search presets and sounds", &s.searchLayers, []glass.SearchLayer{
+				{ID: "presets", Label: "Presets", Items: []ui.Option{{ID: "deep", Label: "Deep focus"}, {ID: "light", Label: "Light focus"}}},
+				{ID: "audio", Label: "Sounds", Items: []ui.Option{{ID: "ocean", Label: "Ocean"}, {ID: "aurora", Label: "Aurora"}, {ID: "dusk", Label: "Dusk"}}},
+			}, func(layer string, item ui.Option) {
+				if layer == "audio" {
+					s.preset.Value = item.ID
+				} else {
+					s.name.Set(item.Label)
+				}
+				announce(item.Label)
+			}),
+			glass.InputWithOptions("motion/name", "Session name", s.name, glass.InputOptions{Placeholder: "Session name", Validate: func(v string) string {
+				if strings.TrimSpace(v) == "" {
+					return "Enter a name"
+				}
+				return ""
+			}}),
+			glass.RangeSlider("motion/strength", "Focus intensity", s.level, glass.RangeOptions{Color: color.NRGBA{R: 130, G: 100, B: 255, A: 255}, OnChange: func(v float64) { s.level = v }}),
+			glass.DropdownMenu("motion/options", glass.Button("motion/more", "More options", nil), &s.motionMenu, []ui.MenuItem{{ID: "mute", Label: "Notifications", Checked: &s.notify}, {ID: "clear", Label: "Clear notifications", Action: s.notices.Clear}}),
+		).Grow(1),
+	).Gap(20).Padding(6)
 }

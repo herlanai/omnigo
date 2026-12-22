@@ -1,11 +1,12 @@
 package baseui
 
 import (
-	xdraw "golang.org/x/image/draw"
+	"encoding/binary"
 	"image"
 	"image/color"
-	"image/draw"
 	"math"
+
+	xdraw "golang.org/x/image/draw"
 )
 
 // Snapshot copies already painted pixels into a logical-resolution image.
@@ -16,6 +17,7 @@ func (p *Painter) Snapshot(r Rect) *image.NRGBA {
 	}
 	if p.batch != nil {
 		p.batch.barrier()
+		p.batch.snapshots++
 	}
 	out := image.NewNRGBA(image.Rect(0, 0, int(math.Ceil(r.W)), int(math.Ceil(r.H))))
 	scale := p.scale
@@ -56,7 +58,7 @@ func (p *Painter) Image(r Rect, src image.Image, radius float64) {
 	}
 	// Blit the fully covered interior of pixel-aligned opaque bitmaps.
 	// Fractional clips and the rounded silhouette use the usual coverage rules.
-	var interior image.Rectangle
+	var interior roundedSpan
 	scale := p.scale
 	if scale == 0 {
 		scale = 1
@@ -66,21 +68,24 @@ func (p *Painter) Image(r Rect, src image.Image, radius float64) {
 		width == math.Trunc(width) && height == math.Trunc(height) &&
 		width <= 16384 && height <= 16384 && width*height >= 4096 &&
 		math.Mod(width, float64(b.Dx())) == 0 && math.Mod(height, float64(b.Dy())) == 0 {
-		covered := p.wholePixels(r.inset(radius))
-		if !covered.Empty() && ((direct != nil && direct.Opaque()) || (premultiplied != nil && premultiplied.Opaque())) {
-			interior = covered
+		covered := p.interior(r, radius)
+		if !covered.bounds.Empty() && ((direct != nil && direct.Opaque()) || (premultiplied != nil && premultiplied.Opaque())) {
 			dest := image.Rect(int(left), int(top), int(left+width), int(top+height))
-			if dest.Size() == b.Size() {
-				draw.Draw(p.image, interior, src, b.Min.Add(interior.Min.Sub(dest.Min)), draw.Src)
-			} else {
-				xdraw.NearestNeighbor.Scale(p.image.SubImage(interior).(*image.RGBA), dest, src, b, draw.Src, nil)
+			if dest.Size() == b.Size() || dest.Size() == b.Size().Mul(2) {
+				interior = covered
+				if direct != nil {
+					p.blitOpaque(interior, dest.Min, dest.Dx()/b.Dx(), direct.Pix, direct.Stride)
+				} else {
+					p.blitOpaque(interior, dest.Min, dest.Dx()/b.Dx(), premultiplied.Pix, premultiplied.Stride)
+				}
+			} else if area := p.wholePixels(r.inset(radius)); !area.Empty() {
+				interior.bounds = area
+				xdraw.NearestNeighbor.Scale(p.image.SubImage(area).(*image.RGBA), dest, src, b, xdraw.Src, nil)
 			}
 		}
 	}
-	p.rasterShadeOutside(r, func(x, y float64) float64 {
-		qx := math.Abs(x-(r.X+r.W/2)) - (r.W/2 - radius)
-		qy := math.Abs(y-(r.Y+r.H/2)) - (r.H/2 - radius)
-		return math.Hypot(max(qx, 0), max(qy, 0)) + min(max(qx, qy), 0) - radius
+	p.rasterSpans(r, func(x, y float64) float64 {
+		return roundedDistance(r, radius, x, y)
 	}, func(x, y float64) color.NRGBA {
 		sx := b.Min.X + min(b.Dx()-1, max(0, int((x-r.X)/r.W*float64(b.Dx()))))
 		sy := b.Min.Y + min(b.Dy()-1, max(0, int((y-r.Y)/r.H*float64(b.Dy()))))
@@ -89,4 +94,34 @@ func (p *Painter) Image(r Rect, src image.Image, radius float64) {
 		}
 		return color.NRGBAModel.Convert(src.At(sx, sy)).(color.NRGBA)
 	}, interior)
+}
+
+// Opaque RGBA and NRGBA have identical bytes. Copy the full scanline up
+// to the rounded silhouette, including the flat portions of the bevel.
+func (p *Painter) blitOpaque(span roundedSpan, origin image.Point, zoom int, pix []byte, stride int) {
+	for y := span.bounds.Min.Y; y < span.bounds.Max.Y; y++ {
+		left, right := span.row(y)
+		if left >= right {
+			continue
+		}
+		at := p.image.PixOffset(left, y)
+		dst := p.image.Pix[at : at+4*(right-left)]
+		src := pix[(y-origin.Y)/zoom*stride+4*((left-origin.X)/zoom):]
+		if zoom == 1 {
+			copy(dst, src)
+			continue
+		}
+		// A clipped 2x span can start or end halfway through a pixel pair.
+		if (left-origin.X)%2 != 0 {
+			copy(dst[:4], src[:4])
+			src, dst = src[4:], dst[4:]
+		}
+		for len(dst) >= 8 {
+			pixel := binary.LittleEndian.Uint32(src)
+			binary.LittleEndian.PutUint32(dst, pixel)
+			binary.LittleEndian.PutUint32(dst[4:], pixel)
+			src, dst = src[4:], dst[8:]
+		}
+		copy(dst, src)
+	}
 }

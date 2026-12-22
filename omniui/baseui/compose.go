@@ -179,6 +179,7 @@ func Collapsible(id, title string, open bool, change func(bool), children ...*El
 	trigger.controls = id + "/content"
 	trigger.description = "expands " + id + "/content"
 	body := Column(id+"/content", children...).Padding(8).Hidden(!open)
+	body.reveal = true
 	return Column(id, trigger, body).Gap(4)
 }
 

@@ -83,3 +83,44 @@ func BenchmarkGlassWorkspace(b *testing.B) {
 		})
 	}
 }
+
+func TestGlassMotionPage(t *testing.T) {
+	s, err := ui.NewSurface(940, 740, ui.NewTheme(true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	d := New(glassControlsID)
+	defer d.Close()
+	mount := func() {
+		t.Helper()
+		if err := s.Mount(d.View()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	press := func(id, key string) {
+		t.Helper()
+		if !s.Focus(id) {
+			t.Fatal("missing", id)
+		}
+		if err := s.Key(ui.KeyEvent{Key: key}); err != nil {
+			t.Fatal(err)
+		}
+		mount()
+	}
+	mount()
+	press("pages/motion", "Enter")
+	press("motion/reel/day", "Up")
+	press("motion/slide", "End")
+	press("motion/slide", "Enter")
+	if d.glass.notices.Count() != 1 || !d.glass.confirmSlide.Succeeded() {
+		t.Fatal("motion page did not confirm")
+	}
+	press("motion/group/reset", "Enter")
+	if d.glass.confirmSlide.Succeeded() {
+		t.Fatal("reset did not rearm")
+	}
+	if _, err := s.RenderScaled(1.25, nil); err != nil {
+		t.Fatal(err)
+	}
+}

@@ -302,11 +302,17 @@ func (s *Surface) AccessibilityAction(id, action, value string) error {
 			s.replaceInput(item.element, value)
 		})
 	case "increment", "decrement":
-		if item.element.kind != SliderKind {
+		if !item.element.adjustable() {
 			return errors.New("baseui: target has no adjustment action")
 		}
 		if !s.Focus(id) {
 			return errors.New("baseui: target cannot receive focus")
+		}
+		if item.element.kind == CustomKind {
+			if action == "increment" {
+				return s.Key(KeyEvent{Key: "Up"})
+			}
+			return s.Key(KeyEvent{Key: "Down"})
 		}
 		key := "Right"
 		if action == "decrement" {

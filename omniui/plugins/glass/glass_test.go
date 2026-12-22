@@ -1,9 +1,9 @@
 package glass
 
 import (
+	ui "github.com/herlanai/omnigo/omniui/baseui"
 	"image"
 	"image/color"
-	ui "github.com/herlanai/omnigo/omniui/baseui"
 	"testing"
 )
 
@@ -36,5 +36,21 @@ func TestGlassPreservesChildInteractionAndMotion(t *testing.T) {
 			t.Fatal("glass input or scheduling")
 		}
 		s.Close()
+	}
+}
+
+func TestBlurPremultipliedSubImageAndLargeRadius(t *testing.T) {
+	src := image.NewNRGBA(image.Rect(0, 0, 12, 6)).SubImage(image.Rect(3, 1, 6, 3)).(*image.NRGBA)
+	src.SetNRGBA(3, 1, color.NRGBA{R: 255, A: 255})
+	src.SetNRGBA(5, 1, color.NRGBA{G: 255, A: 0})
+	src.SetNRGBA(5, 2, color.NRGBA{B: 255, A: 128})
+	blurred := Blur(src, 32)
+	want := color.NRGBA{R: 170, B: 85, A: 64}
+	for y := 0; y < 2; y++ {
+		for x := 0; x < 3; x++ {
+			if got := blurred.NRGBAAt(x, y); got != want {
+				t.Fatalf("(%d,%d) got %v want %v", x, y, got, want)
+			}
+		}
 	}
 }

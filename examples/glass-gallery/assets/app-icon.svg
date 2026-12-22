@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="ocean" x1="0%" y1="0%" x2="75%" y2="100%">
+      <stop offset="0%" stop-color="#f6a8d6"/>
+      <stop offset="50%" stop-color="#5345f4"/>
+      <stop offset="100%" stop-color="#003e9d"/>
+    </linearGradient>
+    <linearGradient id="aqua" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1473f8"/>
+      <stop offset="100%" stop-color="#54f1ef"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="20%" y1="0%" x2="80%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="56%" stop-color="#9adaff"/>
+      <stop offset="100%" stop-color="#ffffff"/>
+    </linearGradient>
+  </defs>
+  <rect x="92" y="102" width="840" height="840" rx="190" ry="190" fill="#162574" fill-opacity=".16"/>
+  <rect x="92" y="92" width="840" height="840" rx="190" ry="190" fill="url(#ocean)"/>
+  <path d="M92 595 C380 885 650 252 932 422 V742 Q932 932 742 932 H282 Q92 932 92 742 Z" fill="url(#aqua)"/>
+  <circle cx="512" cy="531" r="267" fill="#071669" fill-opacity=".24"/>
+  <circle cx="512" cy="512" r="265" fill="url(#ocean)"/>
+  <path d="M250 553 C395 690 566 332 767 443 A257 257 0 0 1 250 553 Z" fill="url(#aqua)"/>
+  <circle cx="512" cy="512" r="250" fill="#ffffff" fill-opacity=".19" stroke="url(#rim)" stroke-width="30"/>
+  <path d="M315 473 A205 205 0 0 1 478 312" stroke="#ffffff" stroke-width="28" stroke-linecap="round" fill="none"/>
+</svg>

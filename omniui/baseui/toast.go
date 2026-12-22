@@ -15,6 +15,7 @@ type toastRecord struct {
 	options   ToastOptions
 	remaining time.Duration
 	active    bool
+	offset    float64
 }
 
 // ToastManager is confined to a UI goroutine and has no goroutine/timer of its
@@ -50,6 +51,7 @@ func (m *ToastManager) Add(o ToastOptions) string {
 		if r.options.ID == o.ID {
 			r.options = o
 			r.remaining = o.Duration
+			r.offset = 0
 			r.active = true
 			return o.ID
 		}
@@ -57,6 +59,21 @@ func (m *ToastManager) Add(o ToastOptions) string {
 	m.records = append(m.records, &toastRecord{options: o, remaining: o.Duration, active: true})
 	return o.ID
 }
+
+// Offset shifts one card and its contents horizontally during a swipe.
+// A visible portion remains in the viewport to preserve pointer capture.
+func (m *ToastManager) Offset(id string, x float64) {
+	if !finite(x) {
+		return
+	}
+	for _, r := range m.records {
+		if r.active && r.options.ID == id {
+			r.offset = x
+			return
+		}
+	}
+}
+
 func (m *ToastManager) Dismiss(id string) {
 	for _, r := range m.records {
 		if r.options.ID == id {
@@ -137,6 +154,13 @@ func Toast(id string, o ToastOptions, dismiss func()) *Element {
 // Sonner presents a nonmodal bottom-right notification viewport. Hovering or
 // focusing anywhere in it pauses deadlines. It never steals keyboard focus.
 func Sonner(id string, manager *ToastManager) *Element {
+	return NotificationViewport(id, manager, nil)
+}
+
+// NotificationViewport retains Sonner's deadlines, hover/focus pause and
+// passive placement. Arrange can group, style or collapse live toast cards
+// (in insertion order) without creating a second owner of their lifetimes.
+func NotificationViewport(id string, manager *ToastManager, arrange func([]*Element) []*Element) *Element {
 	if manager == nil {
 		panic("baseui: nil toast manager")
 	}
@@ -161,6 +185,9 @@ func Sonner(id string, manager *ToastManager) *Element {
 		children = append(children, e)
 	}
 	manager.records = live
+	if arrange != nil {
+		children = arrange(children)
+	}
 	e := Column(id, children...).Width(360).Role("region").Label("Notifications")
 	e.kind = ModalKind
 	e.passive = true
@@ -213,6 +240,8 @@ func (s *Surface) SetActive(active bool) {
 	}
 	if !active {
 		clear(s.selections)
+		clear(s.arrivals)
+		s.press = pressMotion{}
 	}
 	s.inactive = !active
 	s.touch()

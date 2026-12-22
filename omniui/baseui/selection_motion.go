@@ -5,6 +5,7 @@ import "time"
 const selectionDuration = 160 * time.Millisecond
 
 type selectionMotion struct {
+	indicator   Rect
 	start       time.Duration
 	from, to    float64
 	kind        Kind
@@ -30,11 +31,23 @@ func (s *Surface) selectionPosition(e *Element) float64 {
 // Compare against the last mounted snapshot. Reversals start at the current
 // visual position while accessibility and input always use the new value.
 func (s *Surface) selectionChange(e *Element) (selectionMotion, bool) {
-	if s.inactive || s.theme.ReduceMotion || (e.kind != SwitchKind && e.kind != RadioKind && e.kind != CheckboxKind) {
+	row := e.kind == RowKind && e.animateSurface
+	if s.inactive || s.theme.ReduceMotion || !(row || e.kind == SwitchKind || e.kind == RadioKind || e.kind == CheckboxKind) {
 		return selectionMotion{}, false
 	}
 	old, ok := s.enabled(e.id)
-	if !ok || old.element.kind != e.kind || old.element.readOnly || checkedValue(old.element) == checkedValue(e) {
+	if !ok || old.element.kind != e.kind || old.element.readOnly {
+		return selectionMotion{}, false
+	}
+	if row {
+		if next := selectedChildID(e); next == "" || next == selectedChildID(old.element) {
+			return selectionMotion{}, false
+		}
+		from := s.indicator(old)
+		from.X -= old.bounds.X
+		return selectionMotion{start: s.now, to: 1, kind: e.kind, indicator: from}, from.W > 0
+	}
+	if checkedValue(old.element) == checkedValue(e) {
 		return selectionMotion{}, false
 	}
 	return selectionMotion{start: s.now, from: s.selectionPosition(old.element), to: checkedValue(e), kind: e.kind, fadingMixed: old.element.mixed && !e.checked}, true
@@ -43,7 +56,8 @@ func (s *Surface) selectionChange(e *Element) (selectionMotion, bool) {
 func (s *Surface) pruneSelections() {
 	for id, m := range s.selections {
 		item, ok := s.enabled(id)
-		if !ok || item.element.kind != m.kind || item.element.readOnly || s.now-m.start >= selectionDuration || m.from == m.to {
+		if !ok || item.element.kind != m.kind || item.element.readOnly || s.now-m.start >= selectionDuration || m.from == m.to ||
+			m.kind == RowKind && (!item.element.animateSurface || selectedChildID(item.element) == "") {
 			delete(s.selections, id)
 		}
 	}

@@ -110,6 +110,8 @@ type Surface struct {
 	closed                                    bool
 	dirty                                     bool
 	selections                                map[string]selectionMotion
+	arrivals                                  map[string]time.Duration
+	press                                     pressMotion
 	now                                       time.Duration
 }
 
@@ -208,6 +210,8 @@ func (s *Surface) Close() error {
 	s.hoverCandidates = nil
 	s.pointerKnown = false
 	s.selections = nil
+	s.arrivals = nil
+	s.press = pressMotion{}
 	s.entries = nil
 	s.frameCandidates.frames = nil
 	s.frameCandidates.animations = nil
@@ -239,8 +243,9 @@ func (s *Surface) Mount(root *Element) error {
 	seen := make(map[string]bool)
 	count := 0
 	var changes map[string]selectionMotion
-	var copyTree func(*Element, int, bool, SurfacePainter) (*Element, error)
-	copyTree = func(e *Element, depth int, readOnly bool, paint SurfacePainter) (*Element, error) {
+	var arrivals []string
+	var copyTree func(*Element, int, bool, SurfacePainter, bool) (*Element, error)
+	copyTree = func(e *Element, depth int, readOnly bool, paint SurfacePainter, motion bool) (*Element, error) {
 		count++
 		if depth > 128 || count > 100000 {
 			return nil, errors.New("baseui: tree budget exceeded")
@@ -327,9 +332,13 @@ func (s *Surface) Mount(root *Element) error {
 		}
 		if out.surfacePainter == nil {
 			out.surfacePainter = paint
+			out.animateSurface = out.animateSurface || motion && (overlay(e) || e.kind == ButtonKind || e.kind == InputKind || e.reveal)
 		}
 		if e.surfacePainterDescendants {
-			paint = e.surfacePainter
+			paint, motion = e.surfacePainter, e.animateSurface
+		}
+		if out.animateSurface && s.arriving(&out) {
+			arrivals = append(arrivals, e.id)
 		}
 		out.applyStyle(s.theme)
 		if e.hoverOptions != nil {
@@ -339,7 +348,7 @@ func (s *Surface) Mount(root *Element) error {
 		out.readOnly = e.readOnly || readOnly
 		out.children = make([]*Element, len(e.children))
 		for i, c := range e.children {
-			child, err := copyTree(c, depth+1, out.readOnly, paint)
+			child, err := copyTree(c, depth+1, out.readOnly, paint, motion)
 			if err != nil {
 				return nil, err
 			}
@@ -364,7 +373,7 @@ func (s *Surface) Mount(root *Element) error {
 		}
 		return &out, nil
 	}
-	cloned, err := copyTree(root, 0, false, nil)
+	cloned, err := copyTree(root, 0, false, nil, false)
 	if err != nil {
 		return err
 	}
@@ -401,6 +410,16 @@ func (s *Surface) Mount(root *Element) error {
 	}
 	s.root = cloned
 	s.relayout()
+	for _, id := range arrivals {
+		if _, ok := s.index[id]; !ok {
+			continue
+		}
+		if s.arrivals == nil {
+			s.arrivals = make(map[string]time.Duration)
+		}
+		s.arrivals[id] = s.now
+	}
+	s.pruneArrivals()
 	if hadInput && previousInput.element.buffer != nil {
 		current, ok := s.enabled(s.focus)
 		if !ok || current.element.readOnly || current.element.buffer != previousInput.element.buffer {
@@ -705,6 +724,9 @@ func (s *Surface) layout(e *Element, r, clip Rect, disabled bool, modal, parent 
 		return
 	}
 	disabled = disabled || e.disabled
+	if e.toast != nil {
+		r.X += max(-r.W*.75, min(r.W*.75, e.toast.offset))
+	}
 	if overlay(e) {
 		if s.placing != e.id {
 			s.deferOverlay(e, disabled, modal, parent)
@@ -896,6 +918,12 @@ func (s *Surface) layout(e *Element, r, clip Rect, disabled bool, modal, parent 
 		if !c.hidden && isAbsolute(c) {
 			w, h := s.measure(c, inner.W)
 			b := c.boxLayout
+			if b.FillWidth {
+				w = max(0, inner.W-b.Left-b.Right)
+			}
+			if b.FillHeight {
+				h = max(0, inner.H-b.Top)
+			}
 			x, y := inner.X+b.Left, inner.Y+b.Top
 			if b.RightSet {
 				x = inner.X + inner.W - w - b.Right
@@ -1067,6 +1095,8 @@ func (s *Surface) Pointer(ev PointerEvent) error {
 	if !finite(ev.X) || !finite(ev.Y) {
 		return errors.New("baseui: invalid pointer position")
 	}
+	defer s.trackPress(s.pressed, ev.Kind == "cancel")
+	moved := ev.X != s.pointerX
 	defer s.syncHover()
 	if ev.Kind == "down" || ev.Kind == "leave" || ev.Kind == "cancel" {
 		s.DismissTooltips()
@@ -1167,6 +1197,10 @@ func (s *Surface) Pointer(ev PointerEvent) error {
 		if target != s.hover {
 			s.hover = target
 			s.touch()
+		} else if moved && !s.inactive && !s.theme.ReduceMotion {
+			if item, ok := s.enabled(target); ok && item.element.animateSurface && !item.element.readOnly {
+				s.dirty = true
+			}
 		}
 		return s.drag(ev.X, ev.Y, true)
 	case "leave":
@@ -1303,6 +1337,7 @@ func (s *Surface) drag(x, y float64, extend bool) error {
 	})
 }
 func (s *Surface) Key(ev KeyEvent) error {
+	defer s.trackPress(s.pressed, false)
 	if !ev.Up {
 		s.focusVisible = true
 	}
@@ -1518,7 +1553,7 @@ func (s *Surface) AppendAccessibility(out []Accessibility) []Accessibility {
 		if e.kind == TextKind {
 			value = e.text
 		}
-		if e.kind == SliderKind {
+		if e.adjustable() {
 			value = fmt.Sprint(e.value)
 		}
 		if e.buffer != nil {
@@ -1545,7 +1580,7 @@ func (s *Surface) AppendAccessibility(out []Accessibility) []Accessibility {
 			}
 			parent = s.entries[i].parent
 		}
-		out = append(out, Accessibility{Parent: parent, CanPress: e.activate != nil, CanAdjust: e.kind == SliderKind, CanFocus: interactive(e), Multiline: e.kind == TextareaKind, Minimum: e.min, Maximum: e.max, DescribedBy: describedBy, ID: e.id, Role: e.role, Label: e.label, Description: e.description, Value: value, Bounds: item.bounds, Level: e.treeLevel, Expanded: e.expanded, HasPopup: e.controls != "", Controls: e.controls, Disabled: item.disabled || !s.inScope(item), ReadOnly: e.readOnly, Invalid: e.invalid, Focused: s.focus == e.id, Checked: e.checked, Mixed: e.mixed, Selected: e.selected})
+		out = append(out, Accessibility{Parent: parent, CanPress: e.activate != nil, CanAdjust: e.adjustable(), CanFocus: interactive(e), Multiline: e.kind == TextareaKind, Minimum: e.min, Maximum: e.max, DescribedBy: describedBy, ID: e.id, Role: e.role, Label: e.label, Description: e.description, Value: value, Bounds: item.bounds, Level: e.treeLevel, Expanded: e.expanded, HasPopup: e.controls != "", Controls: e.controls, Disabled: item.disabled || !s.inScope(item), ReadOnly: e.readOnly, Invalid: e.invalid, Focused: s.focus == e.id, Checked: e.checked, Mixed: e.mixed, Selected: e.selected})
 	}
 	return out
 }
@@ -1571,6 +1606,14 @@ func (s *Surface) advance(now time.Duration, animationFrame bool) error {
 		s.touch()
 	}
 	s.now = now
+	if len(s.arrivals) > 0 {
+		s.pruneArrivals()
+		s.dirty = true
+	}
+	if s.press.id != "" {
+		s.prunePress()
+		s.dirty = true
+	}
 	if len(s.selections) > 0 {
 		s.pruneSelections()
 		s.touch()
@@ -1614,7 +1657,7 @@ func (s *Surface) NeedsAnimation() bool {
 	if s.theme.ReduceMotion || s.inactive {
 		return false
 	}
-	if len(s.selections) > 0 {
+	if len(s.arrivals) > 0 || len(s.selections) > 0 || s.press.id != "" {
 		return true
 	}
 	for _, index := range s.frameCandidates.animations {

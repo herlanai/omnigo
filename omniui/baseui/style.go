@@ -104,6 +104,8 @@ func (s *Surface) SetTheme(t Theme) error {
 	}
 	if t.ReduceMotion {
 		clear(s.selections)
+		clear(s.arrivals)
+		s.press = pressMotion{}
 	}
 	s.theme = t
 	s.face = next.face

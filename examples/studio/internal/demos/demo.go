@@ -4,6 +4,7 @@ package demos
 import (
 	"fmt"
 	"github.com/herlanai/omnigo/demo/wingsuit/flight"
+	"github.com/herlanai/omnigo/examples/bloub/playground"
 	"github.com/herlanai/omnigo/examples/studio/games"
 	"github.com/herlanai/omnigo/examples/studio/games/offroad"
 	"github.com/herlanai/omnigo/i18n"
@@ -14,7 +15,7 @@ import (
 	"time"
 )
 
-var IDs = append([]string{glassControlsID, "shortcuts", "text-storage", "i18n", "date-picker", "data-table"}, append(append(advancedIDs, uiControlIDs...), []string{"tooltip", "hover-card", "context-menu", "input-otp", "file-tree", "aspect-ratio", "combobox", "command", "direction", "dropdown-menu", "popover", "resizable", "scroll-area", "sheet", "skeleton", "accordion", "alert", "alert-dialog", "badge", "button", "button-group", "calendar", "card", "carousel", "checkbox", "code-block", "collapsible", "dialog", "empty", "field", "form", "native-select", "input", "input-group", "kbd", "label", "pagination", "progress", "radio-group", "select", "separator", "slider", "spinner", "switch", "table", "tabs", "textarea", "toggle", "toggle-group", "typography", "markdown", "icon", "loading", "plugin/borderbeam", "plugin/glass", "plugin/scene3d", "plugin/game", "plugin/terminal", "plugin/omnibrowser", "plugin/motion", "plugin/sqlite", "plugin/dsh-go"}...)...)
+var IDs = append([]string{glassControlsID, "shortcuts", "text-storage", "i18n", "date-picker", "data-table"}, append(append(advancedIDs, uiControlIDs...), []string{"tooltip", "hover-card", "context-menu", "input-otp", "file-tree", "aspect-ratio", "combobox", "command", "direction", "dropdown-menu", "popover", "resizable", "scroll-area", "sheet", "skeleton", "accordion", "alert", "alert-dialog", "badge", "button", "button-group", "calendar", "card", "carousel", "checkbox", "code-block", "collapsible", "dialog", "empty", "field", "form", "native-select", "input", "input-group", "kbd", "label", "pagination", "progress", "radio-group", "select", "separator", "slider", "spinner", "switch", "table", "tabs", "textarea", "toggle", "toggle-group", "typography", "markdown", "icon", "loading", "plugin/bloub", "plugin/borderbeam", "plugin/glass", "plugin/scene3d", "plugin/game", "plugin/terminal", "plugin/omnibrowser", "plugin/motion", "plugin/sqlite", "plugin/dsh-go"}...)...)
 
 func init() {
 	for _, c := range games.Controls {
@@ -35,6 +36,7 @@ func Supported(id string) bool {
 }
 
 type Demo struct {
+	avatars           *playground.Lab
 	motionWide        bool
 	race              *offroad.Race
 	wingsuit          *flight.Game
@@ -280,6 +282,12 @@ func (d *Demo) content() *ui.Element {
 	return ui.Empty("missing", "Not implemented", "This capability remains in the migration audit.")
 }
 func (d *Demo) View() *ui.Element {
+	if d.ID == "plugin/bloub" {
+		if d.avatars == nil {
+			d.avatars = playground.New(false)
+		}
+		return d.avatars.View()
+	}
 	if d.ID == "plugin/motion" {
 		body := d.pluginContent()
 		return ui.Column("root",

@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<defs>
+ <linearGradient id="tile" x1="10%" y1="0%" x2="85%" y2="100%"><stop stop-color="#a086ff"/><stop offset="1" stop-color="#4b2ac6"/></linearGradient>
+ <linearGradient id="cloud" x1="0%" y1="0%" x2="42%" y2="100%"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#e3e0ff"/></linearGradient>
+</defs>
+<rect x="76" y="84" width="872" height="872" rx="196" fill="#221357" opacity=".18"/>
+<rect x="76" y="72" width="872" height="872" rx="196" fill="url(#tile)"/>
+<path d="M347 746a171 171 0 0 1 -54 -333c12 -96 87 -166 193 -166 88 0 150 44 187 126 114 0 186 79 186 184 0 112 -88 189 -197 189Z" fill="#372379" opacity=".22"/>
+<path d="M347 724a171 171 0 0 1 -54 -333c12 -96 87 -166 193 -166 88 0 150 44 187 126 114 0 186 79 186 184 0 112 -88 189 -197 189Z" fill="url(#cloud)"/>
+<g transform="rotate(-10 508 507)" fill="#302460">
+<rect x="388" y="449" width="77" height="151" rx="38.5"/>
+<rect x="567" y="439" width="77" height="128" rx="38.5"/>
+</g>
+<path d="M750 141Q756 226 845 237Q756 244 750 333Q738 244 652 237Q738 226 750 141Z" fill="#ffd85b"/>
+</svg>

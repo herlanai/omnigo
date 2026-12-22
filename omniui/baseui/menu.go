@@ -11,8 +11,10 @@ type MenuItem struct {
 	ID, Label, Shortcut string
 	Disabled, Separator bool
 	Checked             *bool
-	Children            []MenuItem
-	Action              func()
+	// Radio points to the selected sibling ID, shared by the group.
+	Radio    *string
+	Children []MenuItem
+	Action   func()
 }
 type MenuState struct {
 	Open   bool
@@ -56,6 +58,9 @@ func validateMenu(items []MenuItem, depth int) {
 	}
 	validateOptions(menuOptions(items))
 	for _, item := range items {
+		if item.Radio != nil && item.Checked != nil {
+			panic("baseui: menu item cannot be both radio and checkbox")
+		}
 		validateMenu(item.Children, depth+1)
 	}
 }
@@ -95,13 +100,24 @@ func DropdownMenuAnchor(id string, anchor *Element, state *MenuState, items []Me
 		panic("baseui: nil menu state or anchor")
 	}
 	validateMenu(items, 0)
-	copy := *anchor
-	trigger := &copy
+	body := *anchor
+	trigger := &body
+	var navigate func(KeyEvent) bool
+	// A split button uses the entire group for placement, while only its
+	// trailing action opens the menu. Preserve roving toolbar focus.
+	if body.role == "toolbar" && len(body.children) > 0 {
+		last := len(body.children) - 1
+		item := *body.children[last]
+		body.children = append([]*Element(nil), body.children...)
+		trigger = &item
+		body.children[last] = trigger
+		navigate = trigger.onKey
+	}
 	trigger.activate = func() { state.Open = !state.Open; state.Path = nil }
 	trigger.controls = id + "/popup"
 	trigger.expanded = state.Open
 	trigger.OnKey(func(ev KeyEvent) bool {
-		if ev.Key == "Down" || ev.Key == "Up" {
+		if (ev.Key == "Down" || ev.Key == "Up") && (navigate == nil || body.kind != ColumnKind || ev.Alt) {
 			state.Open = true
 			state.Path = nil
 			index := nextOption(menuOptions(items), len(items)-1, 1)
@@ -113,9 +129,9 @@ func DropdownMenuAnchor(id string, anchor *Element, state *MenuState, items []Me
 			}
 			return true
 		}
-		return false
+		return navigate != nil && navigate(ev)
 	})
-	return menuView(id, trigger, state, items)
+	return menuView(id, &body, state, items)
 }
 
 func menuView(id string, trigger *Element, state *MenuState, items []MenuItem) *Element {
@@ -152,6 +168,8 @@ func menuView(id string, trigger *Element, state *MenuState, items []MenuItem) *
 				}
 				if item.Checked != nil {
 					*item.Checked = !*item.Checked
+				} else if item.Radio != nil {
+					*item.Radio = item.ID
 				}
 				closeAll()
 				if item.Action != nil {
@@ -176,6 +194,9 @@ func menuView(id string, trigger *Element, state *MenuState, items []MenuItem) *
 			if item.Checked != nil {
 				row.role = "menuitemcheckbox"
 				row.checked = *item.Checked
+			} else if item.Radio != nil {
+				row.role = "menuitemradio"
+				row.checked = *item.Radio == item.ID
 			}
 			row.OnKey(func(ev KeyEvent) bool {
 				if ev.Key == "Right" && len(item.Children) > 0 {

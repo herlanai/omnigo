@@ -15,6 +15,18 @@ const (
 
 // SurfaceAppearance describes a control shape after resolving its current state.
 type SurfaceAppearance struct {
+	// Selection follows the animated check or switch position. For controls
+	// using AnimateSurface, Pressure follows a press, PointerX is the pointer
+	// position in DIP and Indicator tracks the selected child of a row.
+	Selection, Pressure, PointerX float64
+	Indicator                     Rect
+	// HoverWithin and PressWithin include interactive descendants.
+	HoverWithin bool
+	PressWithin float64
+	// Arrival progresses from 0 to 1 when an animated surface opens or changes.
+	Arrival                     float64
+	First, Disclosure, Expanded bool
+
 	Part                                                                      SurfacePart
 	Kind                                                                      Kind
 	Bounds                                                                    Rect
@@ -22,6 +34,21 @@ type SurfaceAppearance struct {
 	Fill, Border                                                              color.NRGBA
 	Variant                                                                   Variant
 	Hovered, Pressed, Focused, Disabled, ReadOnly, Checked, Selected, Invalid bool
+}
+
+// AnimateSurface opts a custom surface into press transitions, pointer
+// tracking, sliding row selection, overlay entry and validation feedback.
+// Descendant painters pass motion to buttons, fields and overlays.
+// Only paint changes, never hit testing.
+func (e *Element) AnimateSurface(enabled bool) *Element {
+	e.animateSurface = enabled
+	return e
+}
+
+// SurfaceTransition restarts Arrival when key changes across mounts.
+func (e *Element) SurfaceTransition(key string) *Element {
+	e.transitionKey = key
+	return e.AnimateSurface(true)
 }
 
 // SurfacePainter replaces the default paint of individual control shapes.

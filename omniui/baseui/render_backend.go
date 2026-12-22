@@ -42,6 +42,7 @@ type atlasGlyph struct {
 type paintBatch struct {
 	rich        richPaintRun
 	barrierSeen bool
+	snapshots   int
 	glyphs      *[256]atlasGlyph
 	renderer    Renderer
 	dst         *image.RGBA
@@ -147,7 +148,7 @@ func (b *paintBatch) allocate(count int) {
 
 // Arbitrary Go color functions cannot execute on a device. Sample them only
 // over the clipped area; composite the resulting texture in the same GPU pass.
-func (p *Painter) shadeTexture(r Rect, distance func(float64, float64) float64, shade func(float64, float64) color.NRGBA) {
+func (p *Painter) shadeTexture(r Rect, distance func(float64, float64) float64, shade func(float64, float64) color.NRGBA, skip roundedSpan) {
 	if !finite(r.X) || !finite(r.Y) || !finite(r.W) || !finite(r.H) || r.W <= 0 || r.H <= 0 {
 		return
 	}
@@ -157,20 +158,38 @@ func (p *Painter) shadeTexture(r Rect, distance func(float64, float64) float64, 
 		return
 	}
 	rect := image.Rect(int(math.Floor(area.X*scale)), int(math.Floor(area.Y*scale)), int(math.Ceil((area.X+area.W)*scale)), int(math.Ceil((area.Y+area.H)*scale))).Intersect(p.image.Rect)
-	if rect.Empty() {
-		return
+	emit := func(tile image.Rectangle) {
+		if tile.Empty() {
+			return
+		}
+		b := p.batch
+		b.begin()
+		w, h := tile.Dx(), tile.Dy()
+		off := len(b.frame.Atlas)
+		b.allocate(w * h * 4)
+		q := *p
+		q.batch = nil
+		q.image = &image.RGBA{Pix: b.frame.Atlas[off:], Stride: w * 4, Rect: tile}
+		q.rasterSpans(r, distance, shade, skip)
+		box := Rect{float64(tile.Min.X), float64(tile.Min.Y), float64(w), float64(h)}
+		b.add(paintcmd.Command{Kind: paintcmd.Bitmap, Box: physicalBox(box, 1), Clip: physicalClip(box, 1), Offset: off, Stride: w, Rows: h})
 	}
-	b := p.batch
-	b.begin()
-	w, h := rect.Dx(), rect.Dy()
-	off := len(b.frame.Atlas)
-	b.allocate(w * h * 4)
-	q := *p
-	q.batch = nil
-	q.image = &image.RGBA{Pix: b.frame.Atlas[off:], Stride: w * 4, Rect: rect}
-	q.rasterSpans(r, distance, shade, roundedSpan{})
-	box := Rect{float64(rect.Min.X), float64(rect.Min.Y), float64(w), float64(h)}
-	b.add(paintcmd.Command{Kind: paintcmd.Bitmap, Box: physicalBox(box, 1), Clip: physicalClip(box, 1), Offset: off, Stride: w, Rows: h})
+	// Don't reserve a full panel in the atlas for a thin stroke. Between
+	// the corner arcs the entire inner width is clear. Split at whole
+	// pixels so adjacent textures never double-blend fractional clips.
+	if !skip.bounds.Empty() {
+		gap := skip.bounds.Intersect(rect)
+		gap.Min.Y = max(gap.Min.Y, int(math.Ceil(skip.top+skip.radius)))
+		gap.Max.Y = min(gap.Max.Y, int(math.Floor(skip.bottom-skip.radius)))
+		if !gap.Empty() {
+			emit(image.Rect(rect.Min.X, rect.Min.Y, rect.Max.X, gap.Min.Y))
+			emit(image.Rect(rect.Min.X, gap.Min.Y, gap.Min.X, gap.Max.Y))
+			emit(image.Rect(gap.Max.X, gap.Min.Y, rect.Max.X, gap.Max.Y))
+			emit(image.Rect(rect.Min.X, gap.Max.Y, rect.Max.X, rect.Max.Y))
+			return
+		}
+	}
+	emit(rect)
 }
 func (b *paintBatch) bitmap(src image.Image, r, clip Rect, scale, radius float64, avatar bool) {
 	b.begin()

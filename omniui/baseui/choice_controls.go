@@ -232,6 +232,20 @@ type ToolbarItem struct {
 	Action                    func()
 }
 
+// UniformToolbar distributes actions evenly across a row, or stacks
+// full-width actions vertically. Keyboard navigation is shared with Toolbar.
+func UniformToolbar(id, label string, items []ToolbarItem, vertical bool) *Element {
+	e := Toolbar(id, label, items)
+	if vertical {
+		e.kind = ColumnKind
+	} else {
+		for _, b := range e.children {
+			b.Grow(1)
+		}
+	}
+	return e
+}
+
 // Toolbar provides roving keyboard focus for actions and toggles. Automatic
 // width-based overflow and arbitrary embedded widgets are not implemented yet.
 func Toolbar(id, label string, items []ToolbarItem) *Element {

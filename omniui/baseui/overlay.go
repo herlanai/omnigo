@@ -43,6 +43,9 @@ func (s *Surface) relayout() {
 	if len(s.selections) > 0 {
 		defer s.pruneSelections()
 	}
+	if s.press.id != "" {
+		defer s.prunePress()
+	}
 	clear(s.measures)
 	s.touch()
 	s.entries = s.entries[:0]

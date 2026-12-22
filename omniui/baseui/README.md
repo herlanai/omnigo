@@ -57,7 +57,9 @@ image, err := surface.Render()
 - `VirtualTextList` 使用 `VirtualListOptions.Label` 作为单行内容，支持选择、禁用和键盘导航。数据和选项稳定时，`Surface.ScrollVirtualTextList(id, y)` 按逻辑像素滚动，复用仍在视口和预加载范围内的行。数据更新后重新挂载。带子控件的行继续用 `VirtualList`。
 - 宿主可使用 `AppendAccessibility` 复用快照存储。只有同一 Surface 的 `AccessibilityRevision()` 非零且保持不变时才能复用上次快照。存在可独立修改的文本缓冲时返回零。
 
-[Glass](glass/README.md) 是可独立导入的 Go 控件包，提供半透明材质和亮边，能与默认控件共用同一布局。
+[Glass](glass/README.md) 是可独立导入的 Go 控件包。圆角边缘会折射已绘制的背景，滑块和开关的玻璃滑钮会放大轨道。可与默认控件共用同一布局。
+
+自定义 `WithSurfacePainter` 可配合 `AnimateSurface(true)` 读取按压弹簧的 `Pressure`、指针的横坐标 `PointerX` 和横排当前选项的移动矩形 `Indicator`。开关和复选标记的 `Selection` 与内置绘制共用过渡进度。所有几何值使用 DIP。通过 `SurfaceTransition(key)` 可在状态键变化时重新启动 `Arrival`。复合控件可使用 `HoverWithin` 和 `PressWithin` 统一绘制。自定义动画使用 `ObserveFrame` 接收窗口时钟和暂停标记，并以无副作用的 `AnimateWhile` 决定是否继续请求动画帧。滚轮回调 `OnWheel` 返回 false 后，事件可继续交给外层滚动区。若控件将完全覆盖自身内部，可在绘制表面前调用 `Painter.RaisedShadow`，投影会受祖先视口剪裁。
 
 InputGroup 共用外框及 focus-within，内部输入不重复绘制边框，并保留错误和文本域高度。`Separator(id, true)` 提供竖向分隔线；`Button(...).Variant(Link)` 提供透明链接样式和悬停下划线，保留按钮交互与禁用语义。此次全目录复查记录见 [审计](../../docs/compatibility/controls/README.md)。
 
@@ -85,7 +87,7 @@ go run ./examples/baseui-gallery
 
 `RenderScaled(scale, face)` 按物理像素重新光栅化形状和文字；布局、命中测试与无障碍坐标始终为 DIP。支持非整数缩放，限制单帧像素预算。默认字体自动缩放；自定义字体在非 1 倍时必须显式传入对应像素字号的 face，调用方保留其所有权。绘制返回独立图像，不能保留 Painter。
 
-Painter 的 Fill、Stroke 和 Line 使用覆盖率抗锯齿和正确的预乘 alpha 合成。Stroke 不涂覆内部；单条半透明线不再因多次采样叠加而变粗。按钮、输入、复选、单选、开关、滑块和焦点轮廓已调整；输入支持 Placeholder，Field 区分辅助文字与错误文字。
+Painter 的 Fill、Stroke 和 Line 使用覆盖率抗锯齿和正确的预乘 alpha 合成。`Stroke` 不涂覆内部。`Painter.ShadeStroke(r, radius, width, shade)` 在相同的内描边上按输出分辨率着色，回调接收相对矩形的归一化坐标 `u, v`，适合渐变描边和玻璃高光。按钮、输入、复选、单选、开关、滑块和焦点轮廓已调整；输入支持 Placeholder，Field 区分辅助文字与错误文字。
 
 这不是完整 Forma 视觉对齐：字体字重/字号分级、完整尺寸变体、阴影、外扩 focus-visible、RTL、高对比及所有高级组件仍需实现和逐项验证。离屏截图与像素测试不能替代真实屏幕验收。
 

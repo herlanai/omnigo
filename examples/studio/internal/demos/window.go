@@ -3,6 +3,7 @@ package demos
 import (
 	"fmt"
 	"github.com/herlanai/omnigo/demo/wingsuit/flight"
+	"github.com/herlanai/omnigo/examples/bloub/playground"
 	"github.com/herlanai/omnigo/examples/studio/games"
 	"github.com/herlanai/omnigo/examples/studio/games/offroad"
 	ui "github.com/herlanai/omnigo/omniui/baseui"
@@ -81,6 +82,13 @@ func Window(key string, dark bool, services host.WindowServices) (host.ContentWi
 		}
 		d.AppearanceDirty = false
 		return nil
+	}
+	if key == "plugin/bloub" {
+		d.avatars = playground.New(dark)
+		content.Title = "Avatar Lab"
+		content.Width, content.Height = playground.Width, playground.Height
+		content.MinWidth, content.MinHeight = playground.MinWidth, playground.MinHeight
+		content.BeforeRender = d.avatars.BeforeRender
 	}
 	if key == "plugin/terminal" {
 		content.Title, content.Width, content.Height = "Terminal", 900, 600

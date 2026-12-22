@@ -144,3 +144,45 @@ func TestSwitchMirrorsAtBackingScales(t *testing.T) {
 		}
 	}
 }
+
+func TestAnimatedRowIndicatorReversesWithoutMovingChildren(t *testing.T) {
+	s := surface(t)
+	mountTabs := func(value string) {
+		mount(t, s, Column("root", Tabs("tabs", "", value, []Option{
+			{ID: "one", Label: "A"}, {ID: "two", Label: "Another option"},
+		}, nil).AnimateSurface(true)).Padding(7))
+	}
+	current := func() Rect {
+		return s.indicator(s.entries[s.index["tabs"]])
+	}
+	mountTabs("one")
+	first, _ := s.Bounds("tabs/one")
+	last, _ := s.Bounds("tabs/two")
+	if current() != first || s.NeedsAnimation() {
+		t.Fatal("unexpected initial position")
+	}
+	mountTabs("two")
+	if current() != first || !s.NeedsAnimation() {
+		t.Fatal("selection jumped")
+	}
+	if err := s.Advance(selectionDuration / 2); err != nil {
+		t.Fatal(err)
+	}
+	half := current()
+	if half.X != (first.X+last.X)/2 || half.W != (first.W+last.W)/2 {
+		t.Fatalf("halfway position %v, from %v to %v", half, first, last)
+	}
+	if r, _ := s.Bounds("tabs/one"); r != first {
+		t.Fatal("tab hit target moved")
+	}
+	mountTabs("one")
+	if current() != half {
+		t.Fatal("reversing jumped")
+	}
+	if err := s.Advance(2 * selectionDuration); err != nil {
+		t.Fatal(err)
+	}
+	if current() != first || s.NeedsAnimation() {
+		t.Fatal("indicator did not settle")
+	}
+}

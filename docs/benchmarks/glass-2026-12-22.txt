@@ -1,0 +1,80 @@
+baseline
+goos: darwin
+goarch: arm64
+pkg: github.com/herlanai/omnigo/examples/studio/internal/demos
+cpu: Apple M5
+BenchmarkGlassWorkspace/1x-10 	      10	  21302150 ns/op	 6100023 B/op	     116 allocs/op
+BenchmarkGlassWorkspace/2x-10 	      10	  69316112 ns/op	 6099656 B/op	     119 allocs/op
+PASS
+final
+goos: darwin
+goarch: arm64
+pkg: github.com/herlanai/omnigo/examples/studio/internal/demos
+cpu: Apple M5
+BenchmarkGlassWorkspace/1x-10 	      10	   9372250 ns/op	 4130401 B/op	     176 allocs/op
+BenchmarkGlassWorkspace/2x-10 	      10	  14719975 ns/op	 4129272 B/op	     175 allocs/op
+PASS
+final
+goos: darwin
+goarch: arm64
+pkg: github.com/herlanai/omnigo/examples/studio/internal/demos
+cpu: Apple M5
+BenchmarkGlassWorkspace/1x-10 	      10	   8770821 ns/op	 4129286 B/op	     175 allocs/op
+BenchmarkGlassWorkspace/2x-10 	      10	  14914292 ns/op	 4129272 B/op	     175 allocs/op
+PASS
+baseline
+goos: darwin
+goarch: arm64
+pkg: github.com/herlanai/omnigo/examples/studio/internal/demos
+cpu: Apple M5
+BenchmarkGlassWorkspace/1x-10 	      10	  21393367 ns/op	 6099465 B/op	     116 allocs/op
+BenchmarkGlassWorkspace/2x-10 	      10	  69256875 ns/op	 6100224 B/op	     119 allocs/op
+PASS
+baseline
+goos: darwin
+goarch: arm64
+pkg: github.com/herlanai/omnigo/examples/studio/internal/demos
+cpu: Apple M5
+BenchmarkGlassWorkspace/1x-10 	      10	  21630262 ns/op	 6100023 B/op	     116 allocs/op
+BenchmarkGlassWorkspace/2x-10 	      10	  69001196 ns/op	 6099659 B/op	     119 allocs/op
+PASS
+final
+goos: darwin
+goarch: arm64
+pkg: github.com/herlanai/omnigo/examples/studio/internal/demos
+cpu: Apple M5
+BenchmarkGlassWorkspace/1x-10 	      10	   9259867 ns/op	 4129844 B/op	     175 allocs/op
+BenchmarkGlassWorkspace/2x-10 	      10	  14637296 ns/op	 4129284 B/op	     175 allocs/op
+PASS
+final
+goos: darwin
+goarch: arm64
+pkg: github.com/herlanai/omnigo/examples/studio/internal/demos
+cpu: Apple M5
+BenchmarkGlassWorkspace/1x-10 	      10	   8938079 ns/op	 4129855 B/op	     175 allocs/op
+BenchmarkGlassWorkspace/2x-10 	      10	  14916796 ns/op	 4129273 B/op	     175 allocs/op
+PASS
+baseline
+goos: darwin
+goarch: arm64
+pkg: github.com/herlanai/omnigo/examples/studio/internal/demos
+cpu: Apple M5
+BenchmarkGlassWorkspace/1x-10 	      10	  21688167 ns/op	 6100023 B/op	     116 allocs/op
+BenchmarkGlassWorkspace/2x-10 	      10	  69389875 ns/op	 6100215 B/op	     119 allocs/op
+PASS
+baseline
+goos: darwin
+goarch: arm64
+pkg: github.com/herlanai/omnigo/examples/studio/internal/demos
+cpu: Apple M5
+BenchmarkGlassWorkspace/1x-10 	      10	  22206600 ns/op	 6100068 B/op	     117 allocs/op
+BenchmarkGlassWorkspace/2x-10 	      10	  77524442 ns/op	 6099657 B/op	     119 allocs/op
+PASS
+final
+goos: darwin
+goarch: arm64
+pkg: github.com/herlanai/omnigo/examples/studio/internal/demos
+cpu: Apple M5
+BenchmarkGlassWorkspace/1x-10 	      10	   9203162 ns/op	 4129832 B/op	     175 allocs/op
+BenchmarkGlassWorkspace/2x-10 	      10	  14479608 ns/op	 4129272 B/op	     175 allocs/op
+PASS

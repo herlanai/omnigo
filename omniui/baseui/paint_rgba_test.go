@@ -28,3 +28,25 @@ func TestOpaqueRGBAFrameMatchesReference(t *testing.T) {
 		}
 	}
 }
+
+func TestRoundedOpaqueBlitWithOddClippingAndStride(t *testing.T) {
+	frame := image.NewNRGBA(image.Rect(0, 0, 115, 68)).SubImage(image.Rect(3, 5, 104, 57)).(*image.NRGBA)
+	for y := frame.Rect.Min.Y; y < frame.Rect.Max.Y; y++ {
+		for x := frame.Rect.Min.X; x < frame.Rect.Max.X; x++ {
+			frame.SetNRGBA(x, y, color.NRGBA{R: uint8(x), G: uint8(y), B: uint8(x ^ y), A: 255})
+		}
+	}
+	for _, scale := range []float64{1, 1.25, 2, 3} {
+		for _, radius := range []float64{0, 6.5, 26} {
+			paint := func(src image.Image) []byte {
+				dst := image.NewRGBA(image.Rect(0, 0, 300, 180))
+				p := Painter{image: dst, scale: scale, clip: Rect{X: 2.3, Y: 0, W: 89.23, H: 52.75}}
+				p.Image(Rect{X: -1, Y: 1, W: 101, H: 52}, src, radius)
+				return dst.Pix
+			}
+			if !bytes.Equal(paint(frame), paint(struct{ image.Image }{frame})) {
+				t.Fatalf("scale=%g radius=%g", scale, radius)
+			}
+		}
+	}
+}

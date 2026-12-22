@@ -121,6 +121,8 @@ type Element struct {
 
 	surfacePainter                        SurfacePainter
 	surfacePainterDescendants             bool
+	transitionKey                         string
+	animateSurface, reveal                bool
 	decorationOutside                     bool
 	paddingExplicit, gapExplicit          bool
 	inlineLink                            bool
@@ -147,6 +149,7 @@ type Element struct {
 	notifications                         *ToastManager
 	toast                                 *toastRecord
 	onPointer                             func(PointerEvent, Rect, Rect)
+	onWheel                               func(WheelEvent) bool
 	drawer                                *DrawerState
 	wrap                                  bool
 	branch                                bool
@@ -213,6 +216,8 @@ type Element struct {
 func element(id string, k Kind) *Element { return &Element{id: id, kind: k, gap: 8} }
 
 // Wrap enables plain-text line wrapping; it does not perform rich text shaping.
+// ID returns the stable identifier used for input and accessibility.
+func (e *Element) ID() string                   { return e.id }
 func (e *Element) Wrap(v bool) *Element         { e.wrap = v; return e }
 func (e *Element) Width(n float64) *Element     { e.width = n; return e }
 func (e *Element) Height(n float64) *Element    { e.height = n; return e }
@@ -232,6 +237,43 @@ func (e *Element) Label(v string) *Element               { e.label = v; e.explic
 func (e *Element) Description(v string) *Element         { e.description = v; return e }
 func (e *Element) Variant(v Variant) *Element            { e.variant = v; return e }
 func (e *Element) OnKey(fn func(KeyEvent) bool) *Element { e.onKey = fn; return e }
+
+// SpinValue gives a numeric Canvas a value and bounds for accessibility.
+// Its OnKey handler must support Up and Down for adjustment.
+func (e *Element) SpinValue(value, low, high int) *Element {
+	if e.kind != CustomKind || value < low || value > high {
+		panic("baseui: invalid spin value")
+	}
+	e.value, e.min, e.max, e.step = float64(value), float64(low), float64(high), 1
+	return e.Role("spinbutton")
+}
+
+func (e *Element) adjustable() bool {
+	return e.kind == SliderKind || e.kind == CustomKind && e.role == "spinbutton" && e.step == 1 && e.onKey != nil
+}
+
+// OnTextChange observes committed edits including IME, paste and undo.
+// Setting a TextBuffer directly remains under the caller's control.
+func (e *Element) OnTextChange(fn func(string)) *Element {
+	previous := e.onChange
+	if previous == nil {
+		e.onChange = fn
+	} else if fn != nil {
+		e.onChange = func(v string) { previous(v); fn(v) }
+	}
+	return e
+}
+
+// OnBlur runs on the UI goroutine when the control loses focus.
+func (e *Element) OnBlur(fn func()) *Element {
+	previous := e.onBlur
+	if previous == nil {
+		e.onBlur = fn
+	} else if fn != nil {
+		e.onBlur = func() { previous(); fn() }
+	}
+	return e
+}
 
 // OnTextInput receives committed text on focused custom controls. Platform IME
 // preedit is not forwarded; custom composition rendering is not yet supported.
@@ -254,6 +296,14 @@ func (e *Element) FocusInterval(interval time.Duration) *Element {
 }
 
 func (e *Element) Animate(v bool) *Element { e.animated = v; return e }
+
+// AnimateWhile requests frames only while a visible, interactive control
+// needs motion. The predicate must not change state. Use ObserveFrame to
+// advance the state on the Surface clock.
+func (e *Element) AnimateWhile(active func() bool) *Element {
+	e.animating = active
+	return e
+}
 
 // ObserveFrame runs on the owning goroutine after the element's animation
 // clock advances. The observer also sees suspension and unmount. It does not

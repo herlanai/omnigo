@@ -19,19 +19,40 @@ import (
 // Painter is a clipped drawing context, also usable by Go-only extensions.
 // Coordinates are logical pixels; RenderScaled maps them to physical pixels.
 type Painter struct {
-	surface *Surface
-	batch   *paintBatch
-	image   *image.RGBA
-	clip    Rect
-	face    font.Face
-	now     time.Duration
-	theme   Theme
-	scale   float64
-	focused bool
+	surface        *Surface
+	batch          *paintBatch
+	image          *image.RGBA
+	clip           Rect
+	decorationClip Rect
+	face           font.Face
+	now            time.Duration
+	theme          Theme
+	scale          float64
+	focused        bool
+	pointerBlocked bool
 }
 
 // Clip returns the current logical drawing bounds for virtualized custom painting.
 func (p *Painter) Clip() Rect { return p.clip }
+
+// Scale is the number of output pixels per logical pixel for this frame.
+func (p *Painter) Scale() float64 {
+	if p.scale == 0 {
+		return 1
+	}
+	return p.scale
+}
+
+// PointerPosition samples the last known pointer in surface coordinates.
+// It does not capture input, register a listener, or schedule a redraw.
+// Inactive, disabled, read-only and modal-blocked content receives no sample.
+func (p *Painter) PointerPosition() (x, y float64, ok bool) {
+	s := p.surface
+	if s == nil || s.inactive || !s.pointerKnown || p.pointerBlocked {
+		return 0, 0, false
+	}
+	return s.pointerX, s.pointerY, true
+}
 
 // Focused reports whether this control owns focus in an active window.
 func (p *Painter) Focused() bool { return p.focused }
@@ -41,6 +62,7 @@ func (p *Painter) Focused() bool { return p.focused }
 func (p *Painter) Clipped(bounds Rect) *Painter {
 	q := *p
 	q.clip = intersect(p.clip, bounds)
+	q.decorationClip = Rect{}
 	return &q
 }
 
@@ -57,7 +79,7 @@ func (p *Painter) raster(r Rect, c color.NRGBA, distance func(float64, float64) 
 }
 func (p *Painter) rasterShade(r Rect, distance func(float64, float64) float64, shade func(float64, float64) color.NRGBA) {
 	if p.batch != nil {
-		p.shadeTexture(r, distance, shade)
+		p.shadeTexture(r, distance, shade, roundedSpan{})
 		return
 	}
 	p.rasterShadeOutside(r, distance, shade, image.Rectangle{})
@@ -80,8 +102,8 @@ func (p *Painter) rasterSpans(r Rect, distance func(float64, float64) float64, s
 		scale = 1
 	}
 	area := intersect(r.inset(-1/scale), p.clip)
-	xmin, xmax := max(0, int(math.Floor(area.X*scale))), min(p.image.Bounds().Max.X, int(math.Ceil((area.X+area.W)*scale)))
-	ymin, ymax := max(0, int(math.Floor(area.Y*scale))), min(p.image.Bounds().Max.Y, int(math.Ceil((area.Y+area.H)*scale)))
+	xmin, xmax := max(p.image.Rect.Min.X, int(math.Floor(area.X*scale))), min(p.image.Rect.Max.X, int(math.Ceil((area.X+area.W)*scale)))
+	ymin, ymax := max(p.image.Rect.Min.Y, int(math.Floor(area.Y*scale))), min(p.image.Rect.Max.Y, int(math.Ceil((area.Y+area.H)*scale)))
 	clipLeft, clipRight := p.clip.X*scale, (p.clip.X+p.clip.W)*scale
 	clipTop, clipBottom := p.clip.Y*scale, (p.clip.Y+p.clip.H)*scale
 	var seed []byte
@@ -173,16 +195,37 @@ func (p *Painter) Stroke(r Rect, c color.NRGBA, radius, width float64) {
 		p.shape(r, corners(radius), width, c)
 		return
 	}
+	p.stroke(r, radius, width, func(float64, float64) color.NRGBA { return c })
+}
+
+// ShadeStroke draws the same inside border as Stroke, evaluating shade only
+// on covered pixels. u and v are normalized coordinates within r.
+func (p *Painter) ShadeStroke(r Rect, radius, width float64, shade func(u, v float64) color.NRGBA) {
+	if !finite(radius) || !finite(width) || width <= 0 || shade == nil {
+		return
+	}
+	p.stroke(r, radius, width, func(x, y float64) color.NRGBA {
+		return shade(max(0, min(1, (x-r.X)/r.W)), max(0, min(1, (y-r.Y)/r.H)))
+	})
+}
+
+func (p *Painter) stroke(r Rect, radius, width float64, shade func(float64, float64) color.NRGBA) {
 	inner := r.inset(width)
 	skip := p.interior(inner, max(0, radius-width))
-	p.rasterSpans(r, func(x, y float64) float64 {
+	distance := func(x, y float64) float64 {
 		outer := roundedDistance(r, radius, x, y)
 		if inner.W == 0 || inner.H == 0 {
 			return outer
 		}
 		return max(outer, -roundedDistance(inner, max(0, radius-width), x, y))
-	}, func(float64, float64) color.NRGBA { return c }, skip)
+	}
+	if p.batch != nil {
+		p.shadeTexture(r, distance, shade, skip)
+		return
+	}
+	p.rasterSpans(r, distance, shade, skip)
 }
+
 func (p *Painter) Line(x1, y1, x2, y2, width float64, c color.NRGBA) {
 	if !finite(x1) || !finite(y1) || !finite(x2) || !finite(y2) || !finite(width) || width <= 0 {
 		return
@@ -208,6 +251,23 @@ func (p *Painter) Line(x1, y1, x2, y2, width float64, c color.NRGBA) {
 		return math.Hypot(x-x1-along*dx/length, y-y1-along*dy/length) - width/2
 	})
 }
+
+// CenteredText fits one line in bounds using the current control's face.
+func (p *Painter) CenteredText(bounds Rect, text string, c color.NRGBA) {
+	if bounds.W <= 0 || bounds.H <= 0 || text == "" {
+		return
+	}
+	scale := p.scale
+	if scale <= 0 {
+		scale = 1
+	}
+	width := func(s string) float64 { return float64(font.MeasureString(p.face, s)) / 64 / scale }
+	text = fitLabel(text, bounds.W, width)
+	metrics := p.face.Metrics()
+	baseline := bounds.Y + bounds.H/2 + float64(metrics.Ascent-metrics.Descent)/128/scale
+	p.Clipped(bounds).Text(bounds.X+(bounds.W-width(text))/2, baseline, text, c)
+}
+
 func (p *Painter) Text(x, y float64, text string, c color.NRGBA) {
 	scale := p.scale
 	if scale == 0 {
@@ -330,8 +390,21 @@ func (s *Surface) renderScaled(scale float64, suppliedFace font.Face, img *image
 	// A styled face changes only this draw call. Borrow one scratch copy
 	// per render, including when nested renders run inside callbacks.
 	var styled *Surface
+	active := batch
 	for i := 0; i < len(s.entries); i++ {
 		entry := s.entries[i]
+		if len(s.arrivals) > 0 {
+			entry = s.revealEntry(entry)
+		}
+		// Stacked backdrop filters otherwise upload and read back the entire
+		// framebuffer for each control. Finish the stack in the readable image
+		// after repeated snapshots, then submit the result once for presentation.
+		if active != nil && active.snapshots >= 2 {
+			if err := active.flush(); err != nil {
+				return nil, err
+			}
+			active = nil
+		}
 		if batch != nil && !batch.barrierSeen {
 			if batch.rich.end == i && i > 0 {
 				batch.finishRichRun()
@@ -349,11 +422,12 @@ func (s *Surface) renderScaled(scale float64, suppliedFace font.Face, img *image
 			continue
 		}
 		if entry.element.kind == ModalKind && !entry.element.passive {
-			p := Painter{batch: batch, image: img, clip: Rect{W: float64(s.width), H: float64(s.height)}, face: face, now: s.now, theme: s.theme, scale: scale}
+			p := Painter{batch: active, image: img, clip: Rect{W: float64(s.width), H: float64(s.height)}, face: face, now: s.now, theme: s.theme, scale: scale}
 			shade := color.NRGBA{0, 0, 0, 100}
 			if entry.element.backdrop != nil {
 				shade = *entry.element.backdrop
 			}
+			shade.A = uint8(float64(shade.A) * s.arrival(entry.element.id))
 			if err := guarded(func() { p.Fill(p.clip, shade, 0) }); err != nil {
 				return nil, err
 			}
@@ -381,7 +455,7 @@ func (s *Surface) renderScaled(scale float64, suppliedFace font.Face, img *image
 				entryFace = s.rasterFace(key, scale)
 			}
 		}
-		p = Painter{surface: s, batch: batch, image: img, clip: entry.clip, face: entryFace, now: s.now, theme: s.theme, scale: scale, focused: !s.inactive && s.focus == entry.element.id}
+		p = Painter{surface: s, batch: active, image: img, clip: entry.clip, face: entryFace, now: s.now, theme: s.theme, scale: scale, focused: !s.inactive && s.focus == entry.element.id, pointerBlocked: entry.disabled || entry.element.readOnly || !s.inScope(entry)}
 		target := s
 		if metrics := s.elementFace(entry.element); metrics != s.face {
 			if styled == nil {
@@ -396,6 +470,14 @@ func (s *Surface) renderScaled(scale float64, suppliedFace font.Face, img *image
 		}
 	}
 	if batch != nil {
+		if active == nil {
+			if target, ok := renderer.(interface{ DirectWindowActive() bool }); ok && !target.DirectWindowActive() {
+				return img, nil
+			}
+			if err := guarded(batch.begin); err != nil {
+				return nil, err
+			}
+		}
 		if batch.rich.end == len(s.entries) {
 			batch.finishRichRun()
 		}
@@ -458,8 +540,15 @@ func (s *Surface) drawElement(p *Painter, item entry) {
 	}
 	radius := controlRadius(t, e)
 	focusRect, focusRadius := r, radius
+	if e.surfacePainter != nil && item.clip == r {
+		p.decorationClip = item.paintClip
+	}
 	shape := func(part SurfacePart, bounds Rect, radius float64, fill, border color.NRGBA) {
 		if e.surfacePainter != nil && e.surfacePainter(p, SurfaceAppearance{
+			First:      item.parent == "" || len(s.entries[s.index[item.parent]].element.children) == 0 || s.entries[s.index[item.parent]].element.children[0].id == e.id,
+			Disclosure: e.disclosureMark, Expanded: e.expanded,
+			HoverWithin: !item.disabled && s.within(s.hover, e.id), PressWithin: s.pressWithin(e), Arrival: s.arrival(e.id),
+			Selection: s.selectionPosition(e), Pressure: s.pressure(e), PointerX: s.pointerX, Indicator: s.indicator(item),
 			Part: part, Kind: e.kind, Bounds: bounds, Radius: radius, Fill: fill, Border: border,
 			Variant: e.variant, Hovered: !item.disabled && s.hover == e.id,
 			Pressed: !item.disabled && !e.readOnly && s.pressed == e.id,
@@ -504,6 +593,9 @@ func (s *Surface) drawElement(p *Painter, item entry) {
 	}
 	frame := func(fill color.NRGBA) { shape(SurfaceBody, r, radius, fill, border) }
 	label := func(text string, x float64) {
+		if e.kind == BadgeKind {
+			x += (1 - s.arrival(e.id)) * r.W
+		}
 		p.Text(x, r.Y+(r.H-float64(s.face.Metrics().Height.Ceil()))/2+float64(s.face.Metrics().Ascent.Ceil()), text, fg)
 	}
 	if (e.kind == RowKind || e.kind == ColumnKind || e.kind == ScrollKind || e.kind == SplitKind || e.kind == CustomKind || e.kind == TextKind || e.kind == SeparatorKind) && e.surfacePainter != nil {
@@ -740,6 +832,13 @@ func (s *Surface) drawElement(p *Painter, item entry) {
 				p.Line(cx-4, cy, cx-1, cy+3, 1.5, fg)
 				p.Line(cx-1, cy+3, cx+5, cy-4, 1.5, fg)
 			}
+		}
+		if e.role == "menuitemradio" && e.checked {
+			x := r.X + 16
+			if item.rtl {
+				x = r.X + r.W - 16
+			}
+			p.Fill(Rect{x - 3.5, r.Y + r.H/2 - 3.5, 7, 7}, fg, 3.5)
 		}
 		if e.role == "menuitemcheckbox" && e.checked {
 			cx, cy := r.X+16, r.Y+r.H/2

@@ -19,6 +19,8 @@ func contextMenuItems(items []ui.MenuItem, selected *func()) []NativeMenuItem {
 				*selected = func() {
 					if item.Checked != nil {
 						*item.Checked = !*item.Checked
+					} else if item.Radio != nil {
+						*item.Radio = item.ID
 					}
 					if item.Action != nil {
 						item.Action()
@@ -28,6 +30,8 @@ func contextMenuItems(items []ui.MenuItem, selected *func()) []NativeMenuItem {
 		}}
 		if item.Checked != nil {
 			value.Checked = *item.Checked
+		} else if item.Radio != nil {
+			value.Checked = *item.Radio == item.ID
 		}
 		out = append(out, value)
 	}
