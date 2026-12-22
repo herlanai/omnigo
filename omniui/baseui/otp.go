@@ -55,9 +55,12 @@ func (s *Surface) replaceInput(e *Element, text string) {
 			limit = e.otpLength
 		}
 	}
-	before := e.buffer.String()
+	var before string
+	if e.onChange != nil {
+		before = e.buffer.String()
+	}
 	e.buffer.replace(text, limit)
-	if before != e.buffer.String() && e.onChange != nil {
+	if e.onChange != nil && before != e.buffer.String() {
 		e.onChange(e.buffer.String())
 	}
 }
@@ -96,8 +99,8 @@ func (s *Surface) drawOTP(p *Painter, item entry) {
 		if i >= min(anchor, caret) && i < max(anchor, caret) {
 			p.Fill(cell.inset(2), t.Selection, max(0, radius-2))
 		}
-		if i < len(b.text) {
-			text := string(b.text[i])
+		if i < len(b.String()) {
+			text := string(b.String()[i])
 			p.Text(cell.X+(cell.W-s.textWidth(text))/2, baseline, text, fg)
 		}
 		if s.focus == e.id && !item.disabled && i == min(caret, e.otpLength-1) {
@@ -112,9 +115,9 @@ func (s *Surface) drawOTP(p *Painter, item entry) {
 				p.Text(cell.X+4, baseline, b.composition, fg)
 				p.clip = old
 				p.Line(cell.X+4, baseline+2, cell.X+cell.W-4, baseline+2, 1, focus)
-			} else if !e.readOnly && caret < len(b.text)+1 && caret < e.otpLength {
+			} else if !e.readOnly && caret < len(b.String())+1 && caret < e.otpLength {
 				x := cell.X + cell.W/2
-				if caret < len(b.text) {
+				if caret < len(b.String()) {
 					x = cell.X + 4
 				}
 				p.Fill(Rect{x, r.Y + 10, 1, r.H - 20}, focus, 0)
@@ -124,7 +127,7 @@ func (s *Surface) drawOTP(p *Painter, item entry) {
 }
 func (s *Surface) selectOTP(item entry, x float64, extend bool) {
 	b := item.element.buffer
-	caret := min(len(b.text), otpIndex(item.bounds, item.element.otpLength, x))
+	caret := min(len(b.String()), otpIndex(item.bounds, item.element.otpLength, x))
 	anchor := caret
 	if extend {
 		anchor = b.anchor

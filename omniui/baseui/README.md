@@ -30,7 +30,7 @@ err = surface.Mount(build())
 image, err := surface.Render()
 ```
 
-此示例中的 `save` 为应用函数。所有 Surface、TextBuffer 和控件状态由同一 UI goroutine 使用；后台任务应通过已有 `internal/runtime/dispatch` 回到 UI 线程。回调在调用线程同步运行，panic 转为错误。应用必须处理返回错误，状态改变后重建并 Mount；本阶段没有自动响应式订阅。
+此示例中的 `save` 为应用函数。Surface、TextBuffer 和控件状态由同一 UI goroutine 使用。后台任务通过 `env.RunTask` 返回 UI 回调。应用必须处理返回错误。默认在状态改变后重建并 Mount，固定结构可使用 [BindText、BindValue 和 BindDisabled](../../docs/window-state.md) 合并更新。
 
 ## 控件和行为
 
@@ -65,7 +65,7 @@ InputGroup 共用外框及 focus-within，内部输入不重复绘制边框，�
 
 `theme/tokens.json` 仅保存设计数据，由 Go 读取：14 DIP 正文、36 DIP 基础控件高度、16 DIP 基础圆角（按钮/单行输入为胶囊，文本域为 12 DIP）、4 DIP 间距单位，以及参照 golet Forma 的中性明暗语义颜色。错误文字使用更深的浅色主题红色以维持对比度。控件共用边框、焦点、禁用、选中、危险和表单错误表现。没有逐组件独立 CSS。
 
-默认文本对比度测试检查正文、辅助文字、主按钮文字与错误文字。自定义主题不自动保证对比度；颜色可通过返回的 Theme 值覆盖。字体绘制使用 `golang.org/x/image` 的纯 Go 字体栈，所有平台默认嵌入 Inter 4.1，使用真实 400/500/600/700 静态字重；富文本使用同族斜体，代码使用 Go Mono。Inter 的 OFL 许可证随资源与 Studio 分发。Inter 字形覆盖 Latin/Greek/Cyrillic，缺字时延迟使用已安装的系统字体（见下文“系统字体回退”）。没有候选字体时可通过 `NewSurfaceWithFont` 提供字体。复杂文字整形、字素簇导航和完整平台 IME 连接仍待实现。
+默认文本对比度测试检查正文、辅助文字、主按钮文字与错误文字。自定义主题不自动保证对比度；颜色可通过返回的 Theme 值覆盖。字体绘制使用 `golang.org/x/image` 的纯 Go 字体栈，所有平台默认嵌入 Inter 4.1，使用真实 400/500/600/700 静态字重；富文本使用同族斜体，代码使用 Go Mono。Inter 的 OFL 许可证随资源与 Studio 分发。Inter 字形覆盖 Latin/Greek/Cyrillic，缺字时延迟使用已安装的系统字体（见下文“系统字体回退”）。没有候选字体时可通过 `NewSurfaceWithFont` 提供字体。键盘编辑、指针命中和文本折行按字素簇处理。编辑器按视觉方向移动光标、绘制选区并计算原生输入位置。可选的 [typeset](../plugins/typeset) 为段落和编辑器提供 OpenType 整形。复杂嵌套方向与各平台真实 IME 仍需进一步验收。
 
 ## 验证与展示
 
@@ -131,7 +131,7 @@ go run ./examples/studio/cmd/gallery -scale 2
 
 新增的 37 个目录项都有 Go 实现及 Studio 示例；审计状态为 **86 partial / 0 pending**，完整参考对齐仍为 **0**。每项缺口见 `docs/compatibility/controls/status.json` 的 `remaining`。
 
-- `MessageScroller`/`Chat` 使用调用方保存的 `ScrollState`。追加内容仅在原来处于底部时自动跟随；用户上滚后保留位置。`Text.Wrap(true)` 支持纯文本折行，尚非 Unicode 字素/双向排版或 Markdown。
+- `MessageScroller`/`Chat` 使用调用方保存的 `ScrollState`。追加内容仅在原来处于底部时自动跟随；用户上滚后保留位置。`Text.Wrap(true)` 按字素折行。双向段落和 Markdown 分别由可选插件提供。
 - `AIMessage` 明确区分用户/助手动作，streaming 时禁用；所有复制、编辑、重试回调由应用处理。`PromptInputState.Text` 使用 `TextBuffer`，提交为文本、模型、effort、附件元数据的独立快照。控件不自动清空输入，不启动上传/网络；应用回调后更新状态并 Mount。IME preedit 不提交，Shift+Enter 换行。
 - `ModelSelectorState` 同时保存模型、effort 和弹层状态；切换模型时保留被支持的 effort，否则回退首个可用值。`Confirmation` 直到调用方重置前只接收一次决定；问卷校验必填/禁用选项并防重复提交。
 - `Plan`、`Task`、`Queue`、`ChainOfThought`、`Reasoning`、`Tool`、`Terminal`、`Subagent`、`StackTrace`、`TestResults` 和 `Trace` 显示应用提供的数据。终端是只读日志；推理摘要是应用给出的公开文本；均不获取模型内部内容或执行任务。DisclosureState/QueueState/TestResultsState 保持独立展开状态。
@@ -179,7 +179,7 @@ go run ./examples/studio/cmd/gallery -controls chart,model-selector -chart-kind 
 - 日期选择保留时间、时区；时间的小时/分钟方向键循环而不改变日期，支持可选 AM/PM。地区格式、自动跳段仍缺失。
 - 范围滑块提供共同轨道、两个焦点手柄、最近手柄命中、步进和取消恢复。刻度与完整 RTL 尚未完成。
 - 颜色选择提供 HSV 方块、彩色色相轨道、透明度轨道、RGB/RGBA 十六进制和预设色。没有系统颜色面板或广色域管理。
-- Image 接收调用方解码的位图并复制像素，支持 contain/cover/stretch；无隐式读取。Grid 是有限的等宽列布局，不是虚拟网格。
+- Image 接收调用方解码的位图并复制像素，支持 contain/cover/stretch，无隐式读取。Grid 提供有限的等宽列布局。详见 [TrackGrid、SplitButton 与 ShortcutRecorder](../../docs/grid-and-input.md)。
 - EditableText 通过 Enter/F2 或按钮进入编辑，选中文件扩展名前的部分；Enter/Save 提交，Escape/Cancel 恢复。没有延迟重命名、双击或失焦提交。
 - TokenField 支持标签添加/删除和最多 20 个过滤建议；Toolbar 支持单 Tab 停靠点的方向键导航。标签换行、弹层建议、工具栏溢出等仍缺失。
 
@@ -220,16 +220,16 @@ Studio 采用参考的 1040×840 逻辑画布、32 外边距、24 主间距，�
 
 ## 剩余高级控件的初步重写
 
-- `VirtualList` / `GridView`：固定行高、仅构建可见窗口与 overscan、稳定业务键、键盘 Home/End/Page 与二维导航。滚动事件后需要重新构建并 Mount；GridView 的 Width 由宿主提供，变化时重建。可变行高、多选、拖拽、插入锚定仍缺失。
-- `CodeEditor`：Go 语法着色、等宽字体、行号、Tab 缩进、换行继承缩进、上下行导航、查找、文本历史与 IME 组合隔离。Ctrl/Cmd+Tab 离开编辑区。大文件增量存储/布局、补全、折叠、多光标和 LSP 未实现。
-- `RichTextEditor`：独立可编辑样式文档模型，选区粗体/斜体/代码/删除线，文字与格式共同撤销/重做，实时富文本预览。目前为文字编辑加预览，不是完整内联所见即所得块编辑器。
+- `VirtualList` / `GridView`：固定行高、仅构建可见窗口与 overscan、稳定业务键、键盘 Home/End/Page 与二维导航。滚动事件后需要重新构建并 Mount；GridView 的 Width 由宿主提供，变化时重建。变高内容与前插锚定请使用 `VariableList`。多选及拖拽仍由应用管理。
+- `CodeEditor`：Go 语法着色、等宽字体、行号、Tab 缩进、换行继承缩进、上下行导航、查找、文本历史与 IME 组合隔离。Ctrl/Cmd+Tab 离开编辑区。无折行编辑可按需读取可见区并复用语法及括号索引。`SetSelections` 支持跨行多光标编辑，`ApplyEdits` 按快照原子应用修改。可选 [LSP 客户端](../plugins/lsp) 支持增量同步、补全、诊断、跳转、悬停、引用、格式化和显式指定的已打开文档之间的重命名。
+- `RichTextEditor`：独立可编辑样式文档模型，选区粗体/斜体/代码/删除线，文字与格式共同撤销/重做，直接在带样式的正文中排版、选择和输入。样式链接与 HTML 片段可通过 [richclipboard](../plugins/richclipboard) 接入。详见[编辑器接入与验证](../../docs/editor-workspace.md)。
 - `Timeline` / `AnimationTimeline`：显式单调时钟、暂停、seek、延迟、重复、交替、反向和共享播放头补间。`Surface.Advance` 驱动；不可见、停用或卸载后不计入暂停时间，不创建后台 goroutine。标签定位、完整 easing/spring 和 arrival 回调尚未实现。
 - `Video`：独立帧像素所有权、时长播放、暂停/seek/循环、GIF 帧合成以及可取消的 VideoDecoder 加载接口。总解码像素限制 64 MiB。加载应在后台完成，再经 dispatch 交给 UI；当前预解码整个片段，没有音频、流式 decode-ahead 或通用编解码器。
-- `WebView`：只承载明确创建的原生网页视图，其他控件仍由 Go 绘制。宿主实现 NativeWebView，调用 Surface.SyncNativeViews 应用布局和裁切，创建者负责最终释放，Surface 卸载/关闭负责隐藏。Studio macOS arm64 使用 WKWebView；其他平台、完整弹层合成、圆角/变换裁切与 reusable 导航桥仍待补齐。
+- `WebView`：只承载明确创建的原生网页视图，其他控件仍由 Go 绘制。宿主实现 NativeWebView，调用 Surface.SyncNativeViews 应用布局和裁切，创建者负责最终释放，Surface 卸载/关闭负责隐藏。macOS 支持多实例 WKWebView 与矩形弹层遮挡。iOS 可选 mobilekit。桌面其他平台、透明混合、圆角和变换裁切仍待补齐。
 
 新增行为测试见 `rewrite_controls_test.go`。真实 WebKit 加载、JS 读取与卸载验证：`CGO_ENABLED=0 go run ./examples/studio/cmd/webviewcheck`（macOS arm64，会打开一个窗口并自动关闭）。CPU gallery 不冒充原生 WebView 的渲染验证。
 
-编辑器辅助控件另有 `DiffView`（逐行比较、切换视图、还原/撤销）、`GoToLine`（行号定位校验）和 `CompletionMenu`（候选过滤及快照校验插入）。状态由 UI goroutine 持有。完整缺口见迁移审计，语言服务、snippet、差异批注/补丁导入尚未实现。
+编辑器辅助控件另有 `DiffView`（逐行比较、切换视图、还原/撤销）、`GoToLine`（行号定位校验）和 `CompletionMenu`（候选过滤及快照校验插入）。状态由 UI goroutine 持有。语言服务通过可选插件接入。snippet、差异批注和补丁导入尚未实现。
 
 ## 表面层次与栅格加速（2026-11-12）
 
@@ -264,11 +264,11 @@ macOS Go 内容窗口通过 `NSTextInputClient` 处理 marked text、UTF-16 范�
 `Surface.Accessibility` 的父节点与能力信息映射到 macOS 原生对象；按钮操作、
 滑块调整、文本赋值/选择遵循现有控件校验。对象 ID 在挂载之间稳定，卸载后操作
 失效。原生协议探针见 `examples/studio/cmd/inputcheck`。这不代表所有控件已通过
-人工 VoiceOver 导航、朗读和通知验收，Windows UIA/Linux AT-SPI 不在此实现内。
+人工 VoiceOver 导航、朗读和通知验收。Windows UIA 与 Linux AT-SPI 的使用条件和验证结果见[桌面宿主说明](../../omniwindow/host/desktop-integration.md)。
 
 CodeEditor 对 Go 代码维护逐行词法状态，编辑只重新分析受影响区域，跨行注释与
-原始字符串状态收敛后复用后缀。修改时仍拆分/复制行索引，最坏情况下仍需分析
-整个后缀；不是常数时间编辑，也不含语言服务器。
+原始字符串状态收敛后复用后缀。索引按页复用，最坏情况下仍需分析
+整个后缀。独立的 [LSP 客户端](../plugins/lsp) 可连接由应用指定的语言服务器。
 
 树形控件可显式启用缓存：
 

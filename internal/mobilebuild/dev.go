@@ -43,7 +43,7 @@ func Dev(ctx context.Context, o DevOptions) error {
 	if err != nil {
 		return err
 	}
-	device, err := deviceFactory(ctx, o.Target, o.Config)
+	device, err := deviceFactory(ctx, o.Target, o.Config, dir, o.Device)
 	if err != nil {
 		return err
 	}
@@ -100,6 +100,7 @@ var (
 
 // DevOptions configures the mobile dev loop.
 type DevOptions struct {
+	Device string
 	Dir    string
 	Config Config
 	Target Target
@@ -185,13 +186,13 @@ type devDevice interface {
 	Describe() string
 }
 
-func deviceFor(ctx context.Context, t Target, c Config) (devDevice, error) {
+func deviceFor(ctx context.Context, t Target, c Config, dir, request string) (devDevice, error) {
 	switch t.Name {
 	case "ios-simulator":
 		if runtime.GOOS != "darwin" {
 			return nil, errors.New("mobilebuild: iOS Simulator requires macOS and Xcode")
 		}
-		udid, booted, err := pickSimulator(ctx)
+		udid, booted, err := pickSimulator(ctx, request)
 		if err != nil {
 			return nil, err
 		}
@@ -205,11 +206,11 @@ func deviceFor(ctx context.Context, t Target, c Config) (devDevice, error) {
 		}
 		return simulatorDevice{udid: udid, bundleID: c.ID}, nil
 	case "android":
-		serial, err := pickAndroidDevice(ctx)
+		serial, err := pickAndroidDevice(ctx, request)
 		if err != nil {
 			return nil, err
 		}
-		data, err := os.ReadFile(filepath.Join(".", c.Package, "AndroidManifest.xml"))
+		data, err := os.ReadFile(filepath.Join(dir, c.Package, "AndroidManifest.xml"))
 		if err != nil {
 			return nil, fmt.Errorf("mobilebuild: AndroidManifest.xml required beside main.go: %w", err)
 		}
@@ -258,37 +259,29 @@ var simulatorUDID = regexp.MustCompile(`\(([0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-F
 // parseSimulators keeps the order of `xcrun simctl list devices` sections and
 // skips devices under unavailable sections.
 func parseSimulators(list string) (booted, available []string) {
-	section := ""
-	for _, line := range strings.Split(list, "\n") {
-		trimmed := strings.TrimSpace(line)
-		if strings.HasPrefix(trimmed, "--") {
-			section = strings.ToLower(trimmed)
-			continue
-		}
-		match := simulatorUDID.FindStringSubmatch(trimmed)
-		if match == nil {
-			continue
-		}
-		if strings.Contains(section, "unavailable") || strings.Contains(strings.ToLower(trimmed), "unavailable") {
-			continue
-		}
-		if strings.Contains(trimmed, "(Booted)") {
-			booted = append(booted, match[1])
-			continue
-		}
-		if strings.Contains(trimmed, "(Shutdown)") {
-			available = append(available, match[1])
+	for _, d := range simInventory(list) {
+		if d.State == "Booted" {
+			booted = append(booted, d.ID)
+		} else {
+			available = append(available, d.ID)
 		}
 	}
-	return booted, available
+	return
 }
 
-func pickSimulator(ctx context.Context) (udid string, booted bool, err error) {
+func pickSimulator(ctx context.Context, request string) (udid string, booted bool, err error) {
 	list, e := exec.CommandContext(ctx, "xcrun", "simctl", "list", "devices").Output()
 	if e != nil {
 		return "", false, fmt.Errorf("mobilebuild: list simulators: %w", e)
 	}
 	bootedDevices, shutdown := parseSimulators(string(list))
+	if request != "" {
+		if id, e := selectID(request, bootedDevices); e == nil {
+			return id, true, nil
+		}
+		id, e := selectID(request, shutdown)
+		return id, false, e
+	}
 	if len(bootedDevices) > 0 {
 		return bootedDevices[0], true, nil
 	}
@@ -300,22 +293,24 @@ func pickSimulator(ctx context.Context) (udid string, booted bool, err error) {
 
 // parseADBDevices returns serials in the "device" state.
 func parseADBDevices(list string) []string {
-	serials := []string{}
-	for _, line := range strings.Split(list, "\n")[1:] {
-		fields := strings.Fields(strings.TrimSpace(line))
-		if len(fields) == 2 && fields[1] == "device" {
-			serials = append(serials, fields[0])
+	var serials []string
+	for _, d := range adbInventory(list) {
+		if d.State == "device" {
+			serials = append(serials, d.ID)
 		}
 	}
 	return serials
 }
 
-func pickAndroidDevice(ctx context.Context) (string, error) {
+func pickAndroidDevice(ctx context.Context, request string) (string, error) {
 	list, err := exec.CommandContext(ctx, "adb", "devices").Output()
 	if err != nil {
 		return "", fmt.Errorf("mobilebuild: adb devices: %w", err)
 	}
 	serials := parseADBDevices(string(list))
+	if request != "" {
+		return selectID(request, serials)
+	}
 	if len(serials) == 0 {
 		return "", errors.New("mobilebuild: no Android emulator or device; start one and run again")
 	}

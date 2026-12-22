@@ -25,7 +25,7 @@ type CodeEditorState struct {
 	foldRanges                            map[int]int
 	bracketPairs                          []codeBracket
 	structureLanguage                     string
-	structureSource                       string
+	structureSnapshot                     TextSnapshot
 	Replace                               *TextBuffer
 	Text                                  *TextBuffer
 	Scroll                                ScrollState
@@ -33,21 +33,26 @@ type CodeEditorState struct {
 	cache                                 codeEditorCache
 	measuredSnapshot                      TextSnapshot
 	measuredFont                          textFaceKey
+	measuredShape                         uint64
 	measuredLineHeight                    float64
 	measuredComposition                   string
+	measuredAnchor, measuredCaret         int
 	measuredWidth                         float64
 }
 
 // Cached runs are immutable so previously mounted elements retain their snapshot.
 type codeEditorCache struct {
-	valid     bool
-	snapshot  TextSnapshot
-	language  string
-	rows      [][]codeRun
-	lineCount int
-	lines     []string
-	states    []lexicalState
-	lexed     int
+	valid        bool
+	snapshot     TextSnapshot
+	language     string
+	source       string
+	change       *codeLineChange
+	rows         [][]codeRun
+	pages        codeRunPages
+	lineCount    int
+	lines        []string
+	states       []lexicalState
+	first, lexed int // range of lines re-lexed before the old suffix was reusable
 }
 
 func (s *CodeEditorState) prepare(language string) *codeEditorCache {
@@ -55,8 +60,16 @@ func (s *CodeEditorState) prepare(language string) *codeEditorCache {
 	if s.cache.valid && s.cache.language == language && s.cache.snapshot.Same(snapshot) {
 		return &s.cache
 	}
-	s.cache = incrementalCode(s.cache, s.Text.String(), language)
+	old := s.cache
+	if patched, ok := old.patchLine(s.Text, language); ok {
+		s.cache = patched
+	} else {
+		s.cache = incrementalCode(old, s.Text.String(), language)
+	}
 	s.cache.snapshot = snapshot
+	if s.reuseStructure(old) {
+		s.structureSnapshot = snapshot
+	}
 	return &s.cache
 }
 
@@ -82,6 +95,7 @@ type CodeEditorOptions struct {
 	Appearance    *CodeEditorAppearance
 	HideStatus    bool
 	foldState     *CodeEditorState
+	pages         codeRunPages
 	Selections    []CodeSelection
 	Height        float64
 	Language      string
@@ -191,7 +205,13 @@ func CodeEditor(id string, state *CodeEditorState, o CodeEditorOptions) *Element
 	state.structure()
 	_, selectedCaret := state.Text.Selection()
 	state.revealFoldedOffset(state.Text.Snapshot().FromRune(selectedCaret))
+	if len(state.Folded) > 0 {
+		for _, r := range state.Text.extra {
+			state.revealFoldedOffset(state.Text.Snapshot().FromRune(r.Caret))
+		}
+	}
 	o.foldState = state
+	o.pages = cache.pages
 	if o.FontSize == 0 {
 		o.FontSize = 14
 	}
@@ -206,9 +226,12 @@ func CodeEditor(id string, state *CodeEditorState, o CodeEditorOptions) *Element
 			if o.OnTextInput(value) {
 				return
 			}
-			before := state.Text.String()
+			var before string
+			if o.OnChange != nil {
+				before = state.Text.String()
+			}
 			state.Text.Replace(value)
-			if before != state.Text.String() && o.OnChange != nil {
+			if o.OnChange != nil && before != state.Text.String() {
 				o.OnChange(state.Text.String())
 			}
 		})
@@ -217,47 +240,31 @@ func CodeEditor(id string, state *CodeEditorState, o CodeEditorOptions) *Element
 	edit.codeRows = cache.rows
 	edit.captureTab = true
 	fontKey := textFaceKey{family: o.FontFamily, size: o.FontSize, mono: true}
-	virtualSource, _ := codeVirtualDocument(state.Text)
-	if state.measuredFont != fontKey || !state.measuredSnapshot.Same(state.Text.Snapshot()) || state.measuredComposition != state.Text.Composition() {
-		face := codeEditorFace(o, o.FontSize)
-		state.measuredLineHeight = float64(face.Metrics().Height.Ceil()) + 4
-		state.measuredWidth = 0
-		measureFace := &codeMeasureFace{Face: face}
-		previous := state.measuredLines
-		if state.measuredFont != fontKey {
-			previous = nil
-		}
-		widths := make(map[string]codeMeasuredLine, len(previous))
-		for line := range strings.SplitSeq(virtualSource, "\n") {
-			width, ok := widths[line]
-			if !ok {
-				width, ok = previous[line]
-				if !ok {
-					width = codeMeasuredLine{text: strings.Clone(line), width: float64(measureFace.measureString(codeExpanded(line, 0)).Ceil())}
-				}
-				// Clone keys so a reused line cannot retain an obsolete document.
-				widths[width.text] = width
-			}
-			state.measuredWidth = max(state.measuredWidth, width.width)
-		}
-		state.measuredLines = widths
-		state.measuredWidth += inputTextInset(edit) + 16
-		state.measuredFont, state.measuredSnapshot = fontKey, state.Text.Snapshot()
-		state.measuredComposition = state.Text.Composition()
-		face.Close()
+	// Without folding, wrapping or IME, the rope already indexes every
+	// visual line. Avoid building a second full document just to measure it.
+	direct := !o.SoftWrap && len(state.Folded) == 0 && state.Text.Composition() == ""
+	var virtualSource string
+	if !direct {
+		virtualSource, _ = codeVirtualDocument(state.Text)
 	}
+	state.measureDocument(virtualSource, o, fontKey)
 	lineHeight := state.measuredLineHeight
 	if o.LineHeight > 0 {
 		lineHeight = math.Round(o.FontSize * o.LineHeight)
 	}
 	edit.MinHeight(o.Height - 10)
-	layoutWidth := state.measuredWidth
+	measuredWidth := state.measuredWidth + inputTextInset(edit) + 16
+	layoutWidth := measuredWidth
 	edit.measureContent = func(width float64) (float64, float64) {
 		layoutWidth = width
-		// Unwrapped rows use byte offsets only, without glyph metrics.
-		rows := state.visualRows(virtualSource, 1e20, o, nil)
+		var rows []codeVisualLine
+		count := state.Text.Snapshot().LineCount()
+		if !direct {
+			rows = state.visualRows(virtualSource, 1e20, o, nil)
+			count = len(rows)
+		}
 		state.updateCaretViewport(o, edit, rows, width, o.Height, lineHeight)
-		return max(width, state.measuredWidth), max(o.Height-10, float64(len(rows))*lineHeight+20)
+		return max(width, measuredWidth), max(o.Height-10, float64(count)*lineHeight+20)
 	}
 	if o.SoftWrap {
 		edit.width = 0
@@ -276,9 +283,12 @@ func CodeEditor(id string, state *CodeEditorState, o CodeEditorOptions) *Element
 		if o.ReadOnly {
 			return
 		}
-		before := state.Text.String()
+		var before string
+		if o.OnChange != nil {
+			before = state.Text.String()
+		}
 		state.Text.Replace(value)
-		if before != state.Text.String() && o.OnChange != nil {
+		if o.OnChange != nil && before != state.Text.String() {
 			o.OnChange(state.Text.String())
 		}
 	}

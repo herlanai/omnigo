@@ -46,6 +46,7 @@ func runSoftware(ctx context.Context, o Options) error {
 		defer board.Close()
 	}
 	h := &Controller{ctx: ctx, queue: dispatch.New(256)}
+	h.startDialog = h.startDesktopDialog
 	defer h.close()
 	windows := make(map[string]*softwareWindow)
 	var root *nativewindow.Window
@@ -55,15 +56,14 @@ func runSoftware(ctx context.Context, o Options) error {
 	create := func(id string, dark bool) (*softwareWindow, nativewindow.Options, error) {
 		life, cancel := context.WithCancel(ctx)
 		w := &softwareWindow{ctx: life, cancel: cancel, board: board, start: time.Now()}
+		enableDesktopPages(w)
+		w.attachAccess = attachDesktopAccess
 		c, err := o.CreateWindow(id, dark, w.services(h))
 		if err != nil {
 			cancel()
 			return nil, nativewindow.Options{}, err
 		}
 		w.content, err = c.Normalize()
-		if err == nil && c.WebView != nil {
-			err = fmt.Errorf("%w: embedded WebView in Go content", ErrUnsupported)
-		}
 		if err == nil {
 			w.surface, err = ui.NewSurface(w.content.Width, w.content.Height, ui.NewTheme(dark))
 		}

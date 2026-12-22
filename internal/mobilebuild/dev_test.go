@@ -104,7 +104,9 @@ func TestDevLoopRebuildsOnSourceChange(t *testing.T) {
 	device := &recordingDevice{}
 	previousDevice := deviceFactory
 	defer func() { deviceFactory = previousDevice }()
-	deviceFactory = func(ctx context.Context, t Target, c Config) (devDevice, error) { return device, nil }
+	deviceFactory = func(ctx context.Context, t Target, c Config, dir, request string) (devDevice, error) {
+		return device, nil
+	}
 
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
@@ -138,5 +140,31 @@ func TestDevLoopRebuildsOnSourceChange(t *testing.T) {
 	}
 	if got := device.launched[1]; got != device.installed[1] {
 		t.Fatalf("launch followed a stale artifact: %v vs %v", got, device.installed[1])
+	}
+}
+
+func TestDeviceDiscoveryAndExactSelection(t *testing.T) {
+	devices := adbInventory("List of devices attached\nemulator-5560 device model:Pixel_7 transport_id:1\nb offline\nc unauthorized\n")
+	if len(devices) != 3 || devices[0].Name != "Pixel 7" || devices[1].State != "offline" {
+		t.Fatal(devices)
+	}
+	const sims = "-- watchOS 11.0 --\nWatch (00000000-0000-4000-8000-000000000000) (Booted)\n-- iOS 18.2 --\niPhone (01111111-2222-4000-8000-000000000000) (Shutdown)\n"
+	if got := simInventory(sims); len(got) != 1 || got[0].Name != "iPhone" {
+		t.Fatal(got)
+	}
+	ids := parseADBDevices("List of devices attached\na device\nb unauthorized\nc device\n")
+	if _, err := selectID("b", ids); err == nil {
+		t.Fatal("selected unauthorized device")
+	}
+	if id, err := selectID("c", ids); err != nil || id != "c" {
+		t.Fatal(id, err)
+	}
+}
+
+func TestAppleDeviceDiscoveryExcludesSimulators(t *testing.T) {
+	data := []byte(`{"result":{"devices":[{"identifier":"phone","hardwareProperties":{"platform":"iOS"},"connectionProperties":{"tunnelState":"unavailable"}},{"identifier":"sim","hardwareProperties":{"reality":"simulated","platform":"iOS"},"connectionProperties":{"tunnelState":"connected"}}]}}`)
+	got := iosInventory(data)
+	if len(got) != 1 || got[0].ID != "phone" || got[0].State != "unavailable" {
+		t.Fatal(got)
 	}
 }

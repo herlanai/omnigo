@@ -13,5 +13,5 @@ func main() {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	fmt.Println("Native WebView: document loaded, child view attached, hidden on unmount")
+	fmt.Println("Native WebView: two pages, overlay masks, form/scroll restoration, unmount and cancellation passed")
 }

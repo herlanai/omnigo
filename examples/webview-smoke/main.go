@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"flag"
 	"fmt"
 	"github.com/herlanai/omnigo/omniwindow"
 	"github.com/herlanai/omnigo/omniwindow/host"
@@ -16,7 +17,13 @@ import (
 )
 
 func main() {
-	if err := run(); err != nil {
+	titlebar := flag.Bool("titlebar", false, "check live macOS title bar insets and isolated drag bridge")
+	flag.Parse()
+	check := run
+	if *titlebar {
+		check = checkTitleBar
+	}
+	if err := check(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}

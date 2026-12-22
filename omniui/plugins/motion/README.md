@@ -218,3 +218,21 @@ MOTION_FFMPEG="$(command -v ffmpeg)" go test -count=1 ./omniui/plugins/motion/..
 ```
 
 第二条命令在找到 FFmpeg 时额外执行压缩音视频编解码往返测试。完整示例见 [film.go](../../../examples/motion/film/film.go) 和 [命令行入口](../../../examples/motion/main.go)。
+
+## Local MP4 without FFmpeg on macOS
+
+Call `export.NativeVideo(ctx, composition, path, options)` from a worker to
+encode a silent H.264 MP4 with AVFoundation. It respects the existing ordered
+frame renderer and progress callbacks. Only completed output replaces the
+destination. The native encoder may finish draining after cancellation.
+Use `media.NativeFrame(ctx, path, at, maxWidth, maxHeight)` for a still from a
+trusted local movie. It applies the track transform and returns Go-owned RGBA
+pixels. Decoding can block until the OS call returns. Audio muxing, WebM and
+streaming playback still use the existing media paths.
+
+The following opt-in test uses a system encoder, cancels an in-progress export,
+checks publication and reads a known frame back at half a second.
+
+```sh
+OMNIGO_NATIVE_VIDEO_TEST=1 CGO_ENABLED=0 go test ./omniui/plugins/motion/export -run '^TestNativeVideo$' -count=10
+```

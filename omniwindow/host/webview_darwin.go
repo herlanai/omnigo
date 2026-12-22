@@ -16,6 +16,9 @@ import (
 // embeddedWeb owns an NSView clipping container and a WKWebView. It is a child
 // of the Go window's NSImageView; only this dedicated control renders web content.
 type embeddedWeb struct {
+	owner                  *window
+	state                  *ui.WebViewState
+	placement              pagePlacement
 	container, web, parent objc.ID
 	closed                 bool
 	detachUpload           func()
@@ -27,7 +30,12 @@ func newEmbeddedWeb(parent objc.ID) (*embeddedWeb, error) {
 	if _, err := purego.Dlopen("/System/Library/Frameworks/WebKit.framework/WebKit", purego.RTLD_GLOBAL|purego.RTLD_LAZY); err != nil {
 		return nil, err
 	}
-	container := objc.ID(objc.GetClass("NSView")).Send(sel("alloc")).Send(sel("initWithFrame:"), rect{})
+	cls, err := pageContainerClass()
+	if err != nil {
+		return nil, err
+	}
+	container := objc.ID(cls).Send(sel("alloc")).Send(sel("initWithFrame:"), rect{})
+	container.Send(sel("setHidden:"), true)
 	container.Send(sel("setWantsLayer:"), true)
 	container.Send(sel("layer")).Send(sel("setMasksToBounds:"), true)
 	config := objc.ID(objc.GetClass("WKWebViewConfiguration")).Send(sel("new"))
@@ -48,6 +56,7 @@ func newEmbeddedWeb(parent objc.ID) (*embeddedWeb, error) {
 	parent.Send(sel("setWantsLayer:"), true)
 	parent.Send(sel("addSubview:"), container)
 	w := &embeddedWeb{container: container, web: web, parent: parent, detachUpload: detachUpload}
+	pageContainers[container] = w
 	// Local, functional document: no network is needed to verify native input,
 	// DOM events and navigation inside the clipped Go control.
 	return w, nil
@@ -62,15 +71,18 @@ func (w *embeddedWeb) Place(bounds, clip ui.Rect, visible, interactive bool) {
 		return
 	}
 	// A disabled native page is hidden so it cannot intercept native input.
-	w.container.Send(sel("setHidden:"), !visible || !interactive)
 	if !visible || !interactive {
+		if w.placement.interactive {
+			w.yieldFocus()
+		}
+		w.placement = pagePlacement{}
+		w.container.Send(sel("setHidden:"), true)
 		return
 	}
-	w.container.Send(sel("setFrame:"), rect{P: point{X: clip.X, Y: objc.Send[rect](w.parent, sel("bounds")).S.H - clip.Y - clip.H}, S: size{W: clip.W, H: clip.H}})
-	w.web.Send(sel("setFrame:"), rect{P: point{X: bounds.X - clip.X, Y: clip.Y + clip.H - bounds.Y - bounds.H}, S: size{W: bounds.W, H: bounds.H}})
+	w.PlaceWithOverlays(bounds, clip, true, nil)
 }
 func (w *embeddedWeb) Focus() {
-	if !w.closed {
+	if !w.closed && w.placement.interactive {
 		w.parent.Send(sel("window")).Send(sel("makeFirstResponder:"), w.web)
 	}
 }
@@ -79,6 +91,11 @@ func (w *embeddedWeb) Close() {
 		return
 	}
 	w.closed = true
+	if w.owner != nil {
+		delete(w.owner.pages, w)
+		w.owner = nil
+	}
+	delete(pageContainers, w.container)
 	pending := w.pending
 	w.pending = nil
 	w.detachUpload()

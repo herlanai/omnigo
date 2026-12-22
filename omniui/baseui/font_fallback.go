@@ -65,6 +65,8 @@ type fallbackFace struct {
 	initialized bool
 }
 
+var platformFallback func(float64) font.Face
+
 func withSystemFallback(primary font.Face, size float64) font.Face {
 	return &fallbackFace{primary: primary, size: size}
 }
@@ -74,7 +76,9 @@ func (f *fallbackFace) face(r rune) font.Face {
 	}
 	if !f.initialized {
 		f.initialized = true
-		if parsed := systemFallbackFont(); parsed != nil {
+		if platformFallback != nil {
+			f.fallback = platformFallback(f.size)
+		} else if parsed := systemFallbackFont(); parsed != nil {
 			f.fallback, _ = opentype.NewFace(parsed, &opentype.FaceOptions{Size: f.size, DPI: 72, Hinting: font.HintingNone})
 		}
 	}

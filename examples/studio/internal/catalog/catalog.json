@@ -1051,11 +1051,12 @@
     "target": "omniui/baseui"
   },
   {
-    "description": "Go 原生 CommonMark/GFM：阅读排版、提示块、任务复选框、对齐表格、多语言围栏代码高亮、代码换行、应用图片回调、Studio 六种流式重播模式和实时双栏编辑。跨块选择、流式增量解析和完整无障碍尚未完成。",
+    "description": "Go 原生 CommonMark/GFM：阅读排版、提示块、任务复选框、对齐表格、多语言围栏代码高亮、代码换行、应用图片回调、Studio 六种流式重播模式和实时双栏编辑。流式追加复用独立段落、标题和已闭合围栏。跨块选择和完整无障碍仍待补齐。",
     "evidence": [
       "omniui/plugins/markdown/markdown_test.go",
       "examples/studio/internal/demos/markdown_playback_test.go",
-      "omniui/baseui/rich_text_test.go"
+      "omniui/baseui/rich_text_test.go",
+      "omniui/plugins/markdown/stream_test.go"
     ],
     "group": "advanced",
     "id": "markdown",
@@ -1065,7 +1066,7 @@
     "remaining": [
       "Text selection and plain/HTML/Markdown clipboard formats",
       "Inline images and automatic loading, math, mentions, link context menus and automatic anchor routing",
-      "Incremental parsing, streaming syntax healing and reveal animation",
+      "Arbitrary incremental edits, streaming syntax healing and reveal animation",
       "Per-link platform accessibility, complex shaping and full typography theming"
     ],
     "status": "partial",
@@ -1073,10 +1074,12 @@
     "title": "Markdown"
   },
   {
-    "description": "可编辑样式文档：选区格式、文字和格式共同撤销/重做，以及实时 Go 富文本预览。",
+    "description": "选区格式与链接、文字和格式共同撤销及重做，支持实时预览与可选 HTML 片段导入导出。",
     "evidence": [
       "omniui/baseui/rewrite_controls_test.go",
-      "examples/studio/internal/demos/sweep_test.go"
+      "examples/studio/internal/demos/sweep_test.go",
+      "omniui/baseui/rich_editor_test.go",
+      "omniui/plugins/richclipboard/html_test.go"
     ],
     "group": "advanced",
     "id": "richtext-editor",
@@ -1085,7 +1088,7 @@
     "reference": "backend/ui/richtext",
     "remaining": [
       "Full inline WYSIWYG editing; current UI separates source text and styled preview",
-      "Block schema, tables, embeds, lists, links and structured clipboard formats",
+      "Block schema, tables, embeds, lists and native rich clipboard integration",
       "Incremental layout, native IME, accessibility and complex shaping"
     ],
     "status": "partial",
@@ -1354,20 +1357,22 @@
     "title": "FindBar"
   },
   {
-    "description": "Equal-width columns, gaps, incomplete rows and independent child ownership. Remaining: Explicit tracks, spanning, alignment and responsive layout",
+    "description": "Grid supports equal-width columns. TrackGrid adds fixed, fractional and intrinsic tracks, explicit starts, spans, alignment, implicit rows and responsive columns.",
     "evidence": [
-      "omniui/baseui/ui_controls_test.go"
+      "omniui/baseui/ui_controls_test.go",
+      "omniui/baseui/track_grid_test.go"
     ],
     "group": "advanced",
     "id": "grid",
     "implementation": "omniui/baseui/content_controls.go",
     "implemented": [
-      "Equal-width columns, gaps, incomplete rows and independent child ownership"
+      "Equal-width columns, gaps, incomplete rows and independent child ownership",
+      "TrackGrid provides explicit tracks, spanning, per-cell alignment, RTL and responsive layout"
     ],
     "kind": "control",
     "reference": "backend/ui",
     "remaining": [
-      "Explicit tracks, spanning, alignment and responsive layout"
+      "Baseline alignment, percentage cell sizing, automatic margins and incremental track remeasurement"
     ],
     "status": "partial",
     "symbol": "Grid",
@@ -1394,10 +1399,11 @@
     "title": "Virtual grid"
   },
   {
-    "description": "固定行高虚拟列表：仅构建视口与 overscan，支持百万行、键盘选择、滚动和禁用项。",
+    "description": "固定行高 VirtualList 与可变行高 VariableList 支持百万行、按视口构建和键盘选择。变高列表按稳定键恢复前插位置，可选跟随尾部。",
     "evidence": [
       "omniui/baseui/rewrite_controls_test.go",
-      "examples/studio/internal/demos/sweep_test.go"
+      "examples/studio/internal/demos/sweep_test.go",
+      "omniui/baseui/variable_list_test.go"
     ],
     "group": "advanced",
     "id": "virtual-list",
@@ -1405,7 +1411,7 @@
     "kind": "control",
     "reference": "backend/ui/list.go",
     "remaining": [
-      "Variable row height measurement and insertion anchoring",
+      "Application supplies row heights and reverse key lookup, and invalidates offscreen measurements",
       "Multi-selection, drag reorder, sticky section headers and typeahead",
       "Rebuild after scroll events is required; custom children retain state in application"
     ],
@@ -1501,10 +1507,11 @@
     "title": "Lucide / SVG icons"
   },
   {
-    "description": "真实帧播放：像素快照、GIF 合成、解码接口、暂停、seek、循环与隐藏停播，解码后像素预算 64 MiB。",
+    "description": "真实帧播放：像素快照、GIF 合成、解码接口、暂停、seek、循环与隐藏停播，解码后像素预算 64 MiB。独立 Motion 插件可在 macOS 提取单帧和编码静音 MP4。",
     "evidence": [
       "omniui/baseui/rewrite_controls_test.go",
-      "examples/studio/internal/demos/sweep_test.go"
+      "examples/studio/internal/demos/sweep_test.go",
+      "omniui/plugins/motion/export/native_test.go"
     ],
     "group": "advanced",
     "id": "video",
@@ -1542,10 +1549,12 @@
     "title": "WebView"
   },
   {
-    "description": "Go 原生代码编辑器，支持语法着色、缩进、换行、批量切换行注释、选区、撤销及查找替换。",
+    "description": "Go 原生代码编辑器支持语法着色、选区、撤销与查找替换。无折行路径按需读取可见区，复用行索引和括号结构。",
     "evidence": [
       "omniui/baseui/rewrite_controls_test.go",
-      "examples/studio/internal/demos/sweep_test.go"
+      "examples/studio/internal/demos/sweep_test.go",
+      "omniui/baseui/code_structure_incremental_test.go",
+      "omniui/baseui/editor_perf_test.go"
     ],
     "group": "advanced",
     "id": "code-editor",
@@ -1553,8 +1562,8 @@
     "kind": "control",
     "reference": "backend/ui/editor",
     "remaining": [
-      "Avoid full string/line-index materialization on edits; horizontal virtualization for very long lines and full incremental layout",
-      "Multiple cursors, folding, completion, diagnostics and language server integration",
+      "Long-line horizontal virtualization, incremental wrapping and reducing full-string requests from callbacks and native text services",
+      "Complete multi-cursor, folding, completion and diagnostics workflows with a language server",
       "Other language lexers, replace-all, complex shaping and native IME input-source acceptance across platforms"
     ],
     "status": "partial",
@@ -1702,16 +1711,19 @@
     "title": "Data Table"
   },
   {
-    "description": "已实现：Private Unix socket with bounded JSON-line requests；UI dispatch for snapshots, capture and input; explicit lifetime。尚缺：Window enumeration, menu/page automation, settle protocol and CLI; native platform acceptance",
+    "description": "已实现：Private Unix socket with bounded JSON-line requests；UI dispatch for snapshots, capture and input with explicit lifetime；Inspector window registration and targeting, accessible control actions, Go client and omni-inspect CLI。尚缺：Platform menus, WebView page automation, animation settling and cross-platform acceptance",
     "evidence": [
-      "omniui/plugins/automation/automation_test.go"
+      "omniui/plugins/automation/automation_test.go",
+      "omniui/plugins/automation/inspector_test.go",
+      "cmd/omni-inspect/main_test.go"
     ],
     "group": "plugins",
     "id": "plugin/automation",
     "implementation": "omniui/plugins/automation",
     "implemented": [
       "Private Unix socket with bounded JSON-line requests",
-      "UI dispatch for snapshots, capture and input; explicit lifetime"
+      "UI dispatch for snapshots, capture and input with explicit lifetime",
+      "Inspector window registration and targeting, accessible control actions, Go client and omni-inspect CLI"
     ],
     "kind": "plugin",
     "reference": {
@@ -1719,7 +1731,7 @@
       "goFiles": 15
     },
     "remaining": [
-      "Window enumeration, menu/page automation, settle protocol and CLI; native platform acceptance"
+      "Platform menus, WebView page automation, animation settling and cross-platform acceptance"
     ],
     "status": "partial",
     "symbol": "Listen"
@@ -2029,9 +2041,10 @@
     "symbol": "Open"
   },
   {
-    "description": "已实现：Real macOS/Linux PTY child process, IO, resize, cancel and exit cleanup；Bounded VT screen: chunked UTF-8, cursor movement, erase, SGR 16/256/RGB colors, alternate screen and resize；Focusable viewport with bounded scrollback, selection and IME preedit; Studio opens a login shell, resizes its PTY and follows its OSC title。尚缺：Complete grapheme segmentation, VT modes and resize reflow；Search, mouse reporting and advanced keyboard protocols；Windows ConPTY and full-screen terminal app compatibility",
+    "description": "已实现：Real macOS/Linux PTY child process, IO, resize, cancel and exit cleanup；Windows ConPTY input, resize, exit and cancellation verified on Windows 11 ARM with arm64 and emulated amd64 binaries；Bounded VT screen: chunked UTF-8, cursor movement, erase, SGR 16/256/RGB colors, alternate screen and resize；Focusable viewport with bounded scrollback, selection and IME preedit; Studio opens a login shell, resizes its PTY and follows its OSC title。尚缺：Complete grapheme segmentation, VT modes and resize reflow；Search, mouse reporting and advanced keyboard protocols；Native x64 hardware acceptance and full-screen terminal apps",
     "evidence": [
       "omniui/plugins/terminal/pty_unix_test.go",
+      "omniui/plugins/terminal/pty_windows_test.go",
       "omniui/plugins/terminal/screen_test.go"
     ],
     "group": "plugins",
@@ -2039,6 +2052,7 @@
     "implementation": "omniui/plugins/terminal",
     "implemented": [
       "Real macOS/Linux PTY child process, IO, resize, cancel and exit cleanup",
+      "Windows ConPTY input, resize, exit and cancellation verified on Windows 11 ARM with arm64 and emulated amd64 binaries",
       "Bounded VT screen: chunked UTF-8, cursor movement, erase, SGR 16/256/RGB colors, alternate screen and resize",
       "Focusable viewport with bounded scrollback, selection and IME preedit; Studio opens a login shell, resizes its PTY and follows its OSC title"
     ],
@@ -2050,21 +2064,26 @@
     "remaining": [
       "Complete grapheme segmentation, VT modes and resize reflow",
       "Search, mouse reporting and advanced keyboard protocols",
-      "Windows ConPTY and full-screen terminal app compatibility"
+      "Native x64 hardware acceptance and full-screen terminal apps"
     ],
     "status": "partial",
     "symbol": "Start"
   },
   {
-    "description": "已实现：Ed25519 manifest verification and bounded hash-checked artifact staging；Cancellation, progress and failure cleanup。尚缺：Release discovery, version policies/preferences, native update UI/localization, install/rollback/relaunch and platform packaging",
+    "description": "已实现：Ed25519 manifest verification and bounded hash-checked artifact staging；Verified delta reconstruction, single-file and macOS bundle install, restart handshake, rollback and recovery；Cancellation, progress and failure cleanup。尚缺：Release discovery, version policies/preferences, native update UI/localization and target-platform acceptance",
     "evidence": [
-      "omniui/plugins/updater/download_test.go"
+      "omniui/plugins/updater/download_test.go",
+      "omniui/plugins/updater/delta_test.go",
+      "omniui/plugins/updater/install_test.go",
+      "omniui/plugins/updater/bundle_test.go",
+      "omniui/plugins/updater/recovery_test.go"
     ],
     "group": "plugins",
     "id": "plugin/updater",
     "implementation": "omniui/plugins/updater",
     "implemented": [
       "Ed25519 manifest verification and bounded hash-checked artifact staging",
+      "Verified delta reconstruction, single-file and macOS bundle install, restart handshake, rollback and recovery",
       "Cancellation, progress and failure cleanup"
     ],
     "kind": "plugin",
@@ -2073,7 +2092,7 @@
       "goFiles": 16
     },
     "remaining": [
-      "Release discovery, version policies/preferences, native update UI/localization, install/rollback/relaunch and platform packaging"
+      "Release discovery, version policies/preferences, native update UI/localization and target-platform acceptance"
     ],
     "status": "partial",
     "symbol": "Verify"

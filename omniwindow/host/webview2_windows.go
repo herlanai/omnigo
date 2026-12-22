@@ -17,6 +17,7 @@ import (
 	"time"
 	"unsafe"
 
+	"github.com/ebitengine/purego"
 	"github.com/herlanai/omnigo/internal/runtime/dispatch"
 	"github.com/herlanai/omnigo/omniwindow/nativewindow"
 	"golang.org/x/sys/windows"
@@ -32,42 +33,49 @@ var comObjects sync.Map
 
 type comHandler struct {
 	table  *[4]uintptr
+	iid    windows.GUID
 	refs   atomic.Int32
 	pin    runtime.Pinner
-	invoke func(uintptr, uintptr) uintptr
+	invoke func(uintptr, unsafe.Pointer) uintptr
 }
 
-func newCOMHandler(iid string, fn func(uintptr, uintptr) uintptr) *comHandler {
+func newCOMHandler[T any](iid string, fn func(uintptr, *T) uintptr) *comHandler {
 	own, _ := windows.GUIDFromString(iid)
-	unknown, _ := windows.GUIDFromString("{00000000-0000-0000-C000-000000000046}")
-	h := &comHandler{invoke: fn}
+	h := &comHandler{iid: own, invoke: func(a uintptr, b unsafe.Pointer) uintptr { return fn(a, (*T)(b)) }}
 	h.refs.Store(1)
-	h.table = &[4]uintptr{
-		syscall.NewCallback(func(this, iid, out uintptr) uintptr {
-			if out == 0 {
-				return 0x80004003
-			}
-			*(*uintptr)(unsafe.Pointer(out)) = 0
-			if iid == 0 {
-				return 0x80004003
-			}
-			requested := *(*windows.GUID)(unsafe.Pointer(iid))
-			if requested != own && requested != unknown {
-				return 0x80004002
-			}
-			*(*uintptr)(unsafe.Pointer(out)) = this
-			h.refs.Add(1)
-			return 0
-		}),
-		syscall.NewCallback(func(uintptr) uintptr { return uintptr(h.refs.Add(1)) }),
-		syscall.NewCallback(func(uintptr) uintptr { return h.release() }),
-		syscall.NewCallback(func(_, a, b uintptr) uintptr { return h.invoke(a, b) }),
-	}
+	h.table = comHandlerTable()
 	h.pin.Pin(h)
 	h.pin.Pin(h.table)
 	comObjects.Store(h, h)
 	return h
 }
+
+// Windows callback trampolines have process lifetime. Use the COM receiver
+// to find the Go handler rather than creating four permanent slots per script.
+var comHandlerTable = sync.OnceValue(func() *[4]uintptr {
+	unknown, _ := windows.GUIDFromString("{00000000-0000-0000-C000-000000000046}")
+	return &[4]uintptr{
+		syscall.NewCallback(func(this *comHandler, iid *windows.GUID, out **comHandler) uintptr {
+			if out == nil {
+				return 0x80004003
+			}
+			*out = nil
+			if iid == nil {
+				return 0x80004003
+			}
+			if *iid != this.iid && *iid != unknown {
+				return 0x80004002
+			}
+			*out = this
+			this.refs.Add(1)
+			return 0
+		}),
+		syscall.NewCallback(func(h *comHandler) uintptr { return uintptr(h.refs.Add(1)) }),
+		syscall.NewCallback(func(h *comHandler) uintptr { return h.release() }),
+		syscall.NewCallback(func(h *comHandler, a uintptr, b unsafe.Pointer) uintptr { return h.invoke(a, b) }),
+	}
+})
+
 func (h *comHandler) release() uintptr {
 	n := h.refs.Add(-1)
 	if n == 0 {
@@ -77,20 +85,22 @@ func (h *comHandler) release() uintptr {
 	return uintptr(n)
 }
 
+// The largest base WebView2 slot used below is 48. The lifetime of a
+// borrowed interface is managed by COM AddRef and Release.
+type comObject struct{ table *[49]uintptr }
+
 //go:uintptrescapes
-func comCall(object uintptr, slot int, args ...uintptr) error {
-	if object == 0 {
+func comCall(object *comObject, slot int, args ...uintptr) error {
+	if object == nil {
 		return errors.New("host: null COM object")
 	}
-	table := *(*uintptr)(unsafe.Pointer(object))
-	address := *(*uintptr)(unsafe.Pointer(table + uintptr(slot)*unsafe.Sizeof(uintptr(0))))
-	hr, _, _ := syscall.SyscallN(address, append([]uintptr{object}, args...)...)
+	hr, _, _ := syscall.SyscallN(object.table[slot], append([]uintptr{uintptr(unsafe.Pointer(object))}, args...)...)
 	if int32(hr) < 0 {
 		return fmt.Errorf("host: WebView2 HRESULT 0x%08x", uint32(hr))
 	}
 	return nil
 }
-func comString(object uintptr, slot int) (string, error) {
+func comString(object *comObject, slot int) (string, error) {
 	var ptr *uint16
 	if err := comCall(object, slot, uintptr(unsafe.Pointer(&ptr))); err != nil {
 		return "", err
@@ -101,7 +111,7 @@ func comString(object uintptr, slot int) (string, error) {
 	defer ole.NewProc("CoTaskMemFree").Call(uintptr(unsafe.Pointer(ptr)))
 	return windows.UTF16PtrToString(ptr), nil
 }
-func comText(object uintptr, slot int, text string) error {
+func comText(object *comObject, slot int, text string) error {
 	p, e := windows.UTF16PtrFromString(text)
 	if e != nil {
 		return e
@@ -109,6 +119,18 @@ func comText(object uintptr, slot int, text string) error {
 	e = comCall(object, slot, uintptr(unsafe.Pointer(p)))
 	runtime.KeepAlive(p)
 	return e
+}
+
+// RECT is a by-value struct in the COM ABI. It uses different argument
+// registers on Windows arm64 and x64.
+func comBounds(controller *comObject, width, height int32) error {
+	type rect struct{ Left, Top, Right, Bottom int32 }
+	var put func(*comObject, rect) int32
+	purego.RegisterFunc(&put, controller.table[6])
+	if result := put(controller, rect{Right: width, Bottom: height}); result < 0 {
+		return fmt.Errorf("webview2: setting bounds: %08x", uint32(result))
+	}
+	return nil
 }
 
 func runNative(parent context.Context, o Options) error {
@@ -149,21 +171,22 @@ func runNative(parent context.Context, o Options) error {
 	}
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
-	var controller, web uintptr
+	var controller, web *comObject
 	var hostWindow *nativewindow.Window
 	var failure error
 	var initialized, alive bool
 	var handlers []*comHandler
 	pending := map[string]context.CancelFunc{}
 	h := &Controller{queue: dispatch.New(128), ctx: ctx}
+	h.startDialog = h.startDesktopDialog
 	fail := func(e error) {
 		if e != nil && failure == nil {
 			failure = e
 			cancel()
 		}
 	}
-	handler := func(iid string, fn func(uintptr, uintptr) uintptr) *comHandler {
-		v := newCOMHandler(iid, func(a, b uintptr) uintptr {
+	handler := func(iid string, fn func(uintptr, *comObject) uintptr) *comHandler {
+		v := newCOMHandler(iid, func(a uintptr, b *comObject) uintptr {
 			if !alive {
 				return 0
 			}
@@ -172,14 +195,14 @@ func runNative(parent context.Context, o Options) error {
 		handlers = append(handlers, v)
 		return v
 	}
-	subscribe := func(slot int, fn func(uintptr, uintptr) uintptr) error {
+	subscribe := func(slot int, fn func(uintptr, *comObject) uintptr) error {
 		ids := map[int]string{7: "{9ADBE429-F36D-432B-9DDC-F8881FBD76E3}", 44: "{D4C185FE-C81C-4989-97AF-2D3FA7AB5651}", 23: "{15E1C6A3-C72A-4DF3-91D7-D097FBEC6BFD}", 25: "{79E0AEA4-990B-42D9-AA1D-0FCC2E5BC7F1}", 34: "{57213F19-00E6-49FA-8E07-898EA01ECBD2}"}
 		v := handler(ids[slot], fn)
 		var token int64
 		return comCall(web, slot, uintptr(unsafe.Pointer(v)), uintptr(unsafe.Pointer(&token)))
 	}
 	resize := func() error {
-		if controller == 0 {
+		if controller == nil {
 			return nil
 		}
 		var rect [4]int32
@@ -187,7 +210,7 @@ func runNative(parent context.Context, o Options) error {
 		if r == 0 {
 			return errors.New("host: GetClientRect failed")
 		}
-		return comCall(controller, 6, uintptr(unsafe.Pointer(&rect)))
+		return comBounds(controller, rect[2], rect[3])
 	}
 	options := o.Window
 	options.URL = ""
@@ -204,11 +227,11 @@ func runNative(parent context.Context, o Options) error {
 				stop()
 			}
 			h.close()
-			if controller != 0 {
+			if controller != nil {
 				comCall(controller, 24)
 				comCall(controller, 2)
 			}
-			if web != 0 {
+			if web != nil {
 				comCall(web, 2)
 			}
 			for _, v := range handlers {
@@ -227,13 +250,13 @@ func runNative(parent context.Context, o Options) error {
 			}
 			initialized = true
 			h.wake = func() { _, _ = w.Post(ctx, func() error { h.drain(); return nil }) }
-			envHandler := handler("{4E8A3389-C9D8-4BD2-B6B5-124FEE6CC14D}", func(result, environment uintptr) uintptr {
-				if int32(result) < 0 || environment == 0 {
+			envHandler := handler("{4E8A3389-C9D8-4BD2-B6B5-124FEE6CC14D}", func(result uintptr, environment *comObject) uintptr {
+				if int32(result) < 0 || environment == nil {
 					fail(fmt.Errorf("host: WebView2 environment creation failed: %08x", result))
 					return 0
 				}
-				readyHandler := handler("{6C4819F3-C9B7-4260-8127-C9F5BDE7F68C}", func(result, value uintptr) uintptr {
-					if int32(result) < 0 || value == 0 {
+				readyHandler := handler("{6C4819F3-C9B7-4260-8127-C9F5BDE7F68C}", func(result uintptr, value *comObject) uintptr {
+					if int32(result) < 0 || value == nil {
 						fail(fmt.Errorf("host: WebView2 controller creation failed: %08x", result))
 						return 0
 					}
@@ -245,18 +268,21 @@ func runNative(parent context.Context, o Options) error {
 					}
 					fail(resize())
 					fail(comCall(controller, 4, 1))
-					fail(subscribe(7, func(_, args uintptr) uintptr {
+					fail(subscribe(7, func(_ uintptr, args *comObject) uintptr {
 						uri, e := comString(args, 3)
 						if e != nil || !trusted(uri) {
 							comCall(args, 8, 1)
 						}
 						return 0
 					}))
-					fail(subscribe(44, func(_, args uintptr) uintptr { comCall(args, 6, 1); return 0 }))
-					fail(subscribe(23, func(_, args uintptr) uintptr { comCall(args, 7, 2); return 0 }))
-					fail(subscribe(25, func(_, args uintptr) uintptr { fail(errors.New("host: WebView2 browser process failed")); return 0 }))
+					fail(subscribe(44, func(_ uintptr, args *comObject) uintptr { comCall(args, 6, 1); return 0 }))
+					fail(subscribe(23, func(_ uintptr, args *comObject) uintptr { comCall(args, 7, 2); return 0 }))
+					fail(subscribe(25, func(_ uintptr, args *comObject) uintptr {
+						fail(errors.New("host: WebView2 browser process failed"))
+						return 0
+					}))
 					if o.NativeExchange != nil {
-						fail(subscribe(34, func(_, args uintptr) uintptr {
+						fail(subscribe(34, func(_ uintptr, args *comObject) uintptr {
 							source, e := comString(args, 3)
 							if e != nil || !trusted(source) {
 								return 0

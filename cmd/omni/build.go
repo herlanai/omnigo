@@ -4,10 +4,11 @@ import (
 	"context"
 	"flag"
 	"fmt"
-	"github.com/herlanai/omnigo/internal/appbuild"
 	"io"
 	"os"
 	"os/signal"
+
+	"github.com/herlanai/omnigo/internal/appbuild"
 )
 
 func buildApplication(args []string, output io.Writer) error {
@@ -32,19 +33,23 @@ func buildApplication(args []string, output io.Writer) error {
 func packageApplication(args []string, output io.Writer) error {
 	flags := flag.NewFlagSet("package", flag.ContinueOnError)
 	config := flags.String("config", "omnigo.json", "application build and bundle configuration")
+	var opts appbuild.PackageOptions
+	flags.StringVar(&opts.Sign, "sign", "", "macOS Developer ID Application identity (default ad-hoc)")
+	flags.StringVar(&opts.NotaryProfile, "notary-profile", "", "upload signed app and DMG to Apple for notarization using a keychain profile")
+	flags.StringVar(&opts.WindowsCert, "windows-cert", "", "Windows certificate thumbprint for SignTool")
 	if err := parseFlags(flags, args, output); err != nil {
 		return err
 	}
 	if flags.NArg() != 0 {
-		return fmt.Errorf("usage: omni package [-config omnigo.json]")
+		return fmt.Errorf("usage: omni package [-config omnigo.json] [-sign identity [-notary-profile profile] | -windows-cert thumbprint]")
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
-	path, err := appbuild.PackageMac(ctx, *config, output)
+	path, err := appbuild.Package(ctx, *config, opts, output)
 	if err != nil {
 		return err
 	}
-	_, err = fmt.Fprintf(output, "Packaged %s (ad-hoc signed; not notarized)\n", path)
+	_, err = fmt.Fprintf(output, "Packaged %s\n", path)
 	return err
 }
 

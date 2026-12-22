@@ -31,7 +31,7 @@ func runTo(args []string, output io.Writer) error {
 			return &usageError{message: "usage: omni help [command]"}
 		}
 		switch args[1] {
-		case "mobile", "init", "doctor", "keygen", "generate", "build", "package", "dev":
+		case "mobile", "init", "doctor", "keygen", "generate", "build", "package", "dev", "delta":
 			if len(args) != 2 {
 				return &usageError{message: "unexpected help argument"}
 			}
@@ -71,6 +71,8 @@ func runTo(args []string, output io.Writer) error {
 		return generate(args[1:], output)
 	case "keygen":
 		return keygen(args[1:], output)
+	case "delta":
+		return deltaCommand(args[1:], output)
 	case "doctor":
 		return doctorTo(args[1:], output, localEnvironmentProbe())
 	case "init":
@@ -80,6 +82,7 @@ func runTo(args []string, output io.Writer) error {
 
 	flags := flag.NewFlagSet("init", flag.ContinueOnError)
 	framework := flags.String("framework", "", "local OmniGo checkout")
+	pin := flags.String("framework-version", "", "pin an exact Go module version instead of --framework")
 	module := flags.String("module", "example.com/apps", "new Go module path")
 	kind := flags.String("template", "go", "project template: go, webview, browser, mobile")
 	name := flags.String("name", "My App", "desktop application display name")
@@ -90,7 +93,7 @@ func runTo(args []string, output io.Writer) error {
 	if flags.NArg() != 1 {
 		return fmt.Errorf("init requires exactly one new destination directory")
 	}
-	if err := scaffold.CreateProject(flags.Arg(0), *module, *framework, *kind, *name, *bundleID); err != nil {
+	if err := scaffold.CreateProjectAt(flags.Arg(0), *module, *framework, *pin, *kind, *name, *bundleID); err != nil {
 		return err
 	}
 	commands := "doctor, dev, build and distribution"

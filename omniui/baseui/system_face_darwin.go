@@ -50,6 +50,14 @@ var nativeFontAPI struct {
 
 type fontRange struct{ Start, Length int64 }
 
+func init() {
+	if runtime.GOOS == "ios" {
+		platformFallback = func(size float64) font.Face {
+			return platformSystemFace("system-ui", 400, size)
+		}
+	}
+}
+
 func loadNativeFontAPI() {
 	nativeFontAPI.once.Do(func() {
 		defer func() {
@@ -57,7 +65,11 @@ func loadNativeFontAPI() {
 				nativeFontAPI.ready = false
 			}
 		}()
-		_, err := purego.Dlopen("/System/Library/Frameworks/AppKit.framework/AppKit", purego.RTLD_NOW|purego.RTLD_GLOBAL)
+		framework := "AppKit"
+		if runtime.GOOS == "ios" {
+			framework = "UIKit"
+		}
+		_, err := purego.Dlopen("/System/Library/Frameworks/"+framework+".framework/"+framework, purego.RTLD_NOW|purego.RTLD_GLOBAL)
 		if err != nil {
 			return
 		}
@@ -167,7 +179,11 @@ func platformSystemFace(family string, weight int, size float64) font.Face {
 	if family == "system-monospace" {
 		selector = "monospacedSystemFontOfSize:weight:"
 	}
-	ref := uintptr(objc.ID(objc.GetClass("NSFont")).Send(objc.RegisterName(selector), size, value))
+	class := "NSFont"
+	if runtime.GOOS == "ios" {
+		class = "UIFont"
+	}
+	ref := uintptr(objc.ID(objc.GetClass(class)).Send(objc.RegisterName(selector), size, value))
 	if ref == 0 {
 		return nil
 	}
@@ -334,14 +350,18 @@ func (f *coreTextFace) Glyph(dot fixed.Point26_6, r rune) (image.Rectangle, imag
 		}
 		nativeFontAPI.antialias(ctx, true)
 		nativeFontAPI.smoothing(ctx, false)
-		nativeFontAPI.fill(ctx, 1, 1, 1, 1)
+		nativeFontAPI.fill(ctx, 0, 0, 0, 1)
 		point := fontPoint{fx - float64(left), float64(h) - (fy - float64(top))}
 		nativeFontAPI.draw(g.face, &g.glyph, &point, 1, ctx)
 		nativeFontAPI.contextRelease(ctx)
 		mask := image.NewAlpha(image.Rect(0, 0, w, h))
 		for y := 0; y < h; y++ {
 			for x := 0; x < w; x++ {
-				mask.Pix[y*mask.Stride+x] = pixels[(y*w+x)*4+3]
+				p := pixels[(y*w+x)*4:]
+				// Color glyphs can have a solid silhouette. Preserve their
+				// internal contrast in the foreground-tinted alpha mask.
+				luma := (77*int(p[0]) + 150*int(p[1]) + 29*int(p[2])) >> 8
+				mask.Pix[y*mask.Stride+x] = byte(max(0, int(p[3])-luma*4/5))
 			}
 		}
 		cached = nativeMask{mask, image.Pt(left, top)}

@@ -167,6 +167,40 @@ func TestMetalDrawableDamage(t *testing.T) {
 			t.Fatal("pending command after readback")
 		}
 	}
+	// Multiple, overlapping lenses must stay resident even when the final
+	// destination has no CPU pixels. Map only the test's completed output.
+	pane, tick := materialScene(t, 96, 64, "Layers")
+	for i := range 3 {
+		*tick = i
+		pane.SetRenderer(nil)
+		want, err := pane.Render()
+		if err != nil {
+			t.Fatal(err)
+		}
+		pane.SetRenderer(d)
+		direct, err := d.WithMetalLayer(uintptr(layer), func() error {
+			img, err := pane.RenderWindow(1)
+			if img != nil {
+				t.Error("unnecessary CPU target for glass")
+			}
+			return err
+		})
+		if err != nil || !direct || m.scene.handle == 0 {
+			t.Fatalf("glass pass %d direct=%v err=%v", i, direct, err)
+		}
+		if err := m.drain(); err != nil {
+			t.Fatal(err)
+		}
+		mapped := unsafe.Slice((*byte)(objc.Send[unsafe.Pointer](m.output.handle, sel("contents"))), 96*64*4)
+		copy(dst.Pix, mapped)
+		compareMaterial(t, "CAMetalLayer", 1, dst, want)
+		if i == 1 {
+			d.Trim()
+			if m.scene.handle != 0 || m.output.handle != 0 {
+				t.Fatal("backdrop retained after Trim")
+			}
+		}
+	}
 }
 
 func TestMetalInputSlotReuse(t *testing.T) {

@@ -69,64 +69,79 @@ func codeTextWidth(metrics *Surface, text string) float64 {
 type codeVisualLine struct {
 	Start, End, Line int
 	Continued        bool
+	levels           string
 }
 
 // Visual rows retain byte offsets into the unchanged source. Wrapping never
 // inserts line breaks into the document or its undo history.
 func codeVisualLines(source string, width float64, face font.Face) []codeVisualLine {
+	return layoutCodeRows(nil, source, width, face, "", 0)
+}
+
+func (b *TextBuffer) wrappedCode(source string, width float64, face font.Face, family string, size float64) []codeVisualLine {
+	return layoutCodeRows(b, source, width, face, family, size)
+}
+
+func layoutCodeRows(b *TextBuffer, source string, width float64, face font.Face, family string, size float64) []codeVisualLine {
 	result := make([]codeVisualLine, 0, strings.Count(source, "\n")+1)
 	start, line := 0, 0
-	for start <= len(source) {
-		end := strings.IndexByte(source[start:], '\n')
-		if end < 0 {
-			end = len(source)
-		} else {
-			end += start
-		}
-		if width >= 1e20 {
+	for raw := range strings.SplitSeq(source, "\n") {
+		end := start + len(raw)
+		switch {
+		case width >= 1e20:
 			result = append(result, codeVisualLine{Start: start, End: end, Line: line})
-			if end == len(source) {
-				break
-			}
-			start = end + 1
-			line++
-			continue
-		}
-		segment, advance, continued := start, 0.0, false
-		column := 0
-		for at := start; at < end; {
-			r, n := utf8.DecodeRuneInString(source[at:end])
-			a, _ := face.GlyphAdvance(r)
-			step := float64(a) / 64
-			columns := 1
-			if r == '\t' {
-				columns = 4 - column%4
-				space, _ := face.GlyphAdvance(' ')
-				step = float64(space) / 64 * float64(columns)
-			}
-			if at > segment && advance+step > width {
-				result = append(result, codeVisualLine{segment, at, line, continued})
-				segment = at
-				advance = 0
-				continued = true
-				column = 0
-				if r == '\t' {
-					columns = 4
-					space, _ := face.GlyphAdvance(' ')
-					step = float64(space) / 64 * 4
-				}
-			}
-			advance += step
-			column += columns
-			at += n
-		}
-		result = append(result, codeVisualLine{segment, end, line, continued})
-		if end == len(source) {
-			break
+		case b != nil && (b.shaper != nil || b.paragraphDirection == RightToLeft || editorBidi(raw)):
+			l := b.visualLine(editorLineKey{text: raw, family: family, size: size, code: true}, face, nil)
+			l.wrap(raw, width, func(a, z, _ int, levels string) {
+				result = append(result, codeVisualLine{Start: start + a, End: start + z, Line: line, Continued: a > 0, levels: levels})
+			})
+		default:
+			result = appendPlainCodeRows(result, source, start, end, line, width, face)
 		}
 		start = end + 1
 		line++
 	}
+	return result
+}
+
+func appendPlainCodeRows(result []codeVisualLine, source string, start, end, line int, width float64, face font.Face) []codeVisualLine {
+	segment, advance, continued := start, 0.0, false
+	column := 0
+	ends := clusterEnds(source[start:end])
+	for at, cluster := start, 0; at < end; cluster++ {
+		next := at + 1
+		if ends != nil {
+			next = start + ends[cluster]
+		}
+		step, columns := 0.0, 0
+		if source[at] == '\t' {
+			columns = 4 - column%4
+			space, _ := face.GlyphAdvance(' ')
+			step = float64(space) / 64 * float64(columns)
+		} else {
+			for _, r := range source[at:next] {
+				a, _ := face.GlyphAdvance(r)
+				step += float64(a) / 64
+				columns++
+			}
+		}
+		if at > segment && advance+step > width {
+			result = append(result, codeVisualLine{Start: segment, End: at, Line: line, Continued: continued})
+			segment = at
+			advance = 0
+			continued = true
+			column = 0
+			if source[at] == '\t' {
+				columns = 4
+				space, _ := face.GlyphAdvance(' ')
+				step = float64(space) / 64 * 4
+			}
+		}
+		advance += step
+		column += columns
+		at = next
+	}
+	result = append(result, codeVisualLine{Start: segment, End: end, Line: line, Continued: continued})
 	return result
 }
 
@@ -238,6 +253,7 @@ func codeRowsAt(e *Element, source string, width float64, metrics *Surface) []co
 		if state := e.codeConfig.foldState; state != nil {
 			return state.visualRows(source, wrapWidth, *e.codeConfig, metrics.face)
 		}
+		return e.buffer.wrappedCode(source, wrapWidth, metrics.face, e.codeConfig.FontFamily, e.codeConfig.FontSize)
 	}
 	return codeVisualLines(source, wrapWidth, metrics.face)
 }
@@ -250,7 +266,12 @@ func codeRowForOffset(rows []codeVisualLine, offset int) int {
 func (s *Surface) drawConfiguredCode(p *Painter, item entry) {
 	e, r := item.element, item.bounds
 	b := e.buffer
-	source := b.String()
+	state := e.codeConfig.foldState
+	direct := !e.codeConfig.SoftWrap && (state == nil || len(state.Folded) == 0) && b.Composition() == ""
+	var source string
+	if !direct {
+		source = b.String()
+	}
 	a, c := b.Selection()
 	anchor, caret := b.document.FromRune(a), b.document.FromRune(c)
 	markedStart, markedEnd := -1, -1
@@ -262,7 +283,10 @@ func (s *Surface) drawConfiguredCode(p *Painter, item entry) {
 		}
 	}
 	metrics := s.textSurface(e)
-	rows := codeRowsAt(e, source, r.W, metrics)
+	var rows []codeVisualLine
+	if !direct {
+		rows = codeRowsAt(e, source, r.W, metrics)
+	}
 	height := codeLineHeight(e, metrics)
 	inset := inputTextInset(e)
 	appearance := CodeEditorAppearance{Background: s.theme.Background, Text: s.theme.Text, LineNumber: s.theme.MutedText, ActiveLineNumber: s.theme.Text, Selection: s.theme.Selection, InactiveSelection: s.theme.Selection, Cursor: s.theme.Focus, MatchingBracket: s.theme.Focus, IndentGuide: s.theme.Border}
@@ -277,15 +301,50 @@ func (s *Surface) drawConfiguredCode(p *Painter, item entry) {
 		selectionColor = appearance.InactiveSelection
 	}
 	first := max(0, int((p.clip.Y-r.Y-top)/height)-1)
-	last := min(len(rows), int((p.clip.Y+p.clip.H-r.Y-top)/height)+2)
-	current := codeRowForOffset(rows, caret)
-	state := e.codeConfig.foldState
+	last := int((p.clip.Y+p.clip.H-r.Y-top)/height) + 2
+	offset := 0
+	if direct {
+		// The unwrapped viewport is a contiguous byte interval of the rope.
+		// Rebase all selection and diagnostic positions to the same window.
+		last = min(last, b.document.LineCount())
+		if first >= last {
+			return
+		}
+		offset = b.document.LineStart(first)
+		source = b.document.Slice(offset, b.document.LineStart(last))
+		anchor -= offset
+		caret -= offset
+	} else {
+		last = min(last, len(rows))
+	}
+	rowAt := func(at int) int {
+		if direct {
+			return b.document.LineOf(at + offset)
+		}
+		return codeCaretRow(rows, at, b)
+	}
+	current := rowAt(caret)
 	pairA, pairB := -1, -1
+	selections := e.codeConfig.Selections
+	if len(b.extra) > 0 {
+		if len(selections) == 0 {
+			selections = b.extra
+		} else {
+			selections = append(selections[:len(selections):len(selections)], b.extra...)
+		}
+	}
 	if state != nil && markedStart < 0 {
 		pairA, pairB = state.matchingBrackets()
+		pairA -= offset
+		pairB -= offset
 	}
 	for row := first; row < last; row++ {
-		visual := rows[row]
+		var visual codeVisualLine
+		if direct {
+			visual = codeVisualLine{Line: row, Start: b.document.LineStart(row) - offset, End: b.document.LineEnd(row) - offset}
+		} else {
+			visual = rows[row]
+		}
 		y := r.Y + top + float64(row)*height
 		baseline := y + (height-float64((metrics.face.Metrics().Ascent+metrics.face.Metrics().Descent).Ceil()))/2 + float64(metrics.face.Metrics().Ascent.Ceil())
 		if row == current && e.codeConfig.ActiveLine.A != 0 {
@@ -310,32 +369,6 @@ func (s *Surface) drawConfiguredCode(p *Painter, item entry) {
 			gx := r.X + inset + float64(col)*unit
 			p.Fill(Rect{gx, y, 1, height}, appearance.IndentGuide, 0)
 		}
-		for _, at := range []int{pairA, pairB} {
-			if at >= visual.Start && at < visual.End {
-				_, n := utf8.DecodeRuneInString(source[at:])
-				gx := r.X + inset + codeTextWidth(metrics, source[visual.Start:at])
-				gw := codeTextWidth(metrics, source[at:at+n])
-				p.Fill(Rect{gx, y, max(1, gw), height}, blend(appearance.MatchingBracket, appearance.Background, .9), 0)
-				p.Stroke(Rect{gx, y, max(1, gw), height}, appearance.MatchingBracket, 0, 1)
-			}
-		}
-		lo, hi := max(min(anchor, caret), visual.Start), min(max(anchor, caret), visual.End)
-		if hi > lo {
-			left := r.X + inset + codeTextWidth(metrics, source[visual.Start:lo])
-			right := r.X + inset + codeTextWidth(metrics, source[visual.Start:hi])
-			p.Fill(Rect{left, y, right - left, height}, selectionColor, 0)
-		}
-		if markedStart < 0 {
-			for _, selection := range e.codeConfig.Selections {
-				a, z := b.document.FromRune(selection.Anchor), b.document.FromRune(selection.Caret)
-				lo, hi := max(min(a, z), visual.Start), min(max(a, z), visual.End)
-				if hi > lo {
-					left := r.X + inset + codeTextWidth(metrics, source[visual.Start:lo])
-					right := r.X + inset + codeTextWidth(metrics, source[visual.Start:hi])
-					p.Fill(Rect{left, y, right - left, height}, selectionColor, 0)
-				}
-			}
-		}
 		if !visual.Continued {
 			number := strconv.Itoa(visual.Line + 1)
 			numberColor := appearance.LineNumber
@@ -355,11 +388,42 @@ func (s *Surface) drawConfiguredCode(p *Painter, item entry) {
 				}
 			}
 		}
+		if text := source[visual.Start:visual.End]; visual.levels != "" || editorSpecial(e, text) {
+			line := metrics.editorFragment(e, text, visual.levels)
+			s.drawVisualCode(p, item, line, source, visual, offset, physicalStart, anchor, caret, markedStart, markedEnd, pairA, pairB, r.X+inset, y, height, baseline, row == current, appearance, selectionColor, selections)
+			continue
+		}
+		for _, at := range []int{pairA, pairB} {
+			if at >= visual.Start && at < visual.End {
+				_, n := utf8.DecodeRuneInString(source[at:])
+				gx := r.X + inset + codeTextWidth(metrics, source[visual.Start:at])
+				gw := codeTextWidth(metrics, source[at:at+n])
+				p.Fill(Rect{gx, y, max(1, gw), height}, blend(appearance.MatchingBracket, appearance.Background, .9), 0)
+				p.Stroke(Rect{gx, y, max(1, gw), height}, appearance.MatchingBracket, 0, 1)
+			}
+		}
+		lo, hi := max(min(anchor, caret), visual.Start), min(max(anchor, caret), visual.End)
+		if hi > lo {
+			left := r.X + inset + codeTextWidth(metrics, source[visual.Start:lo])
+			right := r.X + inset + codeTextWidth(metrics, source[visual.Start:hi])
+			p.Fill(Rect{left, y, right - left, height}, selectionColor, 0)
+		}
+		if markedStart < 0 {
+			for _, selection := range selections {
+				a, z := b.document.FromRune(selection.Anchor)-offset, b.document.FromRune(selection.Caret)-offset
+				lo, hi := max(min(a, z), visual.Start), min(max(a, z), visual.End)
+				if hi > lo {
+					left := r.X + inset + codeTextWidth(metrics, source[visual.Start:lo])
+					right := r.X + inset + codeTextWidth(metrics, source[visual.Start:hi])
+					p.Fill(Rect{left, y, right - left, height}, selectionColor, 0)
+				}
+			}
+		}
 		x := r.X + inset
 		if markedStart < 0 && visual.Line < len(e.codeRows) {
 			physical := physicalStart
 			advance := codeAdvance{face: metrics.face}
-			for _, run := range e.codeRows[visual.Line] {
+			for _, run := range e.codeConfig.pages.row(e.codeRows, visual.Line) {
 				if physical >= visual.End || x > p.clip.X+p.clip.W+e.fontSize {
 					break
 				}
@@ -398,7 +462,7 @@ func (s *Surface) drawConfiguredCode(p *Painter, item entry) {
 		}
 		if markedStart < 0 {
 			for _, diagnostic := range e.codeConfig.Diagnostics {
-				start, end := b.document.FromRune(diagnostic.Start), b.document.FromRune(diagnostic.End)
+				start, end := b.document.FromRune(diagnostic.Start)-offset, b.document.FromRune(diagnostic.End)-offset
 				lo, hi := max(start, visual.Start), min(end, visual.End)
 				if hi < lo || start > visual.End || end < visual.Start {
 					continue
@@ -437,9 +501,9 @@ func (s *Surface) drawConfiguredCode(p *Painter, item entry) {
 			}
 		}
 		if s.focus == e.id && markedStart < 0 {
-			for _, selection := range e.codeConfig.Selections {
-				caret := b.document.FromRune(selection.Caret)
-				if codeRowForOffset(rows, caret) == row {
+			for _, selection := range selections {
+				caret := b.document.FromRune(selection.Caret) - offset
+				if rowAt(caret) == row {
 					cx := r.X + inset + codeTextWidth(metrics, source[visual.Start:max(visual.Start, min(caret, visual.End))])
 					p.Fill(Rect{cx, y, 1, height}, appearance.Cursor, 0)
 				}

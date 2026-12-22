@@ -14,9 +14,28 @@ import (
 type Content struct {
 	View  func() *ui.Element
 	Close func()
+	// InitialFocus requests keyboard focus once, after the first mount.
+	InitialFocus string
+}
+
+// Viewport describes the usable area and native safe insets in logical points.
+type Viewport struct {
+	Width, Height                   int
+	Scale, Top, Right, Bottom, Left float64
+}
+
+// GPUInfo is reported by the active GLES driver. Emulators and simulators can
+// expose software drivers, so this alone does not establish hardware acceleration.
+type GPUInfo struct {
+	Vendor, Renderer, Version string
+	MaxTextureSize            int
 }
 
 type Options struct {
+	// OnGPU reports each newly created native context on the UI goroutine.
+	OnGPU func(GPUInfo)
+	// OnViewport runs before mounting a new size on the UI event goroutine.
+	OnViewport func(Viewport)
 	// Create runs once on the UI event goroutine. Keep application state here.
 	Create func() Content
 	Dark   bool
@@ -29,6 +48,7 @@ type Options struct {
 // canvas is owned by the native event goroutine. It survives GPU context loss;
 // platform textures do not. Every state mutation passes through this owner.
 type canvas struct {
+	frame          *image.RGBA // reused until resize or background, only consumed on the UI goroutine
 	content        Content
 	surface        *ui.Surface
 	dark           bool
@@ -59,7 +79,8 @@ func (c *canvas) resize(w, h int, scale float64) error {
 	if w < 1 || h < 1 || w > 8192 || h > 8192 || math.IsNaN(scale) || math.IsInf(scale, 0) || scale <= 0 || scale > 8 || math.Ceil(float64(w)*scale)*math.Ceil(float64(h)*scale) > 16_000_000 {
 		return errors.New("mobile: invalid viewport or pixel budget exceeded")
 	}
-	if c.surface == nil {
+	first := c.surface == nil
+	if first {
 		s, err := ui.NewSurface(w, h, ui.NewTheme(c.dark))
 		if err != nil {
 			return err
@@ -69,7 +90,13 @@ func (c *canvas) resize(w, h int, scale float64) error {
 		return err
 	}
 	c.width, c.height, c.scale = w, h, scale
-	return c.mount()
+	if err := c.mount(); err != nil {
+		return err
+	}
+	if first && c.content.InitialFocus != "" {
+		c.surface.Focus(c.content.InitialFocus)
+	}
+	return nil
 }
 func (c *canvas) mount() error { return c.surface.Mount(c.content.View()) }
 func (c *canvas) touch(id int64, kind string, x, y float64) error {
@@ -110,6 +137,7 @@ func (c *canvas) activate(active bool) error {
 	}
 	c.active = active
 	if !active && c.surface != nil {
+		c.frame = nil
 		c.touching = false
 		c.surface.CancelComposition()
 		if err := c.surface.Pointer(ui.PointerEvent{Kind: "cancel"}); err != nil {
@@ -129,13 +157,22 @@ func (c *canvas) render(now time.Duration) (*image.RGBA, error) {
 	if err := c.mount(); err != nil {
 		return nil, err
 	}
-	return c.surface.RenderScaled(c.scale, nil)
+	w, h := int(math.Ceil(float64(c.width)*c.scale)), int(math.Ceil(float64(c.height)*c.scale))
+	if c.frame == nil || c.frame.Rect.Dx() != w || c.frame.Rect.Dy() != h {
+		c.frame = image.NewRGBA(image.Rect(0, 0, w, h))
+	}
+	if err := c.surface.RenderScaledInto(c.frame, c.scale, nil); err != nil {
+		return nil, err
+	}
+	c.surface.SyncNativeViews()
+	return c.frame, nil
 }
 func (c *canvas) close() error {
 	if c.closed {
 		return nil
 	}
 	c.closed = true
+	c.frame = nil
 	if c.content.Close != nil {
 		defer c.content.Close()
 	}

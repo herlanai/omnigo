@@ -94,6 +94,9 @@ func NewTheme(dark bool) Theme {
 // Element is a build description. Mount snapshots it before handling input,
 // so changes to caller-owned builders cannot alter the displayed frame.
 type Element struct {
+	shortcut                              *ShortcutRecorderState
+	bindings                              *bindingSpec
+	grid                                  *gridSpec
 	cullPaint                             bool
 	nativeSelect                          *nativeSelection
 	buttonGroup, joinStart, joinEnd       bool
@@ -205,6 +208,7 @@ type Element struct {
 	activate                                                      func()
 	changeNumber                                                  func(float64)
 	buffer                                                        *TextBuffer
+	richEditor                                                    *RichEditorState
 	paint                                                         func(*Painter, Rect)
 	onKey                                                         func(KeyEvent) bool
 	onSubmit                                                      func()

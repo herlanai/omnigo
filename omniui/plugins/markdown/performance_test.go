@@ -47,3 +47,16 @@ func BenchmarkMarkdownStreamingFullParse(b *testing.B) {
 		}
 	}
 }
+
+func BenchmarkStreamingCode(b *testing.B) {
+	base := strings.Repeat("## 中文\n\nParagraph with **bold**.\n\n~~~go\nfunc main() {}\n~~~\n\n", 100)
+	var s State
+	b.ReportAllocs()
+	for b.Loop() {
+		for i := range 8 {
+			if _, err := s.View("doc", base+"~~~go\n"+strings.Repeat("x", i), Options{}); err != nil {
+				b.Fatal(err)
+			}
+		}
+	}
+}

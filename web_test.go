@@ -44,7 +44,14 @@ func TestGenerationModeDoesNotStartApplication(t *testing.T) {
 	if _, err := omniweb.RegisterEvent[int](events, "tasks.count", "read"); err != nil {
 		t.Fatal(err)
 	}
-	app, err := New(Options{Events: events, Assets: fstest.MapFS{"index.html": {}}, Services: []Service{{ID: "test.never", Start: func(context.Context) error { t.Error("started service"); return nil }}}, Registrations: []Registration{Query("app.version", func() string { t.Error("invoked handler"); return "1" })}})
+	streams := omniweb.NewStreams(1)
+	if err := omniweb.BindStream(streams, "tasks.list", "read", func(context.Context, int, *omniweb.Channel[string]) (bool, error) {
+		t.Error("invoked stream handler")
+		return false, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	app, err := New(Options{Streams: streams, Events: events, Assets: fstest.MapFS{"index.html": {}}, Services: []Service{{ID: "test.never", Start: func(context.Context) error { t.Error("started service"); return nil }}}, Registrations: []Registration{Query("app.version", func() string { t.Error("invoked handler"); return "1" })}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,6 +75,9 @@ func TestGenerationModeDoesNotStartApplication(t *testing.T) {
 		t.Fatal(err)
 	}
 	original, _ := os.ReadFile(path)
+	if !strings.Contains(string(original), `"tasks.list": { input: number; value: string; output: boolean }`) {
+		t.Fatalf("missing stream contract in generated file: %s", original)
+	}
 	if !strings.Contains(string(original), `"tasks.count": number`) {
 		t.Fatalf("missing event contract in generated file: %s", original)
 	}

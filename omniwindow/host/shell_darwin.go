@@ -17,6 +17,15 @@ import (
 // transport lives in this same process; no browser or frontend server is launched.
 func openShell(app objc.ID, options omniwindow.WindowOptions, quit func(), host *Controller) (func(), error) {
 	var chrome *windowChrome
+	var bar *webTitleBar
+	refresh := func(force bool) {
+		if chrome != nil {
+			state := chrome.layout()
+			if bar != nil {
+				bar.update(state, force)
+			}
+		}
+	}
 	address, _ := url.Parse(options.URL)
 	origin := address.Scheme + "://" + address.Host
 	if _, err := purego.Dlopen("/System/Library/Frameworks/WebKit.framework/WebKit", purego.RTLD_GLOBAL|purego.RTLD_LAZY); err != nil {
@@ -30,13 +39,17 @@ func openShell(app objc.ID, options omniwindow.WindowOptions, quit func(), host 
 			quit()
 		}},
 		{Cmd: sel("windowDidResize:"), Fn: func(objc.ID, objc.SEL, objc.ID) {
-			if chrome != nil {
-				chrome.layout()
-			}
+			refresh(false)
 		}},
+		{Cmd: sel("windowDidEnterFullScreen:"), Fn: func(objc.ID, objc.SEL, objc.ID) { refresh(false) }},
 		{Cmd: sel("windowDidExitFullScreen:"), Fn: func(objc.ID, objc.SEL, objc.ID) {
-			if chrome != nil {
-				chrome.layout()
+			refresh(false)
+		}},
+		{Cmd: sel("webView:didCommitNavigation:"), Fn: func(objc.ID, objc.SEL, objc.ID, objc.ID) { refresh(true) }},
+		{Cmd: sel("webView:didFinishNavigation:"), Fn: func(objc.ID, objc.SEL, objc.ID, objc.ID) { refresh(true) }},
+		{Cmd: sel("userContentController:didReceiveScriptMessage:"), Fn: func(_ objc.ID, _ objc.SEL, _ objc.ID, message objc.ID) {
+			if bar != nil {
+				guard(func() { bar.drag(message) })
 			}
 		}},
 		{Cmd: sel("quit:"), Fn: func(objc.ID, objc.SEL, objc.ID) { quit() }},
@@ -108,7 +121,14 @@ func openShell(app objc.ID, options omniwindow.WindowOptions, quit func(), host 
 		delegate.Send(sel("release"))
 		return nil, err
 	}
-	host.titlebar = chrome.apply
+	bar = newWebTitleBar(chrome, web, delegate, origin, options.WebTitleBarDrag)
+	host.titlebar = func(request TitleBarRequest) (TitleBarState, error) {
+		state, err := chrome.apply(request)
+		if err == nil {
+			bar.update(state, false)
+		}
+		return state, err
+	}
 	app.Send(sel("setDelegate:"), delegate)
 	menu := objc.ID(objc.GetClass("NSMenu")).Send(sel("new"))
 	appItem := objc.ID(objc.GetClass("NSMenuItem")).Send(sel("new"))
@@ -139,6 +159,8 @@ func openShell(app objc.ID, options omniwindow.WindowOptions, quit func(), host 
 	window.Send(sel("makeKeyAndOrderFront:"), objc.ID(0))
 	app.Send(sel("activateIgnoringOtherApps:"), true)
 	return func() {
+		bar.close()
+		bar = nil
 		detachBridge()
 		detachUpload()
 		host.titlebar = nil

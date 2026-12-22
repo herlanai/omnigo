@@ -14,8 +14,35 @@ import (
 //go:embed controls.inc
 var controlKernel string
 
+//go:embed fragment.inc
+var fragmentKernel string
+
+//go:embed glass.inc
+var glassKernel string
+
 func kernel(source string) string {
-	return strings.Replace(source, "// CONTROL_KERNEL", controlKernel, 1)
+	body := strings.Replace(controlKernel, "// FRAGMENT_KERNEL", fragmentKernel, 1)
+	body = strings.Replace(body, "// GLASS_KERNEL", glassKernel, 1)
+	return strings.Replace(source, "// CONTROL_KERNEL", body, 1)
+}
+
+// SupportsFragments reports support for baseui/shader command programs.
+func (d *Device) SupportsFragments() bool {
+	return d != nil && d.backend != nil && !d.closed
+}
+
+type backdropRenderer interface {
+	renderBackdrop(*image.RGBA, []fill) error
+}
+
+// SupportsBackdrop reports whether two successive passes can share pixels
+// without a host readback. Backdrop support is independent of presentation.
+func (d *Device) SupportsBackdrop() bool {
+	if !d.SupportsFragments() {
+		return false
+	}
+	_, ok := d.backend.(backdropRenderer)
+	return ok
 }
 
 // One tile header per 16x16 pixels. The shader visits only intersecting
@@ -57,10 +84,14 @@ func (d *Device) RenderControls(dst *image.RGBA, frame paintcmd.Frame) error {
 		return errors.New("gpu: missing control target")
 	}
 	w, h := dst.Rect.Dx(), dst.Rect.Dy()
-	if !d.SupportsControlSize(w, h) || dst.Rect.Min != (image.Point{}) || dst.Stride != 4*w || (len(dst.Pix) < 4*w*h && !(dst.Pix == nil && frame.Final && d.DirectWindowActive())) {
+	if !d.SupportsControlSize(w, h) || dst.Rect.Min != (image.Point{}) || dst.Stride != 4*w || (len(dst.Pix) < 4*w*h && !(dst.Pix == nil && (frame.SaveBackdrop || (frame.Final && d.DirectWindowActive())))) {
 		return errors.New("gpu: invalid control target or pixel budget exceeded")
 	}
-	if frame.Final {
+	if frame.Backdrop && d.backdrop != dst.Rect.Size() || frame.SaveBackdrop && (frame.Final || !d.SupportsBackdrop()) {
+		return errors.New("gpu: missing or invalid backdrop pass")
+	}
+	d.backdrop = image.Point{}
+	if frame.Final && !frame.Backdrop {
 		if target, ok := d.backend.(interface {
 			reuseFrame(image.Rectangle, paintcmd.Frame) (bool, error)
 		}); ok {
@@ -71,13 +102,20 @@ func (d *Device) RenderControls(dst *image.RGBA, frame paintcmd.Frame) error {
 		}
 	}
 	_, d.controls.compact = d.backend.(interface{ compactTileOffsets() })
-	if frame.Final && len(frame.Commands) == 0 && len(frame.Atlas) == 0 && d.DirectWindowActive() {
+	if frame.Final && !frame.Backdrop && len(frame.Commands) == 0 && len(frame.Atlas) == 0 && d.DirectWindowActive() {
 		// The display kernel can broadcast the background directly. No tile
 		// indices, command array or full-size output buffer are required.
 		d.controls.regions = d.controls.regions[:0]
 		d.controls.data = d.controls.data[:0]
 	} else if err := d.controls.pack(w, h, frame); err != nil {
 		return err
+	}
+	if frame.SaveBackdrop {
+		d.failure = d.backend.(backdropRenderer).renderBackdrop(dst, d.controls.data)
+		if d.failure == nil {
+			d.backdrop = dst.Rect.Size()
+		}
+		return d.failure
 	}
 	if target, ok := d.backend.(interface {
 		presentControls(*image.RGBA, *controlScratch, paintcmd.Frame) error
@@ -98,6 +136,9 @@ func (s *controlScratch) pack(w, h int, f paintcmd.Frame) error {
 	s.regions = resize(s.regions, len(f.Commands))
 	refs, vertices := 0, 0
 	for i, c := range f.Commands {
+		if c.Kind == paintcmd.Glass && !f.Backdrop {
+			return errors.New("gpu: glass requires a backdrop")
+		}
 		r, err := region(c, w, h, len(f.Atlas))
 		if err != nil {
 			return err
@@ -129,6 +170,9 @@ func (s *controlScratch) pack(w, h int, f paintcmd.Frame) error {
 	data := s.data
 	bg := f.Background
 	data[0] = fill{Color: [4]float32{float32(bg.R), float32(bg.G), float32(bg.B), float32(bg.A)}, Style: [4]float32{1, float32(atlasStart)}}
+	if f.Backdrop {
+		data[0].Style[3] = 1
+	}
 	// Each tile starts at the preceding tile's end. The Metal kernel
 	// consumes a dense prefix sum, including a leading zero.
 	var offsets []float32
@@ -149,9 +193,14 @@ func (s *controlScratch) pack(w, h int, f paintcmd.Frame) error {
 	for i, c := range f.Commands {
 		idx := cmdStart + 2*i
 		col := c.Color
+		if s.compact && c.Kind >= paintcmd.Shader {
+			// The compact Metal path specializes ordinary frames to avoid
+			// reserving a per-pixel shader stack on every screen.
+			data[0].Style[0] = 2
+		}
 		data[idx] = fill{Bounds: c.Box, Color: [4]float32{float32(col.R), float32(col.G), float32(col.B), float32(col.A)}, Bottom: c.Clip, Style: [4]float32{float32(c.Kind), c.Width, c.Blur, float32(c.Offset / 4)}}
 		data[idx+1] = fill{Bounds: c.Radii, Color: [4]float32{float32(c.Stride), float32(c.Rows)}}
-		if c.Kind == paintcmd.MappedBitmap {
+		if c.Kind == paintcmd.MappedBitmap || c.Kind == paintcmd.Glass {
 			a := c.Samples
 			data[idx+1].Bottom = [4]float32{float32(a.Min.X), float32(a.Min.Y), float32(a.Dx()), float32(a.Dy())}
 		}
@@ -199,10 +248,24 @@ func region(c paintcmd.Command, w, h, size int) (image.Rectangle, error) {
 			}
 		}
 	}
-	if c.Kind > paintcmd.Polygon {
+	if c.Kind > paintcmd.Reflection {
 		return image.Rectangle{}, errors.New("gpu: invalid command")
 	}
-	if c.Kind >= paintcmd.Polyline {
+	if c.Kind == paintcmd.Glass || c.Kind == paintcmd.Reflection {
+		if c.Width <= 0 || c.Blur < 0 || c.Blur > 8 || c.Box[2] < c.Width || c.Box[3] < c.Width || c.Stride != w || c.Rows != h || len(c.Vertices) > 0 {
+			return image.Rectangle{}, errors.New("gpu: invalid glass geometry")
+		}
+		if c.Offset < 0 || c.Offset > size || c.Offset%4 != 0 {
+			return image.Rectangle{}, errors.New("gpu: invalid glass offset")
+		}
+		if a := c.Samples; a != (image.Rectangle{}) && (a.Empty() || !a.In(image.Rect(0, 0, w, h)) || (a.Dx()+a.Dy())*4 > size-c.Offset) {
+			return image.Rectangle{}, errors.New("gpu: invalid glass samples")
+		}
+	} else if c.Kind == paintcmd.Shader {
+		if c.Width <= 0 || c.Box[2] <= 0 || c.Box[3] <= 0 || !paintcmd.Fragment(c.Vertices).Valid() {
+			return image.Rectangle{}, errors.New("gpu: invalid fragment program")
+		}
+	} else if c.Kind >= paintcmd.Polyline {
 		if len(c.Vertices) < 2 || len(c.Vertices) > 4096 {
 			return image.Rectangle{}, errors.New("gpu: invalid path size")
 		}

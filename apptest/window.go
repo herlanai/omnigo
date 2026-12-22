@@ -73,7 +73,7 @@ func Open(ctx context.Context, dark bool, create func(omnigo.WindowEnvironment) 
 	if err != nil {
 		return nil, err
 	}
-	if content.WebView != nil {
+	if content.WebView != nil || len(content.WebViews) > 0 {
 		return nil, errors.New("apptest: native WebView unavailable")
 	}
 	w.Title = content.Title
@@ -89,11 +89,13 @@ func Open(ctx context.Context, dark bool, create func(omnigo.WindowEnvironment) 
 	return w, nil
 }
 
-// Render rebuilds the view. Use Surface.Advance to set an explicit clock.
+// Render rebuilds the view or flushes an opted-in binding refresh.
+// Use Surface.Advance to set an explicit clock.
 func (w *Window) Render() error {
 	if err := w.ctx.Err(); err != nil {
 		return err
 	}
+	rebuild := w.dirty
 	w.dirty = false
 	if before := w.content.BeforeRender; before != nil {
 		if err := before(w.Surface); err != nil {
@@ -102,6 +104,9 @@ func (w *Window) Render() error {
 	}
 	if err := w.ctx.Err(); err != nil {
 		return err
+	}
+	if w.content.RetainOnBindingChange && !rebuild && !w.dirty && w.Surface.BindingsPending() {
+		return w.Surface.FlushBindings()
 	}
 	view := w.content.View()
 	if err := w.ctx.Err(); err != nil {
@@ -121,7 +126,7 @@ func (w *Window) Click(id string) error {
 	if err := w.ctx.Err(); err != nil {
 		return err
 	}
-	if w.dirty {
+	if w.dirty || (w.content.RetainOnBindingChange && w.Surface.BindingsPending()) {
 		if err := w.Render(); err != nil {
 			return err
 		}

@@ -1,5 +1,5 @@
-// Package terminal owns real pseudo-terminal processes. The current backend
-// supports macOS/Linux. VT rendering and Windows ConPTY remain separate work.
+// Package terminal provides explicit Unix PTY and Windows ConPTY sessions
+// alongside a Go VT screen and viewport.
 package terminal
 
 import (

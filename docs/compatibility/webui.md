@@ -8,12 +8,12 @@
 | --- | --- | --- |
 | Go 服务请求/响应 | omniweb + internal/runtime/rpc | HTTP 与 TS SDK 已实现；桌面 WebView 传输待实现 |
 | 错误类型、请求关联、取消 | omniweb/client | 已实现基本协议及取消 |
-| 类型安全客户端生成 | omniweb/typescript.go + cmd/omni generate | 可生成单次 RPC 和已注册事件的 TypeScript 契约。流式方法和嵌入字段仍待支持。 |
+| 类型安全客户端生成 | omniweb/typescript.go + cmd/omni generate | 可生成单次 RPC、已注册事件和流式方法的 TypeScript 契约。嵌入字段仍待支持。 |
 | 前端事件 on/once/event | omniweb.Events + POST /omniweb/v1/events | Go HTTP NDJSON 事件传输、权限、队列上限、退出取消已实现；TS on/once/event 已接入；macOS ARM64 WKWebView 端到端已验收；其他平台与长期运行仍待验收 |
 | Channel/AsyncIterable 流 | omniweb.Streams / BindStream / Channel | Go 请求级 NDJSON 流及 TS AsyncIterable 已实现；消费确认背压和原生全链路仍待完成 |
 | locale/direction/语言变更与消息格式化 | OmniUI 国际化与 OmniWeb 通知 | 待实现 |
 | 主题偏好、窗口活跃状态 | 平台事件 + OmniWeb | 待实现 |
-| currentWindow/窗口控制/拖拽标题栏 | 平台驱动 + OmniWeb | 待实现 |
+| currentWindow/窗口控制/拖拽标题栏 | 平台驱动 + OmniWeb | macOS 主 WKWebView 已验证 CSS 边距、标题栏切换和原生鼠标事件筛选。可显式启用拖拽区域。物理拖动、全屏交互、完整窗口 API 和其他平台仍待验证或实现。 |
 | 文件拖放、文档状态与重载 | 平台驱动 + OmniWeb | 待实现 |
 | 上下文菜单、按键转发、网页查找、内容尺寸 | WebView 适配层 | 待实现 |
 | WebView 页面导航、脚本、cookies、内容规则、安全域 | 平台驱动 | 待实现 |

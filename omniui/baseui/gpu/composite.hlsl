@@ -1,6 +1,12 @@
 // Slot zero holds the frame dimensions, layer count and background.
 struct Fill { float4 bounds; float4 color; float4 bottom; float4 style; };
 StructuredBuffer<Fill> fills : register(t0);
+StructuredBuffer<uint> scene : register(t1);
+float4 backdropPixel(uint i) {
+    uint v=scene[i];
+    return float4(v&255u,(v>>8u)&255u,(v>>16u)&255u,v>>24u);
+}
+#define BACKDROP(ix,iy) backdropPixel((iy)*frameWidth+(ix))
 // Select integer lanes before branching. Selecting packed colors as
 // floats first can flush denormals or canonicalize NaN payloads.
 uint atlasWord(uint n) {

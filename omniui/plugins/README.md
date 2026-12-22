@@ -6,7 +6,7 @@
 
 | 插件 | 本批实际能力 | 主要缺口 |
 | --- | --- | --- |
-| automation | 私有 socket、UI 调度、控件快照/输入/截图 | 多窗口、菜单/页面、settle、CLI |
+| [automation](automation) | 私有 socket、多窗口、UI 调度、控件检查/操作/截图、omni-inspect CLI | 平台菜单、页面、动画稳定判定 |
 | [mochi](mochi/README.md) | 扁平与程序化毛绒头像、14 种造型、16 种表情、9 种动画、指针跟随、定格与循环 | 不含上游角色贴图、WebGL 转场与时间轴编辑器 |
 | borderbeam | 五种色场/辉光模式、配色、暂停/隐藏、强度/周期/范围、Studio 同结构演示 | 参考色场精确系数、完整色相参数及逐像素/实机对比；见 [对齐记录](../../docs/compatibility/controls/borderbeam.md) |
 | chromium | CEF 原生浏览器、标签页、导航、主题、Chrome 扩展、CDP、助手、打包与 Studio 启动 | Windows/Intel 原生验收、Linux 宿主、布局内嵌视图 |

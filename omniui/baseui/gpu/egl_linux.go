@@ -45,9 +45,11 @@ type eglRenderer struct {
 	framebufferStatus                                        func(uint32) uint32
 	blit                                                     func(int32, int32, int32, int32, int32, int32, int32, int32, uint32, uint32)
 	read                                                     func(uint32, int32, uint32, uint32, unsafe.Pointer)
+	copyScene                                                func(uint32, int32, int32, int32, int32, int32, int32, int32)
 	glError                                                  func() uint32
 
 	program, texture, frame, input uint32
+	scene                          uint32
 	extent                         image.Point
 	history                        damageHistory
 	cache                          uploadCache
@@ -212,6 +214,7 @@ func (r *eglRenderer) init(handle uintptr) error {
 		"glDispatchCompute":        &r.dispatch,
 		"glMemoryBarrier":          &r.barrier,
 		"glGetTexImage":            &r.read,
+		"glCopyTexSubImage2D":      &r.copyScene,
 		"glGenFramebuffers":        &r.genFrames,
 		"glBindFramebuffer":        &r.bindFramebuffer,
 		"glFramebufferTexture2D":   &r.attachTexture,
@@ -260,6 +263,8 @@ func (r *eglRenderer) trim() {
 	}
 	r.deleteFrames(1, &r.frame)
 	r.deleteTextures(1, &r.texture)
+	r.deleteTextures(1, &r.scene)
+	r.scene = 0
 	r.deleteBuffers(1, &r.input)
 	r.input, r.frame, r.texture = 0, 0, 0
 	r.history = damageHistory{}
@@ -289,22 +294,28 @@ func (r *eglRenderer) close() {
 }
 func (r *eglRenderer) render(dst *image.RGBA, fills []fill) error {
 	r.history = damageHistory{}
-	return r.draw(dst, fills, dst.Rect, false)
+	return r.draw(dst, fills, dst.Rect, false, false)
+}
+func (r *eglRenderer) renderBackdrop(dst *image.RGBA, fills []fill) error {
+	r.history = damageHistory{}
+	return r.draw(dst, fills, dst.Rect, false, true)
 }
 func (r *eglRenderer) presentControls(dst *image.RGBA, s *controlScratch, f paintcmd.Frame) error {
 	if r.size.X == 0 {
 		return r.render(dst, s.data)
 	}
-	return r.draw(dst, s.data, r.history.update(dst.Rect, f, s.regions), true)
+	return r.draw(dst, s.data, r.history.update(dst.Rect, f, s.regions), true, false)
 }
 
-func (r *eglRenderer) draw(dst *image.RGBA, fills []fill, dirty image.Rectangle, present bool) error {
+func (r *eglRenderer) draw(dst *image.RGBA, fills []fill, dirty image.Rectangle, present, save bool) error {
 	if !r.activate() {
 		return ErrUnavailable
 	}
 	w, h := int32(dst.Rect.Dx()), int32(dst.Rect.Dy())
 	if r.texture == 0 || r.extent != dst.Rect.Size() {
 		r.deleteTextures(1, &r.texture)
+		r.deleteTextures(1, &r.scene)
+		r.scene = 0
 		r.genTextures(1, &r.texture)
 		r.bindTexture(0xde1, r.texture)
 		r.store(0xde1, 1, 0x8058, w, h)
@@ -332,11 +343,25 @@ func (r *eglRenderer) draw(dst *image.RGBA, fills []fill, dirty image.Rectangle,
 		})
 		r.base(ssbo, 0, r.input)
 		r.bindImage(0, r.texture, 0, 0, 0, 0x88b9, 0x8058)
+		if fills[0].Style[3] != 0 {
+			r.bindImage(1, r.scene, 0, 0, 0, 0x88b8, 0x8058)
+		}
 		r.use(r.program)
 		r.dispatch(uint32((dirty.Dx()+7)/8), uint32((dirty.Dy()+7)/8), 1)
 		r.barrier(0x400 | 0x100 | 0x20)
 	}
-	if present {
+	if save {
+		if r.scene == 0 {
+			r.genTextures(1, &r.scene)
+			r.bindTexture(0xde1, r.scene)
+			r.store(0xde1, 1, 0x8058, w, h)
+		} else {
+			r.bindTexture(0xde1, r.scene)
+		}
+		r.copyScene(0xde1, 0, 0, 0, 0, 0, w, h)
+		r.barrier(0x100 | 0x20)
+		r.bindTexture(0xde1, r.texture)
+	} else if present {
 		r.blit(0, 0, w, h, 0, h, w, 0, 0x4000, 0x2600)
 	} else {
 		r.read(0xde1, 0, 0x1908, 0x1401, unsafe.Pointer(&dst.Pix[0]))
@@ -367,6 +392,8 @@ func glControlSource() string {
 struct Fill{vec4 bounds;vec4 color;vec4 bottom;vec4 style;};
 layout(std430,binding=0) readonly buffer Scene {Fill fills[];};
 layout(rgba8,binding=0) writeonly uniform image2D target;
+layout(rgba8,binding=1) readonly uniform image2D scene;
+#define BACKDROP(ix,iy) floor(imageLoad(scene,ivec2(ix,iy))*255.0f+0.5f)
 layout(local_size_x=8,local_size_y=8) in;
 // Preserve all payload bits in packed glyph and image words.
 uint atlasWord(uint n) {

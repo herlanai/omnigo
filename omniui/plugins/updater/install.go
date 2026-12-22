@@ -180,6 +180,10 @@ func (i *Installation) Rollback() error { return i.finish(true) }
 func (i *Installation) finish(rollback bool) error {
 	i.mu.Lock()
 	defer i.mu.Unlock()
+	return i.finishLocked(rollback)
+}
+
+func (i *Installation) finishLocked(rollback bool) error {
 	if i.closed {
 		return errors.New("updater: installation already finalized")
 	}

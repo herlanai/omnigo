@@ -12,6 +12,7 @@ import (
 // Keep exact values, including the atlas and path data borrowed for one
 // submission. A changed command invalidates both its old and new tiles.
 type damageHistory struct {
+	backdrop   bool
 	static     *paintcmd.StaticRun
 	bounds     image.Rectangle
 	background color.RGBA
@@ -27,6 +28,8 @@ func sameCommand(a, b paintcmd.Command, old, current []byte) bool {
 	}
 	n := a.Stride * a.Rows
 	switch a.Kind {
+	case paintcmd.Glass:
+		n = 4 * (a.Samples.Dx() + a.Samples.Dy())
 	case paintcmd.Bitmap:
 		n *= 4
 	case paintcmd.MappedBitmap:
@@ -42,7 +45,9 @@ func sameCommand(a, b paintcmd.Command, old, current []byte) bool {
 // for reordered layers and preserves all overlapping commands in dirty tiles.
 func (h *damageHistory) update(bounds image.Rectangle, f paintcmd.Frame, tiles []image.Rectangle) image.Rectangle {
 	dirty := bounds
-	if bounds == h.bounds && f.Background == h.background {
+	// A backdrop is a new device image. Its upstream command stream is not
+	// part of the last pass's history even when the pane itself is unchanged.
+	if !f.Backdrop && !h.backdrop && bounds == h.bounds && f.Background == h.background {
 		var changed image.Rectangle
 		for i := 0; i < max(len(f.Commands), len(h.commands)); i++ {
 			if i < len(f.Commands) && i < len(h.commands) && sameCommand(h.commands[i], f.Commands[i], h.atlas, f.Atlas) {
@@ -61,6 +66,7 @@ func (h *damageHistory) update(bounds image.Rectangle, f paintcmd.Frame, tiles [
 		}
 	}
 	h.bounds, h.background = bounds, f.Background
+	h.backdrop = f.Backdrop
 	h.static = f.Static
 	h.tiles = append(h.tiles[:0], tiles...)
 	h.atlas = append(h.atlas[:0], f.Atlas...)

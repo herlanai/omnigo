@@ -2,16 +2,18 @@
 package appbuild
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/herlanai/omnigo/internal/mobilebuild"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"github.com/herlanai/omnigo/internal/mobilebuild"
 )
 
 type Config struct {
@@ -39,25 +41,53 @@ func Execute(ctx context.Context, dir string, argv, env []string, output io.Writ
 // and publishes only after the compiler has produced a regular executable.
 // Before commands are trusted application code, not a shell or a sandbox.
 func Build(ctx context.Context, configPath string, output io.Writer, run Runner) (string, error) {
-	absolute, err := filepath.Abs(configPath)
+	dir, c, err := loadConfig(configPath)
 	if err != nil {
 		return "", err
+	}
+	return build(ctx, dir, c, output, run)
+}
+
+func loadConfig(configPath string) (string, Config, error) {
+	var c Config
+	absolute, err := filepath.Abs(configPath)
+	if err != nil {
+		return "", c, err
 	}
 	f, err := os.Open(absolute)
 	if err != nil {
-		return "", err
+		return "", c, err
 	}
 	defer f.Close()
-	decoder := json.NewDecoder(io.LimitReader(f, 1<<20))
+	const max = 1 << 20
+	data, err := io.ReadAll(io.LimitReader(f, max+1))
+	if err != nil {
+		return "", c, err
+	}
+	if len(data) > max {
+		return "", c, errors.New("appbuild: configuration exceeds 1 MiB")
+	}
+	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
-	var c Config
 	if err = decoder.Decode(&c); err != nil {
-		return "", err
+		return "", c, err
 	}
 	var extra any
 	if err = decoder.Decode(&extra); err != io.EOF {
-		return "", errors.New("appbuild: expected one JSON object")
+		return "", c, errors.New("appbuild: expected one JSON object")
 	}
+	return filepath.Dir(absolute), c, nil
+}
+
+func resolve(dir, name string) string {
+	if filepath.IsAbs(name) {
+		return filepath.Clean(name)
+	}
+	return filepath.Join(dir, name)
+}
+
+func build(ctx context.Context, dir string, c Config, output io.Writer, run Runner) (string, error) {
+	var err error
 	if c.Toolchain != "" && c.Toolchain != "go" && c.Toolchain != "web" && c.Toolchain != "studio" {
 		return "", errors.New("appbuild: toolchain must be go, web or studio")
 	}
@@ -77,11 +107,7 @@ func Build(ctx context.Context, configPath string, output io.Writer, run Runner)
 			return "", errors.New("appbuild: empty before command")
 		}
 	}
-	dir := filepath.Dir(absolute)
-	target := c.Output
-	if !filepath.IsAbs(target) {
-		target = filepath.Join(dir, target)
-	}
+	target := resolve(dir, c.Output)
 	if !strings.HasPrefix(filepath.Clean(c.Package), "..") && strings.HasPrefix(c.Package, ".") {
 		source := filepath.Join(dir, c.Package)
 		rel, e := filepath.Rel(target, source)

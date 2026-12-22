@@ -33,6 +33,7 @@ type ximage struct {
 }
 type xapi struct {
 	ximAPI
+	translate       func(uintptr, uintptr, uintptr, int32, int32, *int32, *int32, *uintptr) int32
 	transient       func(uintptr, uintptr, uintptr) int32
 	send            func(uintptr, uintptr, int32, int64, *xevent) int32
 	property        func(uintptr, uintptr, uintptr, uintptr, int32, int32, unsafe.Pointer, int32) int32
@@ -77,6 +78,7 @@ type xapi struct {
 	detectRepeat    func(uintptr, int32, *int32) int32
 }
 type xhost struct {
+	externalPoll                                                       func([]unix.PollFd, int) error
 	preedit                                                            []rune
 	callbacks                                                          [4]ximCallback
 	ownsConnection                                                     bool
@@ -118,6 +120,7 @@ func openBackend(o omniwindow.WindowOptions, _ bool) (result backend, err error)
 	bind(&a.close, "XCloseDisplay")
 	bind(&a.screen, "XDefaultScreen")
 	bind(&a.root, "XRootWindow")
+	bind(&a.translate, "XTranslateCoordinates")
 	bind(&a.visual, "XDefaultVisual")
 	bind(&a.depth, "XDefaultDepth")
 	bind(&a.create, "XCreateSimpleWindow")
@@ -260,6 +263,18 @@ func (w *xhost) close() {
 		_ = purego.Dlclose(w.lib)
 	}
 }
+
+// SetX11Poll integrates a second event source into the single shared wait.
+// Use on the UI thread only. A nil hook restores the normal X11 wait.
+func (w *Window) SetX11Poll(hook func([]unix.PollFd, int) error) {
+	if w.root != nil {
+		w = w.root
+	}
+	if x, ok := w.driver.(*xhost); ok {
+		x.externalPoll = hook
+	}
+}
+
 func (w *xhost) next(timeout int) ([]Event, error) {
 	// The root alone pumps the shared native queue. A child must never
 	// consume a wakeup intended for the root or a sibling.
@@ -269,9 +284,19 @@ func (w *xhost) next(timeout int) ([]Event, error) {
 		return events, nil
 	}
 	a := &w.api
-	if a.pending(w.display) == 0 && len(w.events) == 0 {
+	pending := a.pending(w.display) > 0 || len(w.events) > 0
+	if !pending || w.externalPoll != nil {
 		fds := []unix.PollFd{{Fd: int32(a.fd(w.display)), Events: unix.POLLIN}, {Fd: int32(w.pipe[0]), Events: unix.POLLIN}}
-		if _, err := unix.Poll(fds, timeout); err != nil && err != unix.EINTR {
+		var err error
+		if w.externalPoll != nil {
+			if pending {
+				timeout = 0
+			}
+			err = w.externalPoll(fds, timeout)
+		} else {
+			_, err = unix.Poll(fds, timeout)
+		}
+		if err != nil && err != unix.EINTR {
 			return nil, err
 		}
 		if fds[0].Revents&(unix.POLLERR|unix.POLLHUP|unix.POLLNVAL) != 0 {
@@ -470,6 +495,19 @@ func (w *xhost) visibility(visible bool) {
 	w.api.flush(w.display)
 }
 func (w *xhost) nativeHandle() uintptr { return w.window }
+
+// ClientOrigin returns the top-left corner in physical X11 screen pixels.
+// It is a synchronous X11 query, intended for geometry changes on the UI thread.
+func (w *Window) ClientOrigin() image.Point {
+	x, ok := w.driver.(*xhost)
+	if !ok {
+		return image.Point{}
+	}
+	var left, top int32
+	var child uintptr
+	x.api.translate(x.display, x.window, x.api.root(x.display, x.api.screen(x.display)), 0, 0, &left, &top, &child)
+	return image.Pt(int(left), int(top))
+}
 
 func xPointer(kind string, e *xevent, button int) Event {
 	state := e.u32(80)

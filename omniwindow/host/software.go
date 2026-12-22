@@ -23,19 +23,28 @@ var softwareActive atomic.Uint64
 // softwareWindow owns one Surface and its native presentation buffer.
 // All state except the controller queue is confined to the event loop.
 type softwareWindow struct {
-	ctx           context.Context
-	cancel        context.CancelFunc
-	native        *nativewindow.Window
-	content       ContentWindowOptions
-	surface       *ui.Surface
-	renderer      *rendererSession
-	synced        bool
-	animationTick bool
-	board         *clipboard.Clipboard
-	frame         *image.RGBA
-	dpi           int
-	start         time.Time
-	closed        bool
+	ctx            context.Context
+	cancel         context.CancelFunc
+	native         *nativewindow.Window
+	content        ContentWindowOptions
+	surface        *ui.Surface
+	renderer       *rendererSession
+	synced         bool
+	animationTick  bool
+	forceMount     bool
+	patchedInput   bool
+	board          *clipboard.Clipboard
+	frame          *image.RGBA
+	dpi            int
+	start          time.Time
+	closed         bool
+	pageDriver     func(*desktopPage) desktopPageDriver
+	pages          map[*desktopPage]struct{}
+	pageErr        error
+	attachAccess   func(*softwareWindow)
+	syncAccess     func()
+	closeAccess    func()
+	accessGeometry func(image.Point)
 }
 
 func (w *softwareWindow) services(h *Controller) WindowServices {
@@ -45,7 +54,12 @@ func (w *softwareWindow) services(h *Controller) WindowServices {
 		}
 	}
 	return WindowServices{
-		Context: w.ctx, Invalidate: invalidate, RunTask: h.taskRunner(w.ctx, invalidate),
+		NewWebView: w.addPage,
+		Context:    w.ctx, RunTask: h.taskRunner(w.ctx, invalidate),
+		Invalidate: func() {
+			w.forceMount = true
+			invalidate()
+		},
 		NativeHandle: func() uintptr {
 			if w.native != nil {
 				return w.native.NativeHandle()
@@ -64,7 +78,12 @@ func (w *softwareWindow) services(h *Controller) WindowServices {
 		},
 		SetTitle: func(title string) {
 			if w.native != nil {
-				_, _ = w.native.SetTitle(w.ctx, title)
+				if _, err := w.native.SetTitle(w.ctx, title); err == nil && w.content.Title != title {
+					w.content.Title = title
+					if w.syncAccess != nil {
+						w.native.Invalidate()
+					}
+				}
 			}
 		},
 		WriteClipboard: func(text string) bool {
@@ -88,6 +107,12 @@ func (w *softwareWindow) close() {
 	}
 	w.closed = true
 	w.cancel()
+	if w.closeAccess != nil {
+		w.closeAccess()
+	}
+	for page := range w.pages {
+		page.Destroy()
+	}
 	if w.native != nil {
 		softwareActive.CompareAndSwap(uint64(w.native.NativeHandle()), 0)
 	}
@@ -105,9 +130,32 @@ func (w *softwareWindow) options() nativewindow.Options {
 		Window:        omniwindow.WindowOptions{Title: c.Title, Width: c.Width, Height: c.Height, MinWidth: c.MinWidth, MinHeight: c.MinHeight},
 		Ready: func(n *nativewindow.Window) error {
 			w.native = n
+			if c.RetainOnBindingChange {
+				w.surface.SetBindingInvalidator(func() {
+					if !w.closed {
+						n.Invalidate()
+					}
+				})
+			}
 			w.renderer = w.content.configureRenderer(w.surface, func() (windowGPU, error) { return openNativeGPU(n.NativeHandle()) })
 			softwareActive.Store(uint64(n.NativeHandle()))
-			return w.mount()
+			if c.WebView != nil {
+				if _, err := w.addPage(*c.WebView); err != nil {
+					return err
+				}
+			}
+			for _, page := range c.WebViews {
+				if _, err := w.addPage(page); err != nil {
+					return err
+				}
+			}
+			if err := w.mount(); err != nil {
+				return err
+			}
+			if w.attachAccess != nil {
+				w.attachAccess(w)
+			}
+			return nil
 		},
 		TextInputRect: w.inputRect,
 		ShouldClose:   c.CanClose,
@@ -143,8 +191,19 @@ func (w *softwareWindow) mount() error {
 			return err
 		}
 	}
+	patch := c.RetainOnBindingChange && !w.forceMount && s.BindingsPending()
+	w.forceMount = false
+	if patch {
+		if err := s.FlushBindings(); err != nil {
+			return err
+		}
+	}
 	if animation && c.AnimationFrame != nil {
 		return c.AnimationFrame(s)
+	}
+	if patch {
+		s.TakeDirty()
+		return nil
 	}
 	if err := s.Mount(c.View()); err != nil {
 		return err
@@ -168,6 +227,9 @@ func (w *softwareWindow) logical(px int) int {
 }
 
 func (w *softwareWindow) paint(width, height int) (*image.RGBA, error) {
+	if w.pageErr != nil {
+		return nil, w.pageErr
+	}
 	lw, lh := w.logical(width), w.logical(height)
 	if err := w.surface.Resize(lw, lh); err != nil {
 		return nil, err
@@ -175,10 +237,25 @@ func (w *softwareWindow) paint(width, height int) (*image.RGBA, error) {
 	if err := w.surface.Advance(time.Since(w.start)); err != nil {
 		return nil, err
 	}
-	if err := w.mount(); err != nil {
-		return nil, err
+	// An input event may already have reconciled bindings in this batch.
+	// Present that snapshot without immediately rebuilding it a second time.
+	applied := w.patchedInput
+	w.patchedInput = false
+	if !applied || w.forceMount || w.animationTick || w.surface.BindingsPending() {
+		if err := w.mount(); err != nil {
+			return nil, err
+		}
 	}
 	scale := w.scale()
+	if len(w.pages) != 0 {
+		w.surface.SyncNativeViews()
+	}
+	if w.syncAccess != nil {
+		w.syncAccess()
+	}
+	if w.pageErr != nil {
+		return nil, w.pageErr
+	}
 	bounds := image.Rect(0, 0, int(math.Ceil(float64(lw)*scale)), int(math.Ceil(float64(lh)*scale)))
 	if bounds.Dx() > 16384 || bounds.Dy() > 16384 || bounds.Dx()*bounds.Dy() > 64_000_000 {
 		return nil, errors.New("host: scaled frame exceeds pixel budget")
@@ -230,6 +307,7 @@ func (w *softwareWindow) event(e nativewindow.Event) error {
 	// A batch may contain several keystrokes or clicks. Refresh captured values
 	// before the next event, while deferring rasterization to the frame boundary.
 	if w.surface.TakeDirty() || e.Kind == "up" || e.Kind == "text" || e.Kind == "key" {
+		w.patchedInput = w.content.RetainOnBindingChange && !w.forceMount && w.surface.BindingsPending()
 		return w.mount()
 	}
 	return nil
@@ -242,7 +320,14 @@ func (w *softwareWindow) input(e nativewindow.Event) error {
 			w.dpi = e.DPI
 		}
 		if e.Width > 0 && e.Height > 0 {
+			if w.accessGeometry != nil {
+				w.accessGeometry(image.Pt(e.Width, e.Height))
+			}
 			return s.Resize(w.logical(e.Width), w.logical(e.Height))
+		}
+	case "move-window":
+		if w.accessGeometry != nil {
+			w.accessGeometry(image.Point{})
 		}
 	case "down", "move", "up", "cancel", "leave":
 		if e.Kind == "move" && e.X == -1 && e.Y == -1 {
@@ -258,6 +343,9 @@ func (w *softwareWindow) input(e nativewindow.Event) error {
 	case "composition":
 		s.SetComposition(e.Text)
 	case "text":
+		if s.RecordingShortcut() {
+			return nil
+		}
 		s.SetComposition("")
 		if c.HandleText != nil && c.HandleText(e.Text) {
 			return nil
@@ -265,6 +353,9 @@ func (w *softwareWindow) input(e nativewindow.Event) error {
 		return s.TextInput(e.Text)
 	case "key":
 		k := ui.KeyEvent{Key: e.Key, Up: e.Up, Shift: e.Shift, Command: e.Command, Ctrl: e.Ctrl, Repeat: e.Repeat, Alt: e.Alt, Super: e.Super}
+		if s.RecordingShortcut() {
+			return s.Key(k)
+		}
 		if c.HandleKey != nil && c.HandleKey(k) {
 			return nil
 		}

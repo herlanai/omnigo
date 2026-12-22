@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OmniGo counter</title>
+<link rel="icon" href="data:,">
+<style>body { margin:0 } canvas { display:block; width:100vw; height:100dvh; touch-action:none }</style>
+<canvas id="demo" aria-label="Counter"></canvas>
+<script src="./wasm_exec.js"></script>
+<script type="module">
+  const go = new Go()
+  const { instance } = await WebAssembly.instantiateStreaming(fetch('./counter.wasm'), go.importObject)
+  await go.run(instance)
+</script>
+</html>

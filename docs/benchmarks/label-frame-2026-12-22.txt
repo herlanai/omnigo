@@ -1,0 +1,26 @@
+goos: darwin
+goarch: arm64
+pkg: github.com/herlanai/omnigo/apptest
+cpu: Apple M2 Max
+BenchmarkLabelRefresh3000/Rebuild-12         	      46	  12859378 ns/op	      3000 rows-built/op	25636330 B/op	   63091 allocs/op
+BenchmarkLabelRefresh3000/Rebuild-12         	      45	  12863931 ns/op	      3000 rows-built/op	25648155 B/op	   63091 allocs/op
+BenchmarkLabelRefresh3000/Rebuild-12         	      45	  12994229 ns/op	      3000 rows-built/op	25640860 B/op	   63091 allocs/op
+BenchmarkLabelRefresh3000/Rebuild-12         	      43	  13036997 ns/op	      3000 rows-built/op	25640973 B/op	   63091 allocs/op
+BenchmarkLabelRefresh3000/Rebuild-12         	      40	  13520350 ns/op	      3000 rows-built/op	25640167 B/op	   63091 allocs/op
+BenchmarkLabelRefresh3000/Bindings-12        	 7098474	        86.05 ns/op	         0 rows-built/op	       0 B/op	       0 allocs/op
+BenchmarkLabelRefresh3000/Bindings-12        	 6932157	        86.49 ns/op	         0 rows-built/op	       0 B/op	       0 allocs/op
+BenchmarkLabelRefresh3000/Bindings-12        	 6892620	        87.38 ns/op	         0 rows-built/op	       0 B/op	       0 allocs/op
+BenchmarkLabelRefresh3000/Bindings-12        	 6894236	        84.31 ns/op	         0 rows-built/op	       0 B/op	       0 allocs/op
+BenchmarkLabelRefresh3000/Bindings-12        	 6923868	        87.28 ns/op	         0 rows-built/op	       0 B/op	       0 allocs/op
+BenchmarkLabelFrame3000/Rebuild-12           	      39	  14244560 ns/op	      3000 rows-built/op	25647016 B/op	   63176 allocs/op
+BenchmarkLabelFrame3000/Rebuild-12           	      40	  14390732 ns/op	      3000 rows-built/op	25647924 B/op	   63177 allocs/op
+BenchmarkLabelFrame3000/Rebuild-12           	      42	  14318068 ns/op	      3000 rows-built/op	25647626 B/op	   63177 allocs/op
+BenchmarkLabelFrame3000/Rebuild-12           	      42	  14413002 ns/op	      3000 rows-built/op	25647611 B/op	   63176 allocs/op
+BenchmarkLabelFrame3000/Rebuild-12           	      38	  14229019 ns/op	      3000 rows-built/op	25654714 B/op	   63177 allocs/op
+BenchmarkLabelFrame3000/Bindings-12          	     375	   1411919 ns/op	         0 rows-built/op	    3605 B/op	      85 allocs/op
+BenchmarkLabelFrame3000/Bindings-12          	     426	   1419291 ns/op	         0 rows-built/op	    3604 B/op	      85 allocs/op
+BenchmarkLabelFrame3000/Bindings-12          	     420	   1418467 ns/op	         0 rows-built/op	    3604 B/op	      85 allocs/op
+BenchmarkLabelFrame3000/Bindings-12          	     416	   1421337 ns/op	         0 rows-built/op	    3604 B/op	      85 allocs/op
+BenchmarkLabelFrame3000/Bindings-12          	     421	   1447980 ns/op	         0 rows-built/op	    3604 B/op	      85 allocs/op
+PASS
+ok  	github.com/herlanai/omnigo/apptest	15.113s

@@ -9,13 +9,16 @@
       "symbol": "Listen",
       "implemented": [
         "Private Unix socket with bounded JSON-line requests",
-        "UI dispatch for snapshots, capture and input; explicit lifetime"
+        "UI dispatch for snapshots, capture and input with explicit lifetime",
+        "Inspector window registration and targeting, accessible control actions, Go client and omni-inspect CLI"
       ],
       "remaining": [
-        "Window enumeration, menu/page automation, settle protocol and CLI; native platform acceptance"
+        "Platform menus, WebView page automation, animation settling and cross-platform acceptance"
       ],
       "evidence": [
-        "omniui/plugins/automation/automation_test.go"
+        "omniui/plugins/automation/automation_test.go",
+        "omniui/plugins/automation/inspector_test.go",
+        "cmd/omni-inspect/main_test.go"
       ],
       "reference": {
         "directory": "/Users/bittime/dev/golet/backend/plugins/automation",
@@ -296,16 +299,18 @@
       "symbol": "Start",
       "implemented": [
         "Real macOS/Linux PTY child process, IO, resize, cancel and exit cleanup",
+        "Windows ConPTY input, resize, exit and cancellation verified on Windows 11 ARM with arm64 and emulated amd64 binaries",
         "Bounded VT screen: chunked UTF-8, cursor movement, erase, SGR 16/256/RGB colors, alternate screen and resize",
         "Focusable viewport with bounded scrollback, selection and IME preedit; Studio opens a login shell, resizes its PTY and follows its OSC title"
       ],
       "remaining": [
         "Complete grapheme segmentation, VT modes and resize reflow",
         "Search, mouse reporting and advanced keyboard protocols",
-        "Windows ConPTY and full-screen terminal app compatibility"
+        "Native x64 hardware acceptance and full-screen terminal apps"
       ],
       "evidence": [
         "omniui/plugins/terminal/pty_unix_test.go",
+        "omniui/plugins/terminal/pty_windows_test.go",
         "omniui/plugins/terminal/screen_test.go"
       ],
       "reference": {
@@ -320,13 +325,18 @@
       "symbol": "Verify",
       "implemented": [
         "Ed25519 manifest verification and bounded hash-checked artifact staging",
+        "Verified delta reconstruction, single-file and macOS bundle install, restart handshake, rollback and recovery",
         "Cancellation, progress and failure cleanup"
       ],
       "remaining": [
-        "Release discovery, version policies/preferences, native update UI/localization, install/rollback/relaunch and platform packaging"
+        "Release discovery, version policies/preferences, native update UI/localization and target-platform acceptance"
       ],
       "evidence": [
-        "omniui/plugins/updater/download_test.go"
+        "omniui/plugins/updater/download_test.go",
+        "omniui/plugins/updater/delta_test.go",
+        "omniui/plugins/updater/install_test.go",
+        "omniui/plugins/updater/bundle_test.go",
+        "omniui/plugins/updater/recovery_test.go"
       ],
       "reference": {
         "directory": "/Users/bittime/dev/golet/backend/plugins/updater",

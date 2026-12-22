@@ -43,9 +43,6 @@ func CompletionPopup(id, anchor string, point Rect, state *CompletionState, docu
 		list.RevealChild(active)
 		state.Search.lastActive = active
 	}
-	stale := document == nil || !state.attached
-	if document != nil {
-		stale = stale || document.String() != state.source
-	}
+	stale := !state.current(document)
 	return EditorPopover(id, anchor, point, list).Hidden(stale || len(items) == 0).Role("listbox")
 }

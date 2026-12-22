@@ -20,6 +20,7 @@ jobs:
           set -euo pipefail
           go build -o "$RUNNER_TEMP/omni" ./cmd/omni
           "$RUNNER_TEMP/omni" init --template mobile --framework "$PWD" --module example.com/mobile --name 'Mobile Probe' --id com.example.mobileprobe "$RUNNER_TEMP/mobile"
+          cp examples/mobile-integration/main.go "$RUNNER_TEMP/mobile/app/main.go"
           cd "$RUNNER_TEMP/mobile"
           go mod tidy
           "$RUNNER_TEMP/omni" mobile doctor --target ios-simulator --arch "$(go env GOHOSTARCH)"
@@ -29,7 +30,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          go run ./tools/cmd/nativeprobe ios "$RUNNER_TEMP/mobile"
+          OMNIGO_MOBILE_INTEGRATION=1 go run ./tools/cmd/nativeprobe ios "$RUNNER_TEMP/mobile"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -61,6 +62,7 @@ jobs:
           set -euo pipefail
           go build -o "$RUNNER_TEMP/omni" ./cmd/omni
           "$RUNNER_TEMP/omni" init --template mobile --framework "$PWD" --module example.com/mobile --name 'Mobile Probe' --id com.example.mobileprobe "$RUNNER_TEMP/mobile"
+          cp examples/mobile-integration/main.go "$RUNNER_TEMP/mobile/app/main.go"
           cd "$RUNNER_TEMP/mobile"
           go mod tidy
           "$RUNNER_TEMP/omni" mobile build --target android
@@ -75,7 +77,7 @@ jobs:
           api-level: 35
           arch: x86_64
           disable-animations: true
-          script: go run ./tools/cmd/nativeprobe android "$RUNNER_TEMP/mobile"
+          script: OMNIGO_MOBILE_INTEGRATION=1 go run ./tools/cmd/nativeprobe android "$RUNNER_TEMP/mobile"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

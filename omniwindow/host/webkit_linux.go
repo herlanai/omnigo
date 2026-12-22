@@ -6,7 +6,9 @@ import (
 	"context"
 	"fmt"
 	"net/url"
+	"os"
 	"runtime"
+	"strings"
 
 	"github.com/ebitengine/purego"
 	"github.com/herlanai/omnigo/internal/runtime/dispatch"
@@ -41,6 +43,9 @@ type gtkAPI struct {
 }
 
 func loadGTK() (*gtkAPI, error) {
+	if err := checkWebKitNamespaces(os.ReadFile, os.Geteuid()); err != nil {
+		return nil, err
+	}
 	a := &gtkAPI{}
 	libraries := []struct {
 		name    string
@@ -67,6 +72,20 @@ func loadGTK() (*gtkAPI, error) {
 		}
 	}
 	return a, nil
+}
+
+// WebKitGTK can terminate the process if its sandbox helper cannot create
+// namespaces. Reject explicit kernel prohibitions without changing host policy.
+func checkWebKitNamespaces(read func(string) ([]byte, error), uid int) error {
+	for _, key := range []string{"user/max_user_namespaces", "user/max_mnt_namespaces", "kernel/unprivileged_userns_clone"} {
+		if uid == 0 && key == "kernel/unprivileged_userns_clone" {
+			continue
+		}
+		if data, err := read("/proc/sys/" + key); err == nil && strings.TrimSpace(string(data)) == "0" {
+			return fmt.Errorf("host: WebKitGTK sandbox requires Linux namespaces (%s disabled)", key)
+		}
+	}
+	return nil
 }
 func runNative(ctx context.Context, o Options) error {
 	if o.Window.URL == "" {
@@ -102,6 +121,7 @@ func runNative(ctx context.Context, o Options) error {
 	a.size(window, int32(o.Window.Width), int32(o.Window.Height))
 	a.minimum(web, int32(o.Window.MinWidth), int32(o.Window.MinHeight))
 	h := &Controller{queue: dispatch.New(128), ctx: ctx, wake: func() { a.wake(0) }}
+	h.startDialog = h.startDesktopDialog
 	defer h.close()
 	h.activate = func() error { a.present(window); return nil }
 	closed := false

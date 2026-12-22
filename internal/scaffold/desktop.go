@@ -67,6 +67,7 @@ func writeConfig(write projectWriter, kind, name, id string) error {
 			licenses = append(licenses, "licenses/"+e.Name())
 		}
 		c.Bundle = &appbuild.BundleConfig{Name: name, ID: id, Version: "0.1.0", Icon: "app/assets/AppIcon.icns", Licenses: licenses, Destination: "releases/0.1.0"}
+		c.Bundle.LinuxIcon = "app/assets/icon.png"
 	}
 	data, err := json.MarshalIndent(c, "", "  ")
 	if err != nil {
@@ -114,26 +115,27 @@ func writeDesktop(write projectWriter, kind, name string) error {
 	}
 	readme := fmt.Sprintf(`# %s
 
-Template: %s. Requires Go 1.26+, a local OmniGo checkout and the omni CLI.
+Template: %s. Requires Go 1.26+ and the omni CLI.
 Check goos, goarch and output in omnigo.json. Node.js is optional for this starter.
 
-Install the CLI from the framework checkout: go install ./cmd/omni
-Then run these commands in this project:
+Use the CLI that generated this project. Check go.mod for the pinned version or local framework path.
+Run these commands in this project.
 
 `+"```sh"+`
 go mod tidy
 omni doctor
 omni build
-# On macOS and Linux you can also run omni dev.
-# On macOS use omni package for an app bundle and DMG.
+# For development, use omni dev on a matching desktop host.
+# Use omni package for a macOS app and DMG, a Windows installer or a Linux .deb.
 `+"```"+`
 
 All commands read omnigo.json. Run build/app on Linux or build/app.exe on Windows.
 Go windows on Linux require libX11.so.6 and DISPLAY. WebView projects need GTK4/WebKitGTK 6 on Linux or WebView2 Runtime and a matching WebView2Loader.dll beside the executable on Windows.
 
-On macOS, development rebuilds and restarts the app.
-Packaging creates releases/0.1.0/%s.app and its DMG with an Applications shortcut.
-Choose a new bundle.destination for subsequent packages. Signing is ad-hoc, not notarized.
+On macOS, packaging creates releases/0.1.0/%s.app and its DMG with an Applications shortcut.
+The default macOS signature is ad-hoc. See omni package --help for signing and notarization options.
+Windows packaging requires makensis and WebView projects must set bundle.webView2Loader.
+Choose a new bundle.destination for subsequent packages.
 Copy the app out of the checkout before checking launch, icon, input and window behavior.
 No Go toolchain, Node or source checkout is needed to run the packaged app.
 

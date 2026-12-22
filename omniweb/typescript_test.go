@@ -102,3 +102,58 @@ func TestGenerateRejectsAmbiguousWireTypes(t *testing.T) {
 		})
 	}
 }
+
+func TestTypeScriptStreamMethods(t *testing.T) {
+	router := NewRouter(1, 1024)
+	streams := NewStreams(1)
+	for _, name := range []string{"stream.z", "stream.a"} {
+		if err := BindStream(streams, name, "read", func(context.Context, int, *Channel[wireNode]) (string, error) {
+			t.Error("invoked stream")
+			return "", nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	source, err := GenerateTypeScriptContracts(router, nil, streams)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(source), `"stream.a": { input: number; value: Wire1; output: string }`) || strings.Index(string(source), "stream.a") >= strings.Index(string(source), "stream.z") {
+		t.Fatal(string(source))
+	}
+	if err := BindStream(streams, "bad", "read", func(context.Context, int, *Channel[chan int]) (string, error) { return "", nil }); err != nil {
+		t.Fatal(err)
+	}
+	if output, err := GenerateTypeScriptContracts(router, nil, streams); err == nil || output != nil || !strings.Contains(err.Error(), "bad stream value") {
+		t.Fatal(err)
+	}
+	compiler, err := exec.LookPath("tsc")
+	if err != nil {
+		t.Skip("compiler unavailable")
+	}
+	dir := t.TempDir()
+	sdk, err := os.ReadFile("client/index.ts")
+	if err != nil {
+		t.Fatal(err)
+	}
+	use := `import {OmniWebStreams} from "./sdk"
+import type {Streams} from "./bindings"
+const client = new OmniWebStreams<Streams>()
+const stream = client.call("stream.a", 3)
+stream.onmessage = node => {const s: string = node.name}
+const result: Promise<string> = stream.result
+// @ts-expect-error requires a number
+client.call("stream.z", "wrong")
+// @ts-expect-error unknown stream
+client.call("unknown", 2)`
+	for path, data := range map[string][]byte{"sdk.ts": sdk, "bindings.ts": source, "use.ts": []byte(use)} {
+		if err := os.WriteFile(filepath.Join(dir, path), data, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cmd := exec.Command(compiler, "--noEmit", "--strict", "--target", "ES2022", "--module", "ESNext", "--lib", "ES2022,DOM", "use.ts")
+	cmd.Dir = dir
+	if output, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("TypeScript compile %v: %s", err, output)
+	}
+}

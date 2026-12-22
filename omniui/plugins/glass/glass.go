@@ -1,5 +1,5 @@
-// Package glass implements an optional CPU backdrop material. Native AppKit
-// materials, GPU shaders and merging pane groups are not yet implemented.
+// Package glass implements a Go backdrop material with a device-resident
+// pass on compatible renderers and a CPU path for other surfaces.
 package glass
 
 import (

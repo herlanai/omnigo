@@ -63,12 +63,14 @@ func d3dError(op string, hr uintptr) error {
 
 type d3dRenderer struct {
 	device, context, shader *d3dObject
-	input, output           d3dBuffer
+	input, output, scene    d3dBuffer
 }
 
 func (r *d3dRenderer) trim() {
 	r.input.release()
 	r.output.release()
+	r.scene.release()
+	r.scene = d3dBuffer{}
 	r.input, r.output = d3dBuffer{}, d3dBuffer{}
 }
 func (r *d3dRenderer) close() {
@@ -169,6 +171,12 @@ func (b *d3dBuffer) ensure(device *d3dObject, count, stride, bind uint32) error 
 }
 
 func (r *d3dRenderer) render(dst *image.RGBA, fills []fill) error {
+	return r.draw(dst, fills, false)
+}
+func (r *d3dRenderer) renderBackdrop(dst *image.RGBA, fills []fill) error {
+	return r.draw(dst, fills, true)
+}
+func (r *d3dRenderer) draw(dst *image.RGBA, fills []fill, save bool) error {
 	width, height := dst.Rect.Dx(), dst.Rect.Dy()
 
 	if err := r.input.ensure(r.device, uint32(len(fills)), uint32(unsafe.Sizeof(fill{})), bindShaderResource); err != nil {
@@ -181,10 +189,20 @@ func (r *d3dRenderer) render(dst *image.RGBA, fills []fill) error {
 	ctx := r.context
 	ctx.call(48, uintptr(unsafe.Pointer(r.input.data)), 0, 0, uintptr(unsafe.Pointer(&fills[0])), 0, 0) // UpdateSubresource
 	ctx.call(67, 0, 1, uintptr(unsafe.Pointer(&r.input.view)))                                          // CSSetShaderResources
-	ctx.call(68, 0, 1, uintptr(unsafe.Pointer(&r.output.view)), 0)                                      // CSSetUnorderedAccessViews
-	ctx.call(69, uintptr(unsafe.Pointer(r.shader)), 0, 0)                                               // CSSetShader
-	ctx.call(41, uintptr((width+7)/8), uintptr((height+7)/8), 1)                                        // Dispatch
-	ctx.call(110)                                                                                       // ClearState releases bindings before copying or resizing.
+	if fills[0].Style[3] != 0 {
+		ctx.call(67, 1, 1, uintptr(unsafe.Pointer(&r.scene.view)))
+	}
+	ctx.call(68, 0, 1, uintptr(unsafe.Pointer(&r.output.view)), 0) // CSSetUnorderedAccessViews
+	ctx.call(69, uintptr(unsafe.Pointer(r.shader)), 0, 0)          // CSSetShader
+	ctx.call(41, uintptr((width+7)/8), uintptr((height+7)/8), 1)   // Dispatch
+	ctx.call(110)                                                  // ClearState releases bindings before copying or resizing.
+	if save {
+		if err := r.scene.ensure(r.device, uint32(width*height), 4, bindShaderResource); err != nil {
+			return err
+		}
+		ctx.call(47, uintptr(unsafe.Pointer(r.scene.data)), uintptr(unsafe.Pointer(r.output.data))) // CopyResource
+		return nil
+	}
 	staging := uintptr(unsafe.Pointer(r.output.staging))
 	ctx.call(47, staging, uintptr(unsafe.Pointer(r.output.data))) // CopyResource
 	var mapped struct {

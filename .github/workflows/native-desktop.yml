@@ -87,7 +87,7 @@ jobs:
         with:
           go-version-file: go.mod
       - name: Install native WebKit runtime
-        run: sudo apt-get update && sudo apt-get install -y xvfb dbus-x11 libgtk-4-1 libwebkitgtk-6.0-4
+        run: sudo apt-get update && sudo apt-get install -y xvfb dbus-x11 libgtk-4-1 libwebkitgtk-6.0-4 at-spi2-core libxext6
       - name: Run real page JavaScript and Go roundtrip
         env:
           CGO_ENABLED: '0'
@@ -96,6 +96,12 @@ jobs:
           set -euo pipefail
           dbus-run-session -- xvfb-run -a go run -tags omnigo_webkitgtk ./examples/webview-smoke 2>&1 | tee webkit-results.txt
           grep -q '^PASS: native page JavaScript' webkit-results.txt
+          export OMNIGO_DESKTOP_PROBE=1 GDK_BACKEND=x11
+          go test -c -tags omnigo_webkitgtk -o "$RUNNER_TEMP/desktop.test" ./omniwindow/host
+          for test in TestEmbeddedDesktopNative TestDesktopAccessibilityNative; do
+            dbus-run-session -- xvfb-run -a "$RUNNER_TEMP/desktop.test" -test.v -test.timeout=80s -test.run "^$test$" 2>&1 | tee -a webkit-results.txt
+            grep -q "^--- PASS: $test " webkit-results.txt
+          done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -131,6 +137,13 @@ jobs:
           & ./build/webview2/smoke.exe 2>&1 | Tee-Object webview2-results.txt
           if ($LASTEXITCODE -ne 0) { throw 'WebView2 native probe failed' }
           if (-not (Select-String -Path webview2-results.txt -Pattern '^PASS: native message/reply RPC')) { throw 'Missing successful native RPC result' }
+          $env:OMNIGO_DESKTOP_PROBE = '1'
+          go test -c -tags omnigo_webview2 -o build/webview2/desktop.exe ./omniwindow/host
+          if ($LASTEXITCODE -ne 0) { throw 'Desktop integration test build failed' }
+          foreach ($case in 'TestEmbeddedDesktopNative', 'TestDesktopAccessibilityNative') {
+            & ./build/webview2/desktop.exe -test.v -test.timeout=80s -test.run "^$case$" 2>&1 | Tee-Object -FilePath webview2-results.txt -Append
+            if ($LASTEXITCODE -ne 0 -or -not (Select-String -Path webview2-results.txt -Pattern "^--- PASS: $case ")) { throw "Missing native result for $case" }
+          }
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"reflect"
 	"sync"
 	"time"
 )
@@ -25,8 +26,9 @@ type streamFrame struct {
 	Error   *Fault          `json:"error,omitempty"`
 }
 type streamEntry struct {
-	permission string
-	prepare    func(json.RawMessage) (func(context.Context, *streamWriter) (json.RawMessage, error), error)
+	input, value, output reflect.Type
+	permission           string
+	prepare              func(json.RawMessage) (func(context.Context, *streamWriter) (json.RawMessage, error), error)
 }
 
 // Streams registers request-scoped typed streaming methods. Handlers run off the
@@ -89,23 +91,25 @@ func BindStream[Request, Value, Result any](s *Streams, name, permission string,
 	if _, exists := s.methods[name]; exists {
 		return errors.New("omniweb: duplicate stream method")
 	}
-	s.methods[name] = streamEntry{permission: permission, prepare: func(raw json.RawMessage) (func(context.Context, *streamWriter) (json.RawMessage, error), error) {
-		var input Request
-		if err := decode(raw, &input); err != nil {
-			return nil, ErrInvalidRequest
-		}
-		return func(ctx context.Context, w *streamWriter) (json.RawMessage, error) {
-			result, err := handler(ctx, input, &Channel[Value]{writer: w})
-			if err != nil {
-				return nil, err
+	s.methods[name] = streamEntry{
+		input: reflect.TypeFor[Request](), value: reflect.TypeFor[Value](), output: reflect.TypeFor[Result](),
+		permission: permission, prepare: func(raw json.RawMessage) (func(context.Context, *streamWriter) (json.RawMessage, error), error) {
+			var input Request
+			if err := decode(raw, &input); err != nil {
+				return nil, ErrInvalidRequest
 			}
-			encoded, err := json.Marshal(result)
-			if len(encoded) > 1<<20 {
-				return nil, ErrTooLarge
-			}
-			return encoded, err
-		}, nil
-	}}
+			return func(ctx context.Context, w *streamWriter) (json.RawMessage, error) {
+				result, err := handler(ctx, input, &Channel[Value]{writer: w})
+				if err != nil {
+					return nil, err
+				}
+				encoded, err := json.Marshal(result)
+				if len(encoded) > 1<<20 {
+					return nil, ErrTooLarge
+				}
+				return encoded, err
+			}, nil
+		}}
 	return nil
 }
 

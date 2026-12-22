@@ -1,0 +1,94 @@
+2026-12-23    Local native validation, selected output. All times are test durations.
+Debian 13 arm64, X11 via Xvfb, Fcitx5 inline then server, WebKitGTK 6 sandbox enabled
+    Device: llvmpipe (LLVM 19.1.7, 128 bits) (0xffffffff)
+--- PASS: TestNativeDirect (1.74s)
+--- PASS: TestSnapshotsProvidersAndOwnership (0.00s)
+--- PASS: TestFailuresCancellationAndRelease (0.00s)
+--- PASS: TestNativeEncodings (0.00s)
+--- PASS: TestNativeX11Selection (0.12s)
+--- PASS: TestXClipInterop (0.05s)
+--- PASS: TestNativeX11Pinyin (0.19s)
+--- PASS: TestXIMPreedit (0.00s)
+--- PASS: TestNativeX11ManagedResize (0.01s)
+--- PASS: TestNativeX11Pinyin (0.18s)
+--- PASS: TestXIMPreedit (0.00s)
+--- PASS: TestNativeX11ManagedResize (0.01s)
+--- PASS: TestCheckWebKitNamespaces (0.00s)
+--- PASS: TestEmbeddedDesktopNative (0.37s)
+--- PASS: TestATSPISignatures (0.00s)
+--- PASS: TestATSPIUnicodeRanges (0.00s)
+--- PASS: TestDesktopAccessibilityNative (0.02s)
+--- PASS: TestNativeX11Editor (0.07s)
+PASS: native page JavaScript, Unicode HTTP roundtrip and host shutdown
+OMNI_RESULT=0
+
+Windows 11 ARM64 VM, first six arm64 (D3D11 virtual adapter then WARP), last three x64 emulation (WARP)
+--- PASS: TestEmbeddedDesktopNative (0.89s)
+--- PASS: TestAutomationCallbackLayout (0.00s)
+--- PASS: TestDesktopAccessibilityNative (0.16s)
+--- PASS: TestNativeDirect (1.14s)
+--- PASS: TestD3D11NativePixels (0.82s)
+--- PASS: TestD3D11NativePixels (0.78s)
+--- PASS: TestEmbeddedDesktopNative (1.07s)
+--- PASS: TestDesktopAccessibilityNative (0.34s)
+--- PASS: TestD3D11NativePixels (1.30s)
+PASS: native page JavaScript, Unicode HTTP roundtrip and host shutdown
+
+macOS arm64, editor, real clangd, independent module and race
+--- PASS: TestEditorWrappedOverride (0.00s)
+    editor_order_test.go:144: matched 91707 of 91707
+    editor_order_test.go:144: matched 770241 of 770241
+--- PASS: TestEditorWrappedLevelsAndCache (0.00s)
+    editor_test.go:127: joined advance 26.453 vs isolated 33.711
+--- PASS: TestArabicEditorWithFont (0.00s)
+external-lsp.log:--- PASS: TestExternalClangdRename (0.05s)
+external-lsp.log:--- PASS: TestExternalClangdRename (0.03s)
+external-lsp.log:--- PASS: TestExternalClangdRename (0.03s)
+lsp-final.log:--- PASS: TestClangd (0.15s)
+lsp-final.log:--- PASS: TestClangdWorkspaceRename (0.03s)
+lsp-final.log:--- PASS: TestUTF16Coordinates (0.00s)
+lsp-final.log:--- PASS: TestInvalidFrame (0.00s)
+lsp-final.log:--- PASS: TestClientRoundTrip (0.00s)
+lsp-final.log:--- PASS: TestCloseUnblocksInitialization (0.00s)
+lsp-final.log:--- PASS: TestWorkspaceRename (0.00s)
+lsp-final.log:--- PASS: TestRenameInvalidWorkspace (0.00s)
+ok  	github.com/herlanai/omnigo/omniui/baseui	9.303s
+ok  	github.com/herlanai/omnigo/omniui/plugins/lsp	1.435s
+ok  	github.com/herlanai/omnigo/omniui/plugins/typeset	1.238s
+
+Android API 35 arm64 emulator (software)
+OMNIGO_MOBILE_GPU {Vendor:Google (Google Inc. (Google)) Renderer:Android Emulator OpenGL ES Translator (ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0) (0x0000C0DE)), SwiftShader driver-5.0.0)) Version:OpenGL ES 3.1 (OpenGL ES 3.1.0 (ANGLE 2.1.1 git hash: fbf66f49c7cc)) MaxTextureSize:8192}
+OMNIGO_MOBILE_READY
+OMNIGO_MOBILE_POWER {Level:100 Charging:true LowPower:false}
+OMNIGO_MOBILE_PAGE
+OMNIGO_MOBILE_EDIT
+PASS: Android emulator installed and presented Go controls
+iOS arm64 simulator (software)
+OMNIGO_MOBILE_GPU {Vendor:Apple Inc. Renderer:Apple Software Renderer Version:OpenGL ES 2.0 APPLE-21.0.14 MaxTextureSize:4096}
+OMNIGO_MOBILE_READY
+OMNIGO_MOBILE_POWER {Level:-1 Charging:false LowPower:false}
+OMNIGO_MOBILE_PAGE
+PASS: iOS simulator installed and presented Go controls
+Separate UIKit marked/committed text exercise
+OMNIGO_KEYBOARD_ACTIVE
+EDIT "你"
+EDIT "你好😀"
+
+Mobile package microbenchmarks on macOS (not mobile GPU timings)
+goos: darwin
+goarch: arm64
+pkg: github.com/herlanai/omnigo/omniwindow/mobile
+cpu: Apple M2 Max
+BenchmarkInputChange-12     	 9477559	        37.08 ns/op	       0 B/op	       0 allocs/op
+BenchmarkInputChange-12     	 9822579	        37.39 ns/op	       0 B/op	       0 allocs/op
+BenchmarkInputChange-12     	 9557892	        36.51 ns/op	       0 B/op	       0 allocs/op
+BenchmarkMobileCanvas-12    	     456	    745162 ns/op	   20047 B/op	      19 allocs/op
+BenchmarkMobileCanvas-12    	     476	    744340 ns/op	   19560 B/op	      19 allocs/op
+BenchmarkMobileCanvas-12    	     490	    738721 ns/op	   19243 B/op	      19 allocs/op
+PASS
+ok  	github.com/herlanai/omnigo/omniwindow/mobile	2.608s
+
+External macOS application (local ad-hoc)
+hdiutil: verify: checksum of "OmniGo Validation-darwin-arm64.dmg" is VALID
+arm64
+9036626f71cc1798581d5aa214cd0ccb8e52fa05afa5ef4f5b8826cc80bf7faa  OmniGo Validation-darwin-arm64.dmg

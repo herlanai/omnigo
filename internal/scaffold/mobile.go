@@ -57,11 +57,12 @@ func writeMobile(write projectWriter, name, id string) error {
 
 Experimental iOS/Android Go controls, native lifecycle/touch and CPU RGBA presentation.
 Requires Go 1.26+. Mobile native ABI/linking uses cgo; desktop builds do not.
-Install the framework CLI from its checkout: go install ./cmd/omni
+Use the omni CLI that generated this project. See go.mod for the framework version or local path.
 
 From this project:
 
     go mod tidy
+    omni mobile devices --json                # dev accepts --device ID
     omni mobile doctor --target ios-simulator
     omni mobile dev --target ios-simulator      # rebuild+reinstall+relaunch on save
     omni mobile build --target ios-simulator
@@ -73,7 +74,7 @@ watches sources; it is a full rebuild loop, not a hot code swap. Targets from
 build go to build/mobile/<target>-arm64; choose a new mobile.output before rebuilding.
 iOS needs macOS/Xcode. Simulator bundles are ad-hoc signed; device bundles are unsigned
 and require your provisioning/signing/export workflow. Android needs the official NDK,
-Java, SDK platform 35 / Build Tools 35.0.0, gomobile and gomobile init; the generated APK is development-signed, not store-ready.
+JDK 21 (java, javac and keytool), SDK platform 35 / Build Tools 35.0.0, gomobile and gomobile init; the generated APK is development-signed, not store-ready.
 Install gomobile at the version pinned in the framework docs/mobile.md. The SDK tools
 set minSdk 23 / targetSdk 35, align native libraries and verify the development signature.
 Keep the generated .omni/android-debug.p12 private and stable for development updates.

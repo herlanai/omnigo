@@ -1,0 +1,231 @@
+Go 1.26.6 darwin/arm64 CGO_ENABLED=0. Before: b00c5bd + benchmark functions; after: working tree. Five interleaved runs per benchmark.
+1 baseui before
+goos: darwin
+goarch: arm64
+pkg: github.com/herlanai/omnigo/omniui/baseui
+cpu: Apple M2 Max
+BenchmarkLongCursor-12    	     141	   4223572 ns/op	       0 B/op	       0 allocs/op
+BenchmarkWrapMixed-12     	     140	   4223478 ns/op	  334642 B/op	     744 allocs/op
+PASS
+1 baseui after
+goos: darwin
+goarch: arm64
+pkg: github.com/herlanai/omnigo/omniui/baseui
+cpu: Apple M2 Max
+BenchmarkLongCursor-12    	28487192	        20.98 ns/op	       0 B/op	       0 allocs/op
+BenchmarkWrapMixed-12     	    4366	    137154 ns/op	   80511 B/op	      24 allocs/op
+PASS
+1 markdown before
+goos: darwin
+goarch: arm64
+pkg: github.com/herlanai/omnigo/omniui/plugins/markdown
+cpu: Apple M2 Max
+BenchmarkMarkdownStreamingView-12    	     211	   2780923 ns/op	 5129388 B/op	   39087 allocs/op
+BenchmarkStreamingCode-12            	     100	   5637813 ns/op	11811831 B/op	   85124 allocs/op
+PASS
+1 markdown after
+goos: darwin
+goarch: arm64
+pkg: github.com/herlanai/omnigo/omniui/plugins/markdown
+cpu: Apple M2 Max
+BenchmarkMarkdownStreamingView-12    	     384	   1507610 ns/op	 2137159 B/op	   13392 allocs/op
+BenchmarkStreamingCode-12            	     372	   1599290 ns/op	 2549280 B/op	   14820 allocs/op
+PASS
+1 mobile before
+goos: darwin
+goarch: arm64
+pkg: github.com/herlanai/omnigo/omniwindow/mobile
+cpu: Apple M2 Max
+BenchmarkMobileCanvas-12    	     654	    899504 ns/op	 5276037 B/op	      21 allocs/op
+PASS
+1 mobile after
+goos: darwin
+goarch: arm64
+pkg: github.com/herlanai/omnigo/omniwindow/mobile
+cpu: Apple M2 Max
+BenchmarkMobileCanvas-12    	     706	    793475 ns/op	   15952 B/op	      19 allocs/op
+PASS
+2 baseui before
+goos: darwin
+goarch: arm64
+pkg: github.com/herlanai/omnigo/omniui/baseui
+cpu: Apple M2 Max
+BenchmarkLongCursor-12    	     142	   4201808 ns/op	       0 B/op	       0 allocs/op
+BenchmarkWrapMixed-12     	     140	   4237789 ns/op	  334641 B/op	     744 allocs/op
+PASS
+2 baseui after
+goos: darwin
+goarch: arm64
+pkg: github.com/herlanai/omnigo/omniui/baseui
+cpu: Apple M2 Max
+BenchmarkLongCursor-12    	29187847	        20.91 ns/op	       0 B/op	       0 allocs/op
+BenchmarkWrapMixed-12     	    4270	    140261 ns/op	   80632 B/op	      24 allocs/op
+PASS
+2 markdown before
+goos: darwin
+goarch: arm64
+pkg: github.com/herlanai/omnigo/omniui/plugins/markdown
+cpu: Apple M2 Max
+BenchmarkMarkdownStreamingView-12    	     200	   2951819 ns/op	 5129573 B/op	   39088 allocs/op
+BenchmarkStreamingCode-12            	     100	   5828188 ns/op	11811862 B/op	   85124 allocs/op
+PASS
+2 markdown after
+goos: darwin
+goarch: arm64
+pkg: github.com/herlanai/omnigo/omniui/plugins/markdown
+cpu: Apple M2 Max
+BenchmarkMarkdownStreamingView-12    	     408	   1466012 ns/op	 2137136 B/op	   13392 allocs/op
+BenchmarkStreamingCode-12            	     380	   1586394 ns/op	 2549259 B/op	   14820 allocs/op
+PASS
+2 mobile before
+goos: darwin
+goarch: arm64
+pkg: github.com/herlanai/omnigo/omniwindow/mobile
+cpu: Apple M2 Max
+BenchmarkMobileCanvas-12    	     655	    902111 ns/op	 5276036 B/op	      21 allocs/op
+PASS
+2 mobile after
+goos: darwin
+goarch: arm64
+pkg: github.com/herlanai/omnigo/omniwindow/mobile
+cpu: Apple M2 Max
+BenchmarkMobileCanvas-12    	     745	    792869 ns/op	   15560 B/op	      19 allocs/op
+PASS
+3 baseui before
+goos: darwin
+goarch: arm64
+pkg: github.com/herlanai/omnigo/omniui/baseui
+cpu: Apple M2 Max
+BenchmarkLongCursor-12    	     141	   4214671 ns/op	       0 B/op	       0 allocs/op
+BenchmarkWrapMixed-12     	     141	   4184038 ns/op	  333450 B/op	     744 allocs/op
+PASS
+3 baseui after
+goos: darwin
+goarch: arm64
+pkg: github.com/herlanai/omnigo/omniui/baseui
+cpu: Apple M2 Max
+BenchmarkLongCursor-12    	29086383	        20.62 ns/op	       0 B/op	       0 allocs/op
+BenchmarkWrapMixed-12     	    4364	    137085 ns/op	   80513 B/op	      24 allocs/op
+PASS
+3 markdown before
+goos: darwin
+goarch: arm64
+pkg: github.com/herlanai/omnigo/omniui/plugins/markdown
+cpu: Apple M2 Max
+BenchmarkMarkdownStreamingView-12    	     216	   2776031 ns/op	 5129327 B/op	   39087 allocs/op
+BenchmarkStreamingCode-12            	     100	   5649066 ns/op	11811725 B/op	   85124 allocs/op
+PASS
+3 markdown after
+goos: darwin
+goarch: arm64
+pkg: github.com/herlanai/omnigo/omniui/plugins/markdown
+cpu: Apple M2 Max
+BenchmarkMarkdownStreamingView-12    	     406	   1480750 ns/op	 2137133 B/op	   13392 allocs/op
+BenchmarkStreamingCode-12            	     381	   1591170 ns/op	 2549283 B/op	   14820 allocs/op
+PASS
+3 mobile before
+goos: darwin
+goarch: arm64
+pkg: github.com/herlanai/omnigo/omniwindow/mobile
+cpu: Apple M2 Max
+BenchmarkMobileCanvas-12    	     657	    899098 ns/op	 5276054 B/op	      21 allocs/op
+PASS
+3 mobile after
+goos: darwin
+goarch: arm64
+pkg: github.com/herlanai/omnigo/omniwindow/mobile
+cpu: Apple M2 Max
+BenchmarkMobileCanvas-12    	     763	    785954 ns/op	   15392 B/op	      19 allocs/op
+PASS
+4 baseui before
+goos: darwin
+goarch: arm64
+pkg: github.com/herlanai/omnigo/omniui/baseui
+cpu: Apple M2 Max
+BenchmarkLongCursor-12    	     140	   4232833 ns/op	       0 B/op	       0 allocs/op
+BenchmarkWrapMixed-12     	     141	   4188779 ns/op	  333450 B/op	     744 allocs/op
+PASS
+4 baseui after
+goos: darwin
+goarch: arm64
+pkg: github.com/herlanai/omnigo/omniui/baseui
+cpu: Apple M2 Max
+BenchmarkLongCursor-12    	29113140	        20.66 ns/op	       0 B/op	       0 allocs/op
+BenchmarkWrapMixed-12     	    4416	    135893 ns/op	   80450 B/op	      24 allocs/op
+PASS
+4 markdown before
+goos: darwin
+goarch: arm64
+pkg: github.com/herlanai/omnigo/omniui/plugins/markdown
+cpu: Apple M2 Max
+BenchmarkMarkdownStreamingView-12    	     219	   2778221 ns/op	 5129390 B/op	   39087 allocs/op
+BenchmarkStreamingCode-12            	     100	   5664811 ns/op	11811723 B/op	   85124 allocs/op
+PASS
+4 markdown after
+goos: darwin
+goarch: arm64
+pkg: github.com/herlanai/omnigo/omniui/plugins/markdown
+cpu: Apple M2 Max
+BenchmarkMarkdownStreamingView-12    	     411	   1460081 ns/op	 2137109 B/op	   13392 allocs/op
+BenchmarkStreamingCode-12            	     378	   1581528 ns/op	 2549277 B/op	   14820 allocs/op
+PASS
+4 mobile before
+goos: darwin
+goarch: arm64
+pkg: github.com/herlanai/omnigo/omniwindow/mobile
+cpu: Apple M2 Max
+BenchmarkMobileCanvas-12    	     660	    896042 ns/op	 5276037 B/op	      21 allocs/op
+PASS
+4 mobile after
+goos: darwin
+goarch: arm64
+pkg: github.com/herlanai/omnigo/omniwindow/mobile
+cpu: Apple M2 Max
+BenchmarkMobileCanvas-12    	     760	    787298 ns/op	   15420 B/op	      19 allocs/op
+PASS
+5 baseui before
+goos: darwin
+goarch: arm64
+pkg: github.com/herlanai/omnigo/omniui/baseui
+cpu: Apple M2 Max
+BenchmarkLongCursor-12    	     142	   4190362 ns/op	       0 B/op	       0 allocs/op
+BenchmarkWrapMixed-12     	     140	   4213763 ns/op	  334641 B/op	     744 allocs/op
+PASS
+5 baseui after
+goos: darwin
+goarch: arm64
+pkg: github.com/herlanai/omnigo/omniui/baseui
+cpu: Apple M2 Max
+BenchmarkLongCursor-12    	26435211	        20.73 ns/op	       0 B/op	       0 allocs/op
+BenchmarkWrapMixed-12     	    4383	    136412 ns/op	   80491 B/op	      24 allocs/op
+PASS
+5 markdown before
+goos: darwin
+goarch: arm64
+pkg: github.com/herlanai/omnigo/omniui/plugins/markdown
+cpu: Apple M2 Max
+BenchmarkMarkdownStreamingView-12    	     222	   2746281 ns/op	 5129365 B/op	   39087 allocs/op
+BenchmarkStreamingCode-12            	     100	   5882115 ns/op	11812021 B/op	   85125 allocs/op
+PASS
+5 markdown after
+goos: darwin
+goarch: arm64
+pkg: github.com/herlanai/omnigo/omniui/plugins/markdown
+cpu: Apple M2 Max
+BenchmarkMarkdownStreamingView-12    	     391	   1516303 ns/op	 2137158 B/op	   13392 allocs/op
+BenchmarkStreamingCode-12            	     368	   1623769 ns/op	 2549281 B/op	   14820 allocs/op
+PASS
+5 mobile before
+goos: darwin
+goarch: arm64
+pkg: github.com/herlanai/omnigo/omniwindow/mobile
+cpu: Apple M2 Max
+BenchmarkMobileCanvas-12    	     648	    915025 ns/op	 5276047 B/op	      21 allocs/op
+PASS
+5 mobile after
+goos: darwin
+goarch: arm64
+pkg: github.com/herlanai/omnigo/omniwindow/mobile
+cpu: Apple M2 Max
+BenchmarkMobileCanvas-12    	     750	    798055 ns/op	   15512 B/op	      19 allocs/op
+PASS

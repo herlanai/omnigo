@@ -146,3 +146,15 @@ func BenchmarkPersistentEdit(b *testing.B) {
 		_ = source.Replace(at, at, "x")
 	}
 }
+
+func TestSliceAcrossChunksClampsBeforeAllocation(t *testing.T) {
+	s := strings.Repeat("a", ChunkBytes-1) + "🦋中\n"
+	doc := New(s)
+	for _, bounds := range [][2]int{{-1, int(^uint(0) >> 1)}, {-5, -2}, {len(s), 0}, {0, 0}, {5, 10}, {ChunkBytes - 3, ChunkBytes + 2}, {ChunkBytes, len(s)}} {
+		a, b := bounds[0], bounds[1]
+		start := max(0, min(a, len(s)))
+		if got, want := doc.Slice(a, b), s[start:max(start, min(b, len(s)))]; got != want {
+			t.Fatalf("slice %d,%d: %q want %q", a, b, got, want)
+		}
+	}
+}

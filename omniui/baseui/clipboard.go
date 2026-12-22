@@ -1,5 +1,7 @@
 package baseui
 
+import "strings"
+
 // CopySelection exposes committed selected text to a platform clipboard
 // adapter. It never performs OS calls and does not export IME preedit text.
 func (s *Surface) CopySelection() (string, bool) {
@@ -17,7 +19,7 @@ func (s *Surface) CopySelection() (string, bool) {
 	if item.element.buffer == nil {
 		return "", false
 	}
-	text := item.element.buffer.Selected()
+	text := item.element.buffer.clipboardText()
 	return text, text != ""
 }
 
@@ -31,7 +33,7 @@ func (s *Surface) CutSelection() (text string, ok bool, err error) {
 	if !available || item.element.buffer == nil || item.element.password || item.element.readOnly || item.element.buffer.Composition() != "" {
 		return "", false, nil
 	}
-	text = item.element.buffer.Selected()
+	text = item.element.buffer.clipboardText()
 	if text == "" {
 		return "", false, nil
 	}
@@ -49,6 +51,24 @@ func (s *Surface) Paste(text string) error {
 	if item.element.onPaste != nil {
 		s.touch()
 		return guarded(func() { item.element.onPaste(text) })
+	}
+	e := item.element
+	if b := e.buffer; b != nil && len(b.extra) > 0 && e.codeConfig != nil && e.codeConfig.OnTextInput == nil && e.onText == nil {
+		lines := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
+		if len(lines) == len(b.extra)+1 {
+			s.touch()
+			before := b.Snapshot()
+			var editErr error
+			if err := guarded(func() {
+				editErr = b.replaceSelections(lines)
+				if editErr == nil && e.onChange != nil && !b.Snapshot().Same(before) {
+					e.onChange(b.String())
+				}
+			}); err != nil {
+				return err
+			}
+			return editErr
+		}
 	}
 	return s.TextInput(text)
 }

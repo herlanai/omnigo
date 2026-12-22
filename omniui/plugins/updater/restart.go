@@ -52,6 +52,38 @@ func (b *BundleInstallation) RestartAndConfirm(ctx context.Context, executable s
 	if digest != b.digest {
 		return nil, errors.New("updater: installed bundle changed")
 	}
+	return superviseStartup(ctx, filepath.Join(b.target, "Contents", "MacOS", executable), filepath.Dir(b.target), b.finishLocked, args)
+}
+
+// RestartAndConfirm starts a regular executable under the same startup
+// acknowledgment and rollback rules as bundle installation. The caller must
+// be an external helper that owns the transaction.
+func (i *Installation) RestartAndConfirm(ctx context.Context, args ...string) (*os.Process, error) {
+	if ctx == nil {
+		return nil, errors.New("updater: nil context")
+	}
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	if i.closed || i.restored {
+		return nil, errors.New("updater: no pending executable startup")
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	digest, err := hashFile(i.target)
+	if err != nil {
+		return nil, err
+	}
+	if digest != i.digest {
+		return nil, errors.New("updater: installed executable changed")
+	}
+	return superviseStartup(ctx, i.target, filepath.Dir(i.target), i.finishLocked, args)
+}
+
+func superviseStartup(ctx context.Context, executable, dir string, finish func(bool) error, args []string) (*os.Process, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	listener, err := net.Listen("tcp4", "127.0.0.1:0")
@@ -80,17 +112,17 @@ func (b *BundleInstallation) RestartAndConfirm(ctx context.Context, executable s
 			}
 		}
 	}()
-	cmd := exec.Command(filepath.Join(b.target, "Contents", "MacOS", executable), args...)
+	cmd := exec.Command(executable, args...)
 	for _, v := range os.Environ() {
 		if !strings.HasPrefix(v, startup.AddressEnv+"=") && !strings.HasPrefix(v, startup.TokenEnv+"=") {
 			cmd.Env = append(cmd.Env, v)
 		}
 	}
 	cmd.Env = append(cmd.Env, startup.AddressEnv+"="+listener.Addr().String(), startup.TokenEnv+"="+token)
-	cmd.Dir = filepath.Dir(b.target)
+	cmd.Dir = dir
 	prepareRestart(cmd)
 	if err = cmd.Start(); err != nil {
-		return nil, errors.Join(err, b.finishLocked(true))
+		return nil, errors.Join(err, finish(true))
 	}
 	exited := make(chan error, 1)
 	go func() { exited <- cmd.Wait() }()
@@ -99,16 +131,16 @@ func (b *BundleInstallation) RestartAndConfirm(ctx context.Context, executable s
 		select {
 		case err = <-exited:
 			_ = stopRestart(cmd)
-			return nil, errors.Join(fmt.Errorf("updater: application exited during startup: %v", err), b.finishLocked(true))
+			return nil, errors.Join(fmt.Errorf("updater: application exited during startup: %v", err), finish(true))
 		default:
 		}
-		if err = b.finishLocked(false); err != nil {
+		if err = finish(false); err != nil {
 			return cmd.Process, err
 		}
 		return cmd.Process, nil
 	case err = <-exited:
 		_ = stopRestart(cmd)
-		return nil, errors.Join(fmt.Errorf("updater: application exited before readiness: %v", err), b.finishLocked(true))
+		return nil, errors.Join(fmt.Errorf("updater: application exited before readiness: %v", err), finish(true))
 	case <-ctx.Done():
 		killErr := stopRestart(cmd)
 		if killErr != nil {
@@ -120,6 +152,6 @@ func (b *BundleInstallation) RestartAndConfirm(ctx context.Context, executable s
 		} else {
 			<-exited
 		}
-		return nil, errors.Join(ctx.Err(), killErr, b.finishLocked(true))
+		return nil, errors.Join(ctx.Err(), killErr, finish(true))
 	}
 }

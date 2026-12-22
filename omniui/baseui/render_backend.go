@@ -61,7 +61,7 @@ func (b *paintBatch) flush() error {
 	}
 	// Snapshot and software barriers need readable pixels, even during
 	// a direct window pass. Keep the same image header held by all painters.
-	if !b.frame.Final && b.dst.Pix == nil {
+	if !b.frame.Final && !b.frame.SaveBackdrop && b.dst.Pix == nil {
 		b.dst.Pix = make([]byte, b.dst.Stride*b.dst.Rect.Dy())
 	}
 	if err := b.renderer.RenderControls(b.dst, b.frame); err != nil {

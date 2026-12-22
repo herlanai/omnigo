@@ -9,13 +9,14 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"github.com/herlanai/omnigo/internal/runtime/dispatch"
-	ui "github.com/herlanai/omnigo/omniui/baseui"
 	"image/png"
 	"net"
 	"os"
 	"path/filepath"
 	"sync"
+
+	"github.com/herlanai/omnigo/internal/runtime/dispatch"
+	ui "github.com/herlanai/omnigo/omniui/baseui"
 )
 
 type Request struct {
@@ -29,9 +30,14 @@ type response struct {
 	Error  string          `json:"error,omitempty"`
 }
 type Handler func(Request) (any, error)
+
+// Post enqueues fn on the UI thread and reports its error on completion.
+// On submission failure it returns a non-nil error without enqueuing fn.
+type Post func(context.Context, func() error) (<-chan error, error)
+
 type Server struct {
 	listener    net.Listener
-	queue       *dispatch.Queue
+	post        Post
 	handler     Handler
 	ctx         context.Context
 	cancel      context.CancelFunc
@@ -46,6 +52,18 @@ type Server struct {
 func Listen(ctx context.Context, path string, queue *DispatchQueue, handler Handler) (*Server, error) {
 	if queue == nil || handler == nil || ctx == nil {
 		return nil, errors.New("automation: context, queue and handler required")
+	}
+	return ListenWithDispatch(ctx, path, queue.Submit, handler)
+}
+
+// ListenWithDispatch uses an existing UI dispatcher such as app.Dispatch.
+// The caller owns the dispatcher, private directory, and server lifetime.
+func ListenWithDispatch(ctx context.Context, path string, post Post, handler Handler) (*Server, error) {
+	if post == nil || handler == nil || ctx == nil {
+		return nil, errors.New("automation: context, dispatcher and handler required")
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 	info, e := os.Stat(filepath.Dir(path))
 	if e != nil {
@@ -63,7 +81,7 @@ func Listen(ctx context.Context, path string, queue *DispatchQueue, handler Hand
 		return nil, e
 	}
 	ctx, cancel := context.WithCancel(ctx)
-	s := &Server{listener: l, queue: queue, handler: handler, ctx: ctx, cancel: cancel, connections: make(map[net.Conn]bool)}
+	s := &Server{listener: l, post: post, handler: handler, ctx: ctx, cancel: cancel, connections: make(map[net.Conn]bool)}
 	s.wg.Add(1)
 	go s.accept()
 	go func() { <-ctx.Done(); s.Close() }()
@@ -103,7 +121,7 @@ func (s *Server) serve(c net.Conn) {
 			continue
 		}
 		reply := response{ID: req.ID}
-		done, e := s.queue.Submit(s.ctx, func() error { var err error; reply.Result, err = s.handler(req); return err })
+		done, e := s.post(s.ctx, func() error { var err error; reply.Result, err = s.handler(req); return err })
 		if e == nil {
 			select {
 			case e = <-done:
@@ -143,11 +161,29 @@ func (s *Server) Wait() { s.wg.Wait() }
 // the caller retains ownership of the surface and all declarative state.
 func SurfaceHandler(surface *ui.Surface, rebuild func() error) Handler {
 	return func(r Request) (any, error) {
+		if surface == nil {
+			return nil, errors.New("automation: missing surface")
+		}
 		decode := func(v any) error { return json.Unmarshal(r.Params, v) }
 		var err error
 		switch r.Method {
 		case "snapshot":
 			return surface.Accessibility(), nil
+		case "inspect":
+			var id string
+			if err := decode(&id); err != nil {
+				return nil, err
+			}
+			item, ok := surface.AccessibilityByID(id)
+			if !ok {
+				return nil, errors.New("automation: unknown control")
+			}
+			return item, nil
+		case "action":
+			var action Action
+			if err = decode(&action); err == nil {
+				err = surface.AccessibilityAction(action.ID, action.Action, action.Value)
+			}
 		case "capture":
 			img, e := surface.Render()
 			if e != nil {

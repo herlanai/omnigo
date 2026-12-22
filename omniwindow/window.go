@@ -26,6 +26,9 @@ type WindowOptions struct {
 	Width, Height, MinWidth, MinHeight int
 	TitleBarStyle                      TitleBarStyle
 	TrafficLightPosition               *Point
+	// WebTitleBarDrag enables opt-in DOM drag regions in the macOS main
+	// WebView's hidden title bar. It has no effect on embedded pages.
+	WebTitleBarDrag bool
 }
 
 func (o WindowOptions) Validate() error {

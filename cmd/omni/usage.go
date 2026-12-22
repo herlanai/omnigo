@@ -17,23 +17,25 @@ Usage: omni <command> [options]
 Commands:
   mobile     Build, watch or inspect iOS/Android native Go applications
   dev        Rebuild and restart a local application on source changes
-  package    Build a macOS app and DMG into a new release directory
+  package    Create macOS app/DMG, Windows NSIS installer or Linux Debian package
   build      Build an application executable from omnigo.json
   generate   Generate unary RPC TypeScript contracts from an application
   init       Create a Go desktop, WebView desktop or browser application
   doctor     Inspect development tools and platform capabilities
   keygen     Generate an Ed25519 update-signing key pair
+  delta      Build an update patch and emit unsigned release JSON
   i18n check Check application message catalogs
   version    Print CLI build version and revision
   help       Show this help or a command's flags
 
 Examples:
   omni init --template go --framework /path/to/omnigo ./my-app
+  omni init --template go --framework-version v0.1.17 ./pinned-app
   omni help init
   omni doctor --check --json
   omni i18n check --json ./my-app
 
-Windows dev, complete typed-client generation and release publishing are not
+Complete typed-client generation and release publishing are not
 implemented by this CLI yet. See docs/status.md for current capabilities.
 `
 

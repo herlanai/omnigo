@@ -87,12 +87,22 @@ type State struct {
 	doc    *Document
 	rich   map[string]*ui.RichTextState
 	code   map[string]*ui.CodeBlockState
+	blocks map[ast.Node]cachedBlock
 }
 
-func (s *State) Reset() { s.doc = nil; s.rich = nil; s.code = nil }
+// Keep only framework-built leaf blocks. Application callbacks can capture
+// arbitrary state, so a fresh callback must always get a fresh element.
+type cachedBlock struct {
+	id               string
+	size, lineHeight float64
+	wrap             bool
+	view             *ui.Element
+}
 
-// View caches unchanged documents and incrementally parses append-only plain
-// paragraph streams. Structured/global-reference Markdown uses full parsing.
+func (s *State) Reset() { s.doc = nil; s.rich = nil; s.code = nil; s.blocks = nil }
+
+// View reuses independent paragraphs, headings and closed fences and reparses
+// the potentially changing suffix, including lists and global references.
 func (s *State) View(id, source string, o Options) (*ui.Element, error) {
 	if len(source) > MaxSourceBytes {
 		return nil, errors.New("markdown: source exceeds 1 MiB")
@@ -319,7 +329,33 @@ func (s *State) Build(id string, d *Document, o Options) *ui.Element {
 			return ui.Text(key, string(n.Text(d.source))).Wrap(true)
 		}
 	}
-	root := ui.Column(id, children(d.root, id)...).Gap(o.BlockSpacing).Role("document").Label("Markdown document")
+	var views []*ui.Element
+	var next map[ast.Node]cachedBlock
+	if o.OnLink == nil && o.OnCopyCode == nil && o.Image == nil && o.CodeBlock == nil && o.CopyIcon == nil && o.RevealHeading == "" {
+		next = make(map[ast.Node]cachedBlock)
+	}
+	for n := d.root.FirstChild(); n != nil; n = n.NextSibling() {
+		key := id + "/" + strconv.Itoa(len(views))
+		_, paragraph := n.(*ast.Paragraph)
+		_, heading := n.(*ast.Heading)
+		_, fence := n.(*ast.FencedCodeBlock)
+		if next == nil || len(next) >= 2048 || !(paragraph || heading || fence) {
+			views = append(views, block(n, key))
+			continue
+		}
+		c := s.blocks[n]
+		if c.view == nil || c.id != key || c.size != o.FontSize || c.lineHeight != o.LineHeight || c.wrap != o.WrapCode {
+			c = cachedBlock{key, o.FontSize, o.LineHeight, o.WrapCode, block(n, key)}
+		} else if fence {
+			usedCode[key] = s.code[key]
+		} else {
+			usedRich[key] = s.rich[key]
+		}
+		next[n] = c
+		views = append(views, c.view)
+	}
+	s.blocks = next
+	root := ui.Column(id, views...).Gap(o.BlockSpacing).Role("document").Label("Markdown document")
 	s.rich = usedRich
 	s.code = usedCode
 	return root

@@ -27,16 +27,21 @@ func (s *Scope) flush() {
 }
 
 // Source is a signal or memo used by a derived value.
-type Source interface{ revision() uint64 }
+type Source interface {
+	revision() uint64
+	observe(*observer)
+}
 
 // Signal holds a comparable value. Do not copy a signal after first use.
 type Signal[T comparable] struct {
-	scope   *Scope
-	value   T
-	version uint64
+	scope     *Scope
+	value     T
+	version   uint64
+	observers map[*observer]struct{}
 }
 
-// New creates a signal. A nil scope disables change notifications.
+// New creates a signal. A nil scope skips window-wide invalidation while
+// direct subscribers still receive changes.
 func New[T comparable](scope *Scope, initial T) *Signal[T] {
 	return &Signal[T]{scope: scope, value: initial}
 }
@@ -51,6 +56,9 @@ func (s *Signal[T]) Set(value T) bool {
 	}
 	s.value = value
 	s.version++
+	for o := range s.observers {
+		o.notify()
+	}
 	if s.scope != nil {
 		s.scope.dirty = true
 		s.scope.flush()
@@ -58,7 +66,8 @@ func (s *Signal[T]) Set(value T) bool {
 	return true
 }
 
-// Derived caches the result of a pure computation. It holds no subscriptions.
+// Derived caches the result of a pure computation. Its observers listen
+// directly to its underlying signals, leaving evaluation lazy.
 type Derived[T any] struct {
 	compute func() T
 	deps    []Source

@@ -87,7 +87,7 @@ func (s *Surface) selectPlainText(item entry, x, y float64, extend bool) {
 		}
 		left = right
 	}
-	caret := utf8.RuneCountInString(source[:row.Start]) + column
+	caret := e.buffer.snapGrapheme(utf8.RuneCountInString(source[:row.Start]) + column)
 	anchor := caret
 	if extend {
 		anchor, _ = e.buffer.Selection()

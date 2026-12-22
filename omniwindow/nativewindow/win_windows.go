@@ -56,6 +56,7 @@ type paintStruct struct {
 	Reserved        [32]byte
 }
 type winHost struct {
+	getObject                                 func(uintptr, uintptr) uintptr
 	dpi                                       int
 	previousDPIContext                        uintptr
 	iconSource                                image.Image
@@ -89,6 +90,14 @@ func windowProc(hwnd uintptr, msg uint32, wp, lp uintptr) uintptr {
 	push := func(e Event) { w.events = append(w.events, e) }
 	xy := func() (float64, float64) { return float64(int16(lp & 0xffff)), float64(int16(lp >> 16)) }
 	switch msg {
+	case 0x003d: // WM_GETOBJECT
+		if int32(lp) == -25 && w.getObject != nil {
+			return w.getObject(wp, lp)
+		}
+	case 0x0003: // WM_MOVE
+		if w.getObject != nil {
+			push(Event{Kind: "move-window"})
+		}
 	case 0x2e0: // WM_DPICHANGED
 		if w.dpi != 0 && w.changeDPI(int(wp&0xffff), lp) {
 			return 0
@@ -377,7 +386,21 @@ func (w *winHost) present(img *image.RGBA) error {
 }
 
 // HWND returns the Win32 handle during UI callbacks only. Never retain it after Closing.
-func (w *Window) HWND() uintptr          { return w.NativeHandle() }
+func (w *Window) HWND() uintptr { return w.NativeHandle() }
+
+// SetAutomationProvider handles UiaRootObjectId on the UI thread. Passing
+// nil detaches the provider before native destruction.
+func (w *Window) SetAutomationProvider(fn func(uintptr, uintptr) uintptr) {
+	if driver, ok := w.driver.(*winHost); ok {
+		driver.getObject = fn
+	}
+}
+
+func (w *Window) ClientOrigin() image.Point {
+	var point struct{ X, Y int32 }
+	call("ClientToScreen", w.HWND(), uintptr(unsafe.Pointer(&point)))
+	return image.Pt(int(point.X), int(point.Y))
+}
 func (w *winHost) nativeHandle() uintptr { return w.hwnd }
 
 func winPointer(kind string, x, y float64, button int, flags uintptr) Event {

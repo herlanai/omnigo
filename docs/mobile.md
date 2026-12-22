@@ -1,7 +1,11 @@
 # iOS 与 Android：实验性 Go 界面构建
 
-本轮先打通 Go 控件移动应用。**移动 WebView 尚未实现**；桌面的 WebView 模板不能
-直接当作移动模板。当前平台/验收状态统一见 [status](status.md)。
+Go 控件移动应用使用独立模板。iOS 和 Android 可选 [mobilekit](../omniui/plugins/mobilekit)
+在 Go 布局内嵌入 WKWebView 或 Android WebView。当前验收状态见 [status](status.md)。
+
+`MobileOptions.OnViewport` 在新尺寸挂载前提供可用宽高、像素比例和安全区边距。
+移动画布复用同尺寸的 RGBA 缓冲，进入后台时释放。触摸、硬件键盘、后台取消由事件
+协程处理。可用 MobileContent.InitialFocus 指定首次焦点，MobileOptions.OnGPU 读取每次创建的 GL 上下文信息。
 
 ## 外部原生 view 方案的参考结论
 
@@ -49,6 +53,11 @@ omni mobile build --target ios
 
 ### dev 监听循环
 
+使用 `omni mobile devices --json` 查看可用的模拟器、adb 设备及 Xcode 已配对设备。
+`omni mobile dev --target android --device emulator-5560` 可按序列号选择已连接设备。
+iOS 模拟器使用 UDID，找不到指定 ID 会报错。设备列表中的 iOS 真机仍需要应用方签名。
+未显式指定 ID 时按下列顺序选择。
+
 `omni mobile dev` 在启动中的 iOS Simulator 或运行中的 Android 模拟器/设备上
 重建、重装并重启应用，然后监听项目源码变化并重复该循环：
 
@@ -68,8 +77,10 @@ omni mobile dev --target android          # 需要 adb 可见至少一台设备/
 2026-11-19 在本机实测（Apple M2 Max、Xcode iPhoneSimulator 27.0 SDK、iOS 17.0
 模拟器、脚手架 mobile 模板）：模拟器未启动时自动选择并启动第一台可用设备；
 首次安装启动 13.8s；修改 `app/main.go` 后检测-重建-重装-重启全程 1.8s，应用以
-新进程重启。Android 路径（adb/emulator）本机无工具链，未实测；单元测试覆盖
-设备解析、activity 解析与监听循环（注入假构建与假设备）。
+新进程重启。该轮未验证 Android 的监听重启循环。单元测试覆盖设备解析、
+activity 解析与监听循环。后续用 [移动集成示例](../examples/mobile-integration)
+验证了 Android 35 arm64 模拟器的安装、页面合成和系统输入，以及 iOS 模拟器的页面合成。
+详见[原生验收与硬件限制](native-acceptance-2026-12-23.md)。
 
 默认 arm64；Intel 模拟器可指定 `--arch amd64`。产物位于：
 
@@ -92,8 +103,8 @@ xcrun simctl launch --console DEVICE_UDID com.example.mobile
 ## Android
 
 需要 Java（建议 JDK 21）、Android SDK 与 NDK。设置 ANDROID_HOME，必要时用
-ANDROID_NDK_HOME 指定 NDK；Java 和 keytool 必须能从 PATH 找到。
-本轮实际构建使用 NDK r30，API 35、Build Tools 35.0.0：
+ANDROID_NDK_HOME 指定 NDK。PATH 中需要 java、javac 和 keytool。
+本轮实际构建使用 NDK r27d，CI 配置 NDK r30，API 35、Build Tools 35.0.0：
 
 ```sh
 sdkmanager 'platforms;android-35' 'build-tools;35.0.0' 'ndk;30.0.16248370'
@@ -110,7 +121,7 @@ omni mobile build --target android --arch amd64
 
 工具先用固定 gomobile 构建原生库与宿主，再用官方 aapt2 生成现代清单/资源：
 minSdk 23、targetSdk 35。不能使用 gomobile 默认旧 SDK 声明作为现代 Android 支持证据。
-随后 zipalign 进行 16 KiB native 库文件对齐，apksigner 签名并验证。
+通过 javac 和 D8 编译框架内置的 Activity 桥接代码，以 classes2.dex 随包发布。请重新构建 omni CLI。随后 zipalign 进行 16 KiB native 库文件对齐，apksigner 签名并验证。
 这并不替代真机 16 KiB 页运行测试或当前商店政策审核。
 
 开发签名使用项目 `.omni/android-debug.p12`，权限 0600，由首次构建生成并在后续
@@ -128,9 +139,9 @@ minSdk 23、targetSdk 35。不能使用 gomobile 默认旧 SDK 声明作为现�
 尺寸变化保留状态、GPU 上下文失效后重建纹理、首帧通知、窗口关闭清理。
 iOS 已接入逻辑坐标与安全区；Android 使用 dp 换算，但未做完整 edge-to-edge 验收。
 
-尚未实现/验收：软件键盘与完整 IME、系统读屏桥接、触摸取消的全平台系统事件、
-多指/惯性滚动、移动后台服务、移动 WebView、移动原生 RPC、商店发布与真机矩阵。
-不要把可编辑控件视为已支持手机编辑；参考框架的控件对齐仍维持 partial。
+尚未完整验收的部分包括多语言输入法、系统读屏桥接、触摸取消的全平台系统事件、
+多指/惯性滚动、移动后台服务、WebView 与浮层遮挡、移动原生 RPC、商店发布与真机矩阵。
+输入框已接入系统键盘，组合、提交、取消、失焦过期事件、只读与密码键盘有定向验证。参考框架的控件对齐仍维持 partial。
 x/mobile 使用的 iOS GLKit/OpenGLES 和部分 UIKit API 已被标记 deprecated；
 当前原生启动可用不等于长期渲染后端规划已经完成。
 

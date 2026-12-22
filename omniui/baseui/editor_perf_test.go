@@ -108,3 +108,49 @@ func BenchmarkEditorUnique100KCold(b *testing.B) {
 		walk(root)
 	}
 }
+
+func BenchmarkEditor100KHorizontalKeys(b *testing.B) {
+	st := &CodeEditorState{Text: NewTextBuffer(strings.Repeat("\tvalue := compute(123) // sample\n", 100000))}
+	at := st.Text.Snapshot().Summary().Runes/2 + 3
+	st.Text.Select(at, at)
+	o := CodeEditorOptions{Language: "go"}
+	b.ReportAllocs()
+	for b.Loop() {
+		st.codeKey(KeyEvent{Key: "Left"}, o, nil, 800, 20, 600)
+		st.codeKey(KeyEvent{Key: "Right"}, o, nil, 800, 20, 600)
+	}
+}
+
+// Insert and backspace in the middle of the document. Include view creation
+// and measurement, with no full-string callbacks or native text export.
+func BenchmarkEditorTypingScale(b *testing.B) {
+	for _, lines := range []int{10000, 100000, 1000000} {
+		b.Run(fmt.Sprint(lines), func(b *testing.B) {
+			st := &CodeEditorState{Text: NewTextBuffer(strings.Repeat("\tvalue := compute(123) // sample\n", lines))}
+			o := CodeEditorOptions{Height: 700, FontSize: 13, LineHeight: 1.65, Language: "go", HideStatus: true}
+			measure := func() {
+				root := CodeEditor("editor", st, o)
+				var walk func(*Element)
+				walk = func(e *Element) {
+					if e.measureContent != nil {
+						e.measureContent(1000)
+					}
+					for _, c := range e.children {
+						walk(c)
+					}
+				}
+				walk(root)
+			}
+			at := st.Text.Snapshot().Summary().Runes/2 + 3
+			st.Text.Select(at, at)
+			measure()
+			b.ReportAllocs()
+			for b.Loop() {
+				st.Text.Replace("x")
+				measure()
+				st.Text.key(KeyEvent{Key: "Backspace"}, true, false)
+				measure()
+			}
+		})
+	}
+}

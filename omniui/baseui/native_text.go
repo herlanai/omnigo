@@ -2,10 +2,12 @@ package baseui
 
 import (
 	"errors"
-	"github.com/herlanai/omnigo/internal/text/rope"
+	"sort"
 	"strings"
 	"unicode/utf16"
 	"unicode/utf8"
+
+	"github.com/herlanai/omnigo/internal/text/rope"
 )
 
 // TextRange uses UTF-16 code units, as required by native text services. Location
@@ -65,9 +67,9 @@ func (s *Surface) nativeText(id string) (NativeTextState, bool) {
 	a, c := b.Selection()
 	lo, hi := min(a, c), max(a, c)
 	start, end := b.document.FromRune(lo), b.document.FromRune(hi)
-	state := NativeTextState{Text: b.text, Selected: TextRange{b.document.UTF16(start), b.document.UTF16(end) - b.document.UTF16(start)}, Marked: TextRange{-1, 0}, Editable: !e.element.readOnly && (e.element.codeConfig == nil || !e.element.codeConfig.NoInputMethod)}
+	state := NativeTextState{Text: b.String(), Selected: TextRange{b.document.UTF16(start), b.document.UTF16(end) - b.document.UTF16(start)}, Marked: TextRange{-1, 0}, Editable: !e.element.readOnly && (e.element.codeConfig == nil || !e.element.codeConfig.NoInputMethod)}
 	if b.composition != "" {
-		state.Text = b.text[:start] + b.composition + b.text[end:]
+		state.Text = b.String()[:start] + b.composition + b.String()[end:]
 		state.Marked = TextRange{b.document.UTF16(start), utf16Length(b.composition)}
 		selected := b.markedSelection
 		if _, _, ok := rangeBytes(b.composition, selected); !ok {
@@ -128,7 +130,11 @@ func (s *Surface) EditNativeText(text string, replacement TextRange, selected *T
 	begin, end := nativeToOriginal(unionA), nativeToOriginal(unionZ)
 	s.touch()
 	return guarded(func() {
-		b.Select(b.document.RuneOffset(begin), b.document.RuneOffset(end))
+		// The native input service sees only the primary selection. Keep
+		// parallel carets while it composes over that exact selection.
+		if begin != originalA || end != originalZ {
+			b.Select(b.document.RuneOffset(begin), b.document.RuneOffset(end))
+		}
 		if selected != nil {
 			b.SetComposition(value)
 			b.markedSelection = TextRange{utf16Length(state.Text[unionA:a]) + selected.Location, selected.Length}
@@ -170,6 +176,18 @@ func (s *Surface) TextInsertionRect(id string, location int) (Rect, bool) {
 		r.Y += item.bounds.Y
 		return r, true
 	}
+	if !e.password && !e.selectableText && e.otpLength == 0 {
+		doc := e.buffer.document
+		caret := e.buffer.caret
+		if state.Marked.Location >= 0 {
+			doc = rope.New(state.Text)
+			caret = doc.RuneOffset(doc.FromUTF16(state.Selected.Location + state.Selected.Length))
+		}
+		view := metrics.editorView(e, doc, item.bounds.W)
+		if rect, ok := view.caretRect(item.bounds, doc.RuneOffset(at), caret); ok {
+			return rect, true
+		}
+	}
 	if e.codeConfig != nil || e.selectableText {
 		rows := codeRowsAt(e, state.Text, item.bounds.W, metrics)
 		if e.selectableText {
@@ -202,13 +220,27 @@ func (s *Surface) TextInsertionRect(id string, location int) (Rect, bool) {
 	}
 	return Rect{X: x, Y: top + float64(line)*height, W: 1, H: height}, true
 }
+
+// nearestCluster compares the hit point to the midpoint of successive
+// graphemes. Both location arguments and the result are UTF-8 byte offsets.
+func nearestCluster(text string, x float64, width func(string) float64) int {
+	l := clusterLine{text, clusterEnds(text)}
+	i := sort.Search(l.count(), func(i int) bool {
+		return x < (width(text[:l.at(i)])+width(text[:l.at(i+1)]))/2
+	})
+	return l.at(i)
+}
+
 func (s *Surface) NativeTextIndex(x, y float64) (int, bool) {
 	state, ok := s.NativeText()
 	if !ok {
 		return 0, false
 	}
-	doc := rope.New(state.Text)
 	item, _ := s.enabled(s.focus)
+	doc := item.element.buffer.document
+	if state.Marked.Location >= 0 {
+		doc = rope.New(state.Text)
+	}
 	metrics := s.textSurface(item.element)
 	if n := item.element.otpLength; n > 0 {
 		index := otpIndex(item.bounds, n, x)
@@ -222,16 +254,17 @@ func (s *Surface) NativeTextIndex(x, y float64) (int, bool) {
 	}
 	if item.element.inputMethod {
 		left := item.bounds.X + item.element.inputMethodCaret.X
-		for at := 0; at < len(state.Text); {
-			_, size := utf8.DecodeRuneInString(state.Text[at:])
-			right := item.bounds.X + item.element.inputMethodCaret.X + metrics.textWidth(state.Text[:at+size])
-			if x < (left+right)/2 {
-				return doc.UTF16(at), true
-			}
-			left = right
-			at += size
+		return doc.UTF16(nearestCluster(state.Text, x-left, metrics.textWidth)), true
+	}
+	if !item.element.password && !item.element.selectableText {
+		caret := item.element.buffer.caret
+		if state.Marked.Location >= 0 {
+			caret = doc.RuneOffset(doc.FromUTF16(state.Selected.Location + state.Selected.Length))
 		}
-		return doc.Summary().UTF16, true
+		view := metrics.editorView(item.element, doc, item.bounds.W)
+		if stop, ok := view.hit(item.bounds, x, y, caret); ok {
+			return doc.UTF16(doc.FromRune(stop.at)), true
+		}
 	}
 	row := 0
 	if item.element.kind == TextareaKind {
@@ -246,27 +279,17 @@ func (s *Surface) NativeTextIndex(x, y float64) (int, bool) {
 		row = max(0, min(len(rows)-1, int((y-item.bounds.Y-codeTextTop(item.element))/codeLineHeight(item.element, metrics))))
 		start, end = rows[row].Start, rows[row].End
 		left := item.bounds.X + inputTextInset(item.element)
-		for at := start; at < end; {
-			_, size := utf8.DecodeRuneInString(state.Text[at:])
-			right := item.bounds.X + inputTextInset(item.element) + codeTextWidth(metrics, state.Text[start:at+size])
-			if x < (left+right)/2 {
-				return doc.UTF16(at), true
-			}
-			left = right
-			at += size
-		}
-		return doc.UTF16(end), true
+		at := nearestCluster(state.Text[start:end], x-left, func(v string) float64 { return codeTextWidth(metrics, v) })
+		return doc.UTF16(start + at), true
 	}
-	for at := start; at < end; {
-		_, size := utf8.DecodeRuneInString(state.Text[at:])
-		a, _ := s.NativeTextRect(doc.UTF16(at))
-		b, _ := s.NativeTextRect(doc.UTF16(at + size))
-		if x < (a.X+b.X)/2 {
-			return doc.UTF16(at), true
-		}
-		at += size
+	inset := inputTextInset(item.element)
+	left := item.bounds.X + inset
+	width := func(v string) float64 { return metrics.textWidth(inputDisplay(item.element, v)) }
+	if item.element.kind == InputKind {
+		caret := doc.FromUTF16(state.Selected.Location + state.Selected.Length)
+		left -= max(0, width(state.Text[:caret])-(item.bounds.W-2*inset))
 	}
-	return doc.UTF16(end), true
+	return doc.UTF16(start + nearestCluster(state.Text[start:end], x-left, width)), true
 }
 
 // AccessibilityAction invokes an existing control operation on the UI goroutine.
@@ -290,6 +313,9 @@ func (s *Surface) AccessibilityAction(id, action, value string) error {
 	case "press":
 		if item.element.activate == nil {
 			return errors.New("baseui: target has no press action")
+		}
+		if item.element.shortcut != nil && !s.Focus(id) {
+			return errors.New("baseui: shortcut recorder cannot receive focus")
 		}
 		return guarded(item.element.activate)
 	case "value":

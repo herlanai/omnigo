@@ -63,10 +63,34 @@ func (s *CodeEditorState) codeKey(ev KeyEvent, o CodeEditorOptions, edit *Elemen
 	if ev.Up {
 		return false
 	}
+	if (len(s.Text.extra) > 0 || ev.Alt || ev.Command || ev.Super) && s.multiKey(ev, o, edit, width, lineHeight, viewportHeight) {
+		return true
+	}
 	key := strings.ToLower(ev.Key)
-	r := []rune(s.Text.String())
+	doc := s.Text.Snapshot()
+	n := doc.Summary().Runes
 	a, c := s.Text.Selection()
-	start, end := codeLineRange(r, c)
+	// Most keys only need the caret and the document length. Use the rope
+	// index for line commands, without decoding the entire file as runes.
+	lineRange := func() (int, int) {
+		line := doc.LineOf(doc.FromRune(c))
+		start, end := doc.LineStart(line), doc.LineEnd(line)
+		if end > start && end < doc.Len() && doc.ByteAt(end-1) == '\r' {
+			end--
+		}
+		return doc.RuneOffset(start), doc.RuneOffset(end)
+	}
+	word := func(direction int) int {
+		at := codeWordBoundary([]rune(s.Text.String()), c, direction)
+		snap := s.Text.snapGrapheme(at)
+		if direction < 0 && snap > at {
+			return s.Text.prevGrapheme(at)
+		}
+		if direction > 0 && snap < at {
+			return s.Text.nextGrapheme(at)
+		}
+		return snap
+	}
 	primary := ev.Command || ev.Super
 	if c != s.navigationCaret {
 		s.goalValid = false
@@ -90,7 +114,7 @@ func (s *CodeEditorState) codeKey(ev KeyEvent, o CodeEditorOptions, edit *Elemen
 		if prefix == "" {
 			return false
 		}
-		if !o.ReadOnly && s.toggleLineComments(r, a, c, prefix) {
+		if !o.ReadOnly && s.toggleLineComments([]rune(s.Text.String()), a, c, prefix) {
 			change()
 		}
 		return true
@@ -103,10 +127,10 @@ func (s *CodeEditorState) codeKey(ev KeyEvent, o CodeEditorOptions, edit *Elemen
 			return true
 		case "end":
 			s.goalValid = false
-			s.selectCaret(a, len(r), ev.Shift)
+			s.selectCaret(a, n, ev.Shift)
 			return true
 		case "a":
-			s.Text.Select(0, len(r))
+			s.Text.Select(0, n)
 			s.revealCaret = true
 			return true
 		case "z":
@@ -141,9 +165,9 @@ func (s *CodeEditorState) codeKey(ev KeyEvent, o CodeEditorOptions, edit *Elemen
 			key = "delete"
 		case "k":
 			if !o.ReadOnly {
-				target := end
-				if target == c && target < len(r) {
-					target++
+				_, target := lineRange()
+				if target == c && target < n {
+					target = s.Text.nextGrapheme(c)
 				}
 				s.Text.Select(c, target)
 				insert("")
@@ -151,34 +175,37 @@ func (s *CodeEditorState) codeKey(ev KeyEvent, o CodeEditorOptions, edit *Elemen
 			return true
 		}
 	}
+	if !ev.Alt && s.visualKey(edit, o, key, ev.Shift, primary, width, lineHeight, viewportHeight) {
+		return true
+	}
 	switch key {
 	case "left", "right", "home", "end":
 		s.goalValid = false
 		target := c
 		switch key {
 		case "home":
-			target = start
+			target, _ = lineRange()
 		case "end":
-			target = end
+			_, target = lineRange()
 		case "left":
 			if primary {
-				target = start
+				target, _ = lineRange()
 			} else if ev.Alt {
-				target = codeWordBoundary(r, c, -1)
+				target = word(-1)
 			} else if a != c && !ev.Shift {
 				target = min(a, c)
 			} else {
-				target = max(0, c-1)
+				target = s.Text.prevGrapheme(c)
 			}
 		case "right":
 			if primary {
-				target = end
+				_, target = lineRange()
 			} else if ev.Alt {
-				target = codeWordBoundary(r, c, 1)
+				target = word(1)
 			} else if a != c && !ev.Shift {
 				target = max(a, c)
 			} else {
-				target = min(len(r), c+1)
+				target = s.Text.nextGrapheme(c)
 			}
 		}
 		s.selectCaret(a, target, ev.Shift)
@@ -187,7 +214,7 @@ func (s *CodeEditorState) codeKey(ev KeyEvent, o CodeEditorOptions, edit *Elemen
 		if primary && (key == "up" || key == "down") {
 			target := 0
 			if key == "down" {
-				target = len(r)
+				target = n
 			}
 			s.goalValid = false
 			s.selectCaret(a, target, ev.Shift)
@@ -226,7 +253,7 @@ func (s *CodeEditorState) codeKey(ev KeyEvent, o CodeEditorOptions, edit *Elemen
 			advance = right
 			at += n
 		}
-		s.selectCaret(a, s.Text.Snapshot().RuneOffset(at), ev.Shift)
+		s.selectCaret(a, s.Text.snapGrapheme(doc.RuneOffset(at)), ev.Shift)
 		return true
 	case "backspace", "delete":
 		if o.ReadOnly {
@@ -235,18 +262,18 @@ func (s *CodeEditorState) codeKey(ev KeyEvent, o CodeEditorOptions, edit *Elemen
 		if a == c {
 			target := c
 			if key == "backspace" {
-				target = max(0, c-1)
+				target = s.Text.prevGrapheme(c)
 				if primary {
-					target = start
+					target, _ = lineRange()
 				} else if ev.Alt {
-					target = codeWordBoundary(r, c, -1)
+					target = word(-1)
 				}
 			} else {
-				target = min(len(r), c+1)
+				target = s.Text.nextGrapheme(c)
 				if primary {
-					target = end
+					_, target = lineRange()
 				} else if ev.Alt {
-					target = codeWordBoundary(r, c, 1)
+					target = word(1)
 				}
 			}
 			s.Text.Select(c, target)
@@ -268,7 +295,8 @@ func (s *CodeEditorState) codeKey(ev KeyEvent, o CodeEditorOptions, edit *Elemen
 		if o.Language == "go" {
 			insert("\t")
 		} else {
-			column := utf8.RuneCountInString(codeExpanded(string(r[start:c]), 0))
+			start, _ := lineRange()
+			column := utf8.RuneCountInString(codeExpanded(doc.Slice(doc.FromRune(start), doc.FromRune(c)), 0))
 			insert(strings.Repeat(" ", 4-column%4))
 		}
 		return true
@@ -276,11 +304,9 @@ func (s *CodeEditorState) codeKey(ev KeyEvent, o CodeEditorOptions, edit *Elemen
 		if primary || ev.Alt || ev.Ctrl {
 			return false
 		}
-		indentEnd := start
-		for indentEnd < end && (r[indentEnd] == ' ' || r[indentEnd] == '\t') {
-			indentEnd++
-		}
-		indent := string(r[start:min(indentEnd, c)])
+		start, _ := lineRange()
+		prefix := doc.Slice(doc.FromRune(start), doc.FromRune(c))
+		indent := prefix[:len(prefix)-len(strings.TrimLeft(prefix, " \t"))]
 		insert("\n" + indent)
 		return true
 	}
@@ -369,7 +395,11 @@ func (s *CodeEditorState) updateCaretViewport(o CodeEditorOptions, edit *Element
 	a, c := s.Text.Selection()
 	snapshot := s.Text.Snapshot()
 	composition := s.Text.Composition()
-	source, at := codeVirtualDocument(s.Text)
+	at := snapshot.FromRune(c)
+	var source string
+	if composition != "" {
+		source, at = codeVirtualDocument(s.Text)
+	}
 	if !s.viewportSeen || a != s.viewportAnchor || c != s.viewportCaret || !s.viewportSnapshot.Same(snapshot) || composition != s.viewportComposition || at != s.viewportVirtualCaret {
 		s.revealCaret = true
 	}
@@ -378,11 +408,14 @@ func (s *CodeEditorState) updateCaretViewport(o CodeEditorOptions, edit *Element
 	s.viewportSnapshot = snapshot
 	s.viewportComposition = composition
 	s.viewportVirtualCaret = at
-	if !s.revealCaret || len(rows) == 0 {
+	if !s.revealCaret || rows != nil && len(rows) == 0 {
 		return
 	}
 	s.revealCaret = false
-	row := codeRowForOffset(rows, at)
+	row := snapshot.LineOf(at)
+	if rows != nil {
+		row = codeCaretRow(rows, at, s.Text)
+	}
 	top := codeTextTop(edit) + float64(row)*lineHeight
 	bottom := top + lineHeight
 	if top < s.Scroll.Y {
@@ -392,7 +425,15 @@ func (s *CodeEditorState) updateCaretViewport(o CodeEditorOptions, edit *Element
 	}
 	if !o.SoftWrap {
 		face := codeEditorFace(o, o.FontSize)
-		x := inputTextInset(edit) + float64(font.MeasureString(face, codeExpanded(source[rows[row].Start:at], 0)))/64
+		var text string
+		start := snapshot.LineStart(snapshot.LineOf(at))
+		if composition != "" {
+			start = rows[row].Start
+			text = source[start:rows[row].End]
+		} else {
+			text = snapshot.Line(snapshot.LineOf(at))
+		}
+		x := inputTextInset(edit) + codeCaretAdvance(edit, face, text, at-start)
 		face.Close()
 		if x < s.Scroll.X+inputTextInset(edit) {
 			s.Scroll.X = max(0, x-inputTextInset(edit))

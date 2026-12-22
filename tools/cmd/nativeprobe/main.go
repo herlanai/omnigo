@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"html"
+	"image"
+	"image/png"
 	"io"
 	"net/http"
 	"os"
@@ -160,6 +162,50 @@ func screenshot(name, path string, args ...string) error {
 	}
 	return closeErr
 }
+
+// The mobile integration example owns the green HTML swatch. A page-load
+// callback also fires for a WebView hidden behind a NativeActivity surface.
+func visiblePage(img image.Image) bool {
+	b := img.Bounds()
+	total, green := 0, 0
+	for y := b.Min.Y; y < b.Max.Y; y += 8 {
+		for x := b.Min.X; x < b.Max.X; x += 8 {
+			r, g, b, _ := img.At(x, y).RGBA()
+			total++
+			if r>>8 >= 32 && r>>8 <= 66 && g>>8 >= 103 && g>>8 <= 137 && b>>8 >= 66 && b>>8 <= 100 {
+				green++
+			}
+		}
+	}
+	return total > 0 && green*100 >= total
+}
+
+func captureMobile(ctx context.Context, path string, capture func() error) error {
+	if os.Getenv("OMNIGO_MOBILE_INTEGRATION") != "1" {
+		return capture()
+	}
+	check, cancel := context.WithTimeout(ctx, 12*time.Second)
+	defer cancel()
+	err := wait(check, 250*time.Millisecond, func() (bool, error) {
+		if err := capture(); err != nil {
+			return false, err
+		}
+		f, err := os.Open(path)
+		if err != nil {
+			return false, err
+		}
+		defer f.Close()
+		img, err := png.Decode(f)
+		if err != nil {
+			return false, err
+		}
+		return visiblePage(img), nil
+	})
+	if err != nil {
+		return fmt.Errorf("verify visible mobile WebView: %w", err)
+	}
+	return nil
+}
 func ios(args []string) error {
 	project, e := filepath.Abs(args[0])
 	if e != nil {
@@ -248,17 +294,32 @@ func ios(args []string) error {
 		default:
 		}
 		b, err := os.ReadFile(logPath)
-		return strings.Contains(string(b), "OMNIGO_MOBILE_READY"), err
+		return mobileReady(string(b), os.Getenv("OMNIGO_MOBILE_INTEGRATION") == "1"), err
 	})
 	if e != nil {
 		return e
 	}
-	if e = invoke("xcrun", "simctl", "io", device, "screenshot", filepath.Join(project, "ios-native.png")); e != nil {
+	path := filepath.Join(project, "ios-native.png")
+	if e = captureMobile(ctx, path, func() error { return invoke("xcrun", "simctl", "io", device, "screenshot", path) }); e != nil {
 		return e
 	}
 	fmt.Println("PASS: iOS simulator installed and presented Go controls")
 	return nil
 }
+func mobileReady(log string, integration bool) bool {
+	if !strings.Contains(log, "OMNIGO_MOBILE_READY") {
+		return false
+	}
+	if integration {
+		for _, marker := range []string{"OMNIGO_MOBILE_GPU", "OMNIGO_MOBILE_POWER", "OMNIGO_MOBILE_PAGE"} {
+			if !strings.Contains(log, marker) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 func android(project string) error {
 	project, e := filepath.Abs(project)
 	if e != nil {
@@ -268,33 +329,72 @@ func android(project string) error {
 	if e != nil {
 		return e
 	}
-	apk := filepath.Join(project, cfg.Mobile.Output, "android-amd64", cfg.Mobile.Name+".apk")
-	if e = invoke("adb", "install", "-r", apk); e != nil {
-		return e
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	integration := os.Getenv("OMNIGO_MOBILE_INTEGRATION") == "1"
+	if integration {
+		qemu, err := command(ctx, "adb", "shell", "getprop", "ro.kernel.qemu")
+		if err != nil || strings.TrimSpace(string(qemu)) != "1" {
+			return fmt.Errorf("keyboard probe requires an isolated Android emulator")
+		}
 	}
-	if e = invoke("adb", "logcat", "-c"); e != nil {
+	abi, err := command(ctx, "adb", "shell", "getprop", "ro.product.cpu.abi")
+	if err != nil {
+		return err
+	}
+	arch := map[string]string{"arm64-v8a": "arm64", "x86_64": "amd64"}[strings.TrimSpace(string(abi))]
+	if arch == "" {
+		return fmt.Errorf("unsupported Android ABI %q", abi)
+	}
+	apk := filepath.Join(project, cfg.Mobile.Output, "android-"+arch, cfg.Mobile.Name+".apk")
+	if e = invoke("adb", "install", "-r", apk); e != nil {
 		return e
 	}
 	defer func() { _ = invoke("adb", "shell", "am", "force-stop", cfg.Mobile.ID) }()
 	if e = invoke("adb", "shell", "am", "start", "-W", "-n", cfg.Mobile.ID+"/org.golang.app.GoNativeActivity"); e != nil {
 		return e
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
-	defer cancel()
+	pid, e := command(ctx, "adb", "shell", "pidof", "-s", cfg.Mobile.ID)
+	if e != nil {
+		return e
+	}
+	sent := false
 	e = wait(ctx, 200*time.Millisecond, func() (bool, error) {
-		b, err := command(ctx, "adb", "logcat", "-d")
+		b, err := command(ctx, "adb", "logcat", "-d", "--pid", strings.TrimSpace(string(pid)))
 		if err != nil {
 			return false, err
 		}
 		if err = os.WriteFile(filepath.Join(project, "android-native.log"), b, 0600); err != nil {
 			return false, err
 		}
-		return strings.Contains(string(b), "OMNIGO_MOBILE_READY"), nil
+		log := string(b)
+		if !mobileReady(log, integration) {
+			return false, nil
+		}
+		if !integration {
+			return true, nil
+		}
+		if !sent {
+			focus, err := command(ctx, "adb", "shell", "dumpsys", "window")
+			if err != nil {
+				return false, err
+			}
+			for _, line := range strings.Split(string(focus), "\n") {
+				if strings.Contains(line, "mCurrentFocus=") && strings.Contains(line, cfg.Mobile.ID+"/") {
+					sent = true
+					_, err = command(ctx, "adb", "shell", "input", "text", "Omni123")
+					return false, err
+				}
+			}
+			return false, nil
+		}
+		return strings.Contains(log, "OMNIGO_MOBILE_EDIT"), nil
 	})
 	if e != nil {
 		return e
 	}
-	if e = screenshot("adb", filepath.Join(project, "android-native.png"), "exec-out", "screencap", "-p"); e != nil {
+	path := filepath.Join(project, "android-native.png")
+	if e = captureMobile(ctx, path, func() error { return screenshot("adb", path, "exec-out", "screencap", "-p") }); e != nil {
 		return e
 	}
 	fmt.Println("PASS: Android emulator installed and presented Go controls")

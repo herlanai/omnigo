@@ -3,7 +3,6 @@ package appbuild
 import (
 	"context"
 	"crypto/sha256"
-	"encoding/json"
 	"fmt"
 	"io"
 	"io/fs"
@@ -158,19 +157,12 @@ func fingerprintContext(ctx context.Context, paths []string) ([32]byte, error) {
 }
 
 func Dev(ctx context.Context, config string, output io.Writer) error {
-	if runtime.GOOS == "windows" {
-		return fmt.Errorf("appbuild: dev process-tree cleanup is not implemented on Windows")
-	}
 	absolute, err := filepath.Abs(config)
 	if err != nil {
 		return err
 	}
-	raw, err := os.ReadFile(absolute)
+	dir, c, err := loadConfig(absolute)
 	if err != nil {
-		return err
-	}
-	var c Config
-	if err = json.Unmarshal(raw, &c); err != nil {
 		return err
 	}
 	if c.GOOS != runtime.GOOS || c.GOARCH != runtime.GOARCH {
@@ -179,7 +171,6 @@ func Dev(ctx context.Context, config string, output io.Writer) error {
 	if c.Dev == nil || len(c.Dev.Watch) == 0 {
 		return fmt.Errorf("appbuild: dev.watch must explicitly list source paths, excluding generated outputs")
 	}
-	dir := filepath.Dir(absolute)
 	paths := []string{absolute}
 	for _, p := range c.Dev.Watch {
 		if !filepath.IsAbs(p) {
@@ -222,7 +213,16 @@ func Dev(ctx context.Context, config string, output io.Writer) error {
 			}
 		}
 	}()
-	err = runDev(lifetime, changes, func() (string, error) { return Build(lifetime, absolute, output, nil) }, func(binary string) (devChild, error) { return launchDev(lifetime, dir, binary, c.Dev.Args, output) }, output)
+	err = runDev(lifetime, changes, func() (string, error) {
+		_, next, err := loadConfig(absolute)
+		if err != nil {
+			return "", err
+		}
+		if next.GOOS != runtime.GOOS || next.GOARCH != runtime.GOARCH {
+			return "", fmt.Errorf("appbuild: dev requires a host-native target")
+		}
+		return build(lifetime, dir, next, output, nil)
+	}, func(binary string) (devChild, error) { return launchDev(lifetime, dir, binary, c.Dev.Args, output) }, output)
 	select {
 	case e := <-watchErr:
 		return e

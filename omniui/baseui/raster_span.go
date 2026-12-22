@@ -1,6 +1,7 @@
 package baseui
 
 import (
+	"encoding/binary"
 	"image"
 	"image/color"
 	"math"
@@ -60,4 +61,37 @@ func (s roundedSpan) row(y int) (int, int) {
 		right = min(right, int(math.Floor(s.right-inset)))
 	}
 	return left, right
+}
+
+// blendSolidSpan covers whole pixels only. For alpha in [0,255], a channel's
+// numerator is an integer over 255, so an exact half tie cannot occur. The
+// +127 implements the same nearest rounding as rasterSpans at coverage 1.
+func blendSolidSpan(pixels []byte, c color.NRGBA) {
+	a := uint32(c.A)
+	remain := 255 - a
+	r, g, b, alpha := uint32(c.R)*a+127, uint32(c.G)*a+127, uint32(c.B)*a+127, 255*a+127
+	// Window backgrounds often cover the entire span with one color.
+	// Blend the first pair once. Stop at the first different pair so
+	// detailed or already painted backgrounds use the scalar path.
+	if len(pixels) >= 64 {
+		original := binary.LittleEndian.Uint64(pixels)
+		if uint32(original) == uint32(original>>32) && binary.LittleEndian.Uint64(pixels[8:]) == original {
+			v := uint64((r+uint32(pixels[0])*remain)/255) |
+				uint64((g+uint32(pixels[1])*remain)/255)<<8 |
+				uint64((b+uint32(pixels[2])*remain)/255)<<16 |
+				uint64((alpha+uint32(pixels[3])*remain)/255)<<24
+			v |= v << 32
+			for len(pixels) >= 8 && binary.LittleEndian.Uint64(pixels) == original {
+				binary.LittleEndian.PutUint64(pixels, v)
+				pixels = pixels[8:]
+			}
+		}
+	}
+	for len(pixels) >= 4 {
+		pixels[0] = uint8((r + uint32(pixels[0])*remain) / 255)
+		pixels[1] = uint8((g + uint32(pixels[1])*remain) / 255)
+		pixels[2] = uint8((b + uint32(pixels[2])*remain) / 255)
+		pixels[3] = uint8((alpha + uint32(pixels[3])*remain) / 255)
+		pixels = pixels[4:]
+	}
 }

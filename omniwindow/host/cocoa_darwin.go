@@ -59,7 +59,8 @@ type window struct {
 	titlebarHidden  bool
 	width, height   int
 	dark            bool
-	web             *embeddedWeb
+	pages           map[*embeddedWeb]struct{}
+	pagesClosed     bool
 	native, view    objc.ID
 	surface         *ui.Surface
 	renderer        *rendererSession
@@ -250,6 +251,24 @@ func runNative(ctx context.Context, options Options) error {
 				flags := uint64(event.Send(sel("modifierFlags")))
 				key := map[uint16]string{36: "Enter", 48: "Tab", 49: "Space", 51: "Backspace", 53: "Escape", 115: "Home", 116: "PageUp", 117: "Delete", 119: "End", 121: "PageDown", 123: "Left", 124: "Right", 125: "Down", 126: "Up", 109: "F10"}[code]
 				cmd := flags&(1<<20) != 0
+				if w.surface.RecordingShortcut() {
+					if key == "" {
+						key = map[uint16]string{122: "F1", 120: "F2", 99: "F3", 118: "F4", 96: "F5", 97: "F6", 98: "F7", 100: "F8", 101: "F9", 103: "F11", 111: "F12"}[code]
+					}
+					if key == "" {
+						if chars := event.Send(sel("charactersIgnoringModifiers")); chars != 0 {
+							key = objc.Send[string](chars, sel("UTF8String"))
+						}
+					}
+					err := w.surface.Key(ui.KeyEvent{Key: key, Up: up, Shift: flags&(1<<17) != 0, Command: cmd, Ctrl: flags&(1<<18) != 0, Alt: flags&(1<<19) != 0, Super: cmd, Repeat: event.Send(sel("isARepeat")) != 0})
+					if err != nil {
+						log.Print(err)
+					}
+					if windows[id] == w {
+						repaint(w)
+					}
+					return
+				}
 				if !up && cmd && code == 13 && w.content.HandleKey != nil {
 					w.content.HandleKey(ui.KeyEvent{Key: "W", Command: true, Super: true})
 					repaint(w)
@@ -442,9 +461,7 @@ func runNative(ctx context.Context, options Options) error {
 						}
 						guard(w.content.close)
 						_ = w.surface.Close()
-						if w.web != nil {
-							w.web.Close()
-						}
+						w.closePages()
 						delete(windows, id)
 						if len(windows) == 0 {
 							frames.reset()
@@ -539,6 +556,12 @@ func runNative(ctx context.Context, options Options) error {
 			}
 		}()
 		services := WindowServices{Context: life, SupportsTitleBar: true, WriteClipboard: func(value string) bool { return board.WriteText(life, value) == nil }}
+		services.NewWebView = func(o WebViewOptions) (EmbeddedPage, error) {
+			if err := life.Err(); err != nil {
+				return nil, err
+			}
+			return w.newPage(o)
+		}
 		services.RunTask = h.taskRunner(life, func() {
 			if windows[w.view] == w {
 				repaint(w)
@@ -552,6 +575,7 @@ func runNative(ctx context.Context, options Options) error {
 		}
 		services.Invalidate = func() {
 			if life.Err() == nil && windows[w.view] == w {
+				w.pendingMount = true
 				repaint(w)
 			}
 		}
@@ -597,6 +621,21 @@ func runNative(ctx context.Context, options Options) error {
 			return err
 		}
 		w.width, w.height, w.surface = viewWidth, viewHeight, surface
+		if content.RetainOnBindingChange {
+			queued := false
+			surface.SetBindingInvalidator(func() {
+				if queued || life.Err() != nil {
+					return
+				}
+				queued = true
+				h.control(func() {
+					queued = false
+					if life.Err() == nil && windows[w.view] == w && surface.BindingsPending() {
+						repaint(w)
+					}
+				})
+			})
+		}
 		w.accessRevision = 0
 		surface.SetNativeSelectPresenter(func(items []ui.MenuItem, x, y float64) bool { return w.presentContextMenu(items, x, y, h) })
 		if content.NativeContextMenus {
@@ -619,31 +658,18 @@ func runNative(ctx context.Context, options Options) error {
 		tracking.Send(sel("release"))
 		w.native.Send(sel("setContentView:"), w.view)
 		w.view.Send(sel("release"))
+		pages := content.WebViews
 		if content.WebView != nil {
-			web, err := newEmbeddedWeb(w.view)
-			if err != nil {
+			pages = append([]WebViewOptions{*content.WebView}, pages...)
+		}
+		for _, config := range pages {
+			if _, err := w.newPage(config); err != nil {
+				w.closePages()
 				w.native.Send(sel("close"))
+				w.native.Send(sel("release"))
 				surface.Close()
 				content.close()
 				return err
-			}
-			w.web = web
-			if content.WebView.URL != "" {
-				if err := web.LoadURL(content.WebView.URL); err != nil {
-					web.Close()
-					w.native.Send(sel("close"))
-					surface.Close()
-					content.close()
-					return err
-				}
-			} else {
-				web.HTML(content.WebView.HTML)
-			}
-			if content.WebView.OnStateReady != nil {
-				content.WebView.OnStateReady(ui.NewWebViewState(web))
-			}
-			if content.WebView.OnReady != nil {
-				content.WebView.OnReady(web)
 			}
 		}
 		w.renderer = w.content.configureRenderer(surface, openWindowGPU)
@@ -709,7 +735,8 @@ func paint(w *window, h *Controller) error { return paintFrame(w, h, false) }
 
 func paintFrame(w *window, h *Controller, animation bool) error {
 	began := time.Now()
-	if w.pendingMount {
+	rebuild := w.pendingMount
+	if rebuild {
 		animation = false
 		w.pendingMount = false
 	}
@@ -733,6 +760,15 @@ func paintFrame(w *window, h *Controller, animation bool) error {
 	if windows[w.view] != w {
 		return nil
 	}
+	patch := !rebuild && w.content.RetainOnBindingChange && w.surface.BindingsPending()
+	if patch {
+		if err := w.surface.FlushBindings(); err != nil {
+			return err
+		}
+		if windows[w.view] != w {
+			return nil
+		}
+	}
 	if animation && w.content.AnimationFrame != nil {
 		if err := w.content.AnimationFrame(w.surface); err != nil {
 			return err
@@ -740,7 +776,7 @@ func paintFrame(w *window, h *Controller, animation bool) error {
 		if windows[w.view] != w {
 			return nil
 		}
-	} else {
+	} else if !patch {
 		view := w.content.View()
 		if windows[w.view] != w {
 			return nil

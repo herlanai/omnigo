@@ -178,8 +178,11 @@ func inspectEnvironmentProfile(ctx context.Context, goos, goarch string, probe e
 			add("macOS", "pass", output+"; native window operation is not tested by doctor")
 		}
 		optional("codesign", "macOS application signing; signing identities are not checked")
+		optional("hdiutil", "macOS disk image packaging")
+		optional("xcrun", "macOS notarytool and stapler lookup")
 		optional("osslsigncode", "Windows signing from this host")
 	case "linux":
+		optional("zenity", "Linux desktop file and message dialogs")
 		if probe.getenv("DISPLAY") == "" {
 			add("DISPLAY", "warn", "Unset; the optional X11 host requires an X server")
 		} else {

@@ -17,13 +17,14 @@ const clGPU = 1 << 2
 // so an empty batch is valid and never requests a zero-byte device buffer.
 const clSource = `
 typedef struct { float4 bounds; float4 color; float4 bottom; float4 style; } Fill;
-__kernel void composite(__global const Fill *fills, __global uchar4 *pixels, uint count) {
+__kernel void composite(__global const Fill *fills, __global uchar4 *pixels, uint count, __global const uchar4 *scene) {
  size_t x = get_global_id(0), y = get_global_id(1);
  uint px=(uint)x, py=(uint)y, frameWidth=(uint)get_global_size(0);
 #define V2(a,b) (float2)(a,b)
 #define V4(a,b,c,d) (float4)(a,b,c,d)
 #define ABS2 fabs
 #define ASUINT as_uint
+#define BACKDROP(ix,iy) convert_float4(scene[(iy)*frameWidth+(ix)])
 #define STORE_RESULT pixels[py*frameWidth+px]=convert_uchar4_sat_rtz(result);
 // CONTROL_KERNEL
  float2 p = (float2)(x + 0.5f, y + 0.5f);
@@ -74,7 +75,7 @@ type clRenderer struct {
 	api                             clAPI
 	unload                          func()
 	context, queue, program, kernel uintptr
-	input, output                   clBuffer
+	input, output, scene            clBuffer
 }
 
 func (a *clAPI) bind(symbol func(string) (uintptr, error)) error {
@@ -213,6 +214,12 @@ func (r *clRenderer) reserve(b *clBuffer, flags uint64, size uintptr) error {
 	return nil
 }
 func (r *clRenderer) render(dst *image.RGBA, fills []fill) error {
+	return r.draw(dst, fills, false)
+}
+func (r *clRenderer) renderBackdrop(dst *image.RGBA, fills []fill) error {
+	return r.draw(dst, fills, true)
+}
+func (r *clRenderer) draw(dst *image.RGBA, fills []fill, save bool) error {
 	width, height := dst.Rect.Dx(), dst.Rect.Dy()
 
 	a := &r.api
@@ -221,9 +228,9 @@ func (r *clRenderer) render(dst *image.RGBA, fills []fill) error {
 	if err := r.reserve(&r.input, 4, inSize); err != nil {
 		return err
 	} // CL_MEM_READ_ONLY
-	if err := r.reserve(&r.output, 2, outSize); err != nil {
+	if err := r.reserve(&r.output, 1, outSize); err != nil {
 		return err
-	} // CL_MEM_WRITE_ONLY
+	} // CL_MEM_READ_WRITE, may become a subsequent pass's backdrop
 	// Blocking transfers ensure that the driver retains no Go pointer on return.
 	if code := a.write(r.queue, r.input.handle, 1, 0, inSize, unsafe.Pointer(&fills[0]), 0, 0, 0); code != 0 {
 		return clError("upload", code)
@@ -236,11 +243,22 @@ func (r *clRenderer) render(dst *image.RGBA, fills []fill) error {
 	if code := a.arg(r.kernel, 2, unsafe.Sizeof(count), unsafe.Pointer(&count)); code != 0 {
 		return clError("set count", code)
 	}
+	scene := r.input.handle
+	if fills[0].Style[3] != 0 {
+		scene = r.scene.handle
+	}
+	if code := a.arg(r.kernel, 3, unsafe.Sizeof(scene), unsafe.Pointer(&scene)); code != 0 {
+		return clError("set backdrop", code)
+	}
 	size := [2]uintptr{uintptr(width), uintptr(height)}
 	if code := a.enqueue(r.queue, r.kernel, 2, nil, &size[0], nil, 0, 0, 0); code != 0 {
 		return clError("dispatch", code)
 	}
 
+	if save {
+		r.scene, r.output = r.output, r.scene
+		return nil
+	}
 	if code := a.read(r.queue, r.output.handle, 1, 0, outSize, unsafe.Pointer(&dst.Pix[0]), 0, 0, 0); code != 0 {
 		return clError("readback", code)
 	}
@@ -248,7 +266,7 @@ func (r *clRenderer) render(dst *image.RGBA, fills []fill) error {
 }
 
 func (r *clRenderer) trim() {
-	for _, buf := range []*clBuffer{&r.input, &r.output} {
+	for _, buf := range []*clBuffer{&r.input, &r.output, &r.scene} {
 		if buf.handle != 0 {
 			r.api.freeBuffer(buf.handle)
 			*buf = clBuffer{}

@@ -2,7 +2,10 @@
 #define TO_UINT(v) ((uint)(v))
 #define TO_FLOAT(v) ((float)(v))
 #endif
-// Shared Metal / OpenCL / HLSL control pass. All colors in [0,255].
+#ifndef MATERIALS
+#define MATERIALS true
+#endif
+// Shared Metal / OpenCL / HLSL / GLSL control pass. All colors in [0,255].
 // Keep indices in float lanes, but bitcast the packed texture words.
 #define LANE(f,n) (((n)&8u) == 0u ? (((n)&4u) == 0u ? (f).bounds[(n)&3u] : (f).color[(n)&3u]) : (((n)&4u) == 0u ? (f).bottom[(n)&3u] : (f).style[(n)&3u]))
 #ifndef READ_WORD
@@ -18,6 +21,7 @@ if (fills[0].style.x > 0.0f) {
     float4 header = fills[tile].bounds;
 #endif
     float4 result = fills[0].color;
+    if(MATERIALS && fills[0].style.w>0.0f) result=BACKDROP(px,py);
     float2 pos = V2(TO_FLOAT(px) + 0.5f, TO_FLOAT(py) + 0.5f);
     for (uint j = TO_UINT(header.x); j < TO_UINT(header.y); ++j) {
         Fill refs = fills[TO_UINT(header.z) + j/16u];
@@ -33,7 +37,7 @@ if (fills[0].style.x > 0.0f) {
         float thickness = op.style.y;
         float2 localPos = pos-box.xy;
         bool premul = false;
-        if (kind >= 6u) {
+        if (kind >= 6u && kind <= 8u) {
             float4 pathInfo = fills[index+1u].color;
             uint first = TO_UINT(pathInfo.x), countPath = TO_UINT(pathInfo.y);
             if (kind == 8u) {
@@ -88,6 +92,8 @@ if (fills[0].style.x > 0.0f) {
             float2 centered = localPos-extent;
             float4 radii = fills[index+1u].bounds;
             float rad = centered.y < 0.0f ? (centered.x<0.0f?radii.x:radii.y) : (centered.x<0.0f?radii.w:radii.z);
+            if (MATERIALS && kind>=10u) rad=radii.x;
+            if (MATERIALS && kind==11u) thickness*=0.95f;
             float2 offset = ABS2(centered)-extent;
             float radius = clamp(rad,0.0f,min(extent.x,extent.y));
             float2 q = offset+radius;
@@ -98,7 +104,7 @@ if (fills[0].style.x > 0.0f) {
                 float z = max(dist,0.0f)/blur;
                 ink.w = floor(ink.w*exp(-0.5f*z*z)+0.5f);
             } else {
-                if (kind==0u && thickness>0.0f && min(extent.x,extent.y)>thickness) {
+                if ((kind==0u || (MATERIALS && kind==11u)) && thickness>0.0f && min(extent.x,extent.y)>thickness) {
                     float inner = clamp(rad-thickness,0.0f,min(extent.x,extent.y)-thickness);
                     q = offset+thickness+inner;
                     float hole = length(max(q,V2(0.0f,0.0f))) + min(max(q.x,q.y),0.0f) - inner;
@@ -107,7 +113,11 @@ if (fills[0].style.x > 0.0f) {
                 coverage *= UNIT(0.5f-dist);
             }
             if (coverage<=0.0f) continue;
-            if (kind>=3u) {
+            if (MATERIALS && kind==9u) {
+                // FRAGMENT_KERNEL
+            } else if (MATERIALS && kind>=10u) {
+                // GLASS_KERNEL
+            } else if (kind>=3u) {
                 float2 dims = fills[index+1u].color.xy;
                 float2 source = localPos*dims/box.zw;
                 if (kind==5u) {

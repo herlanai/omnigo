@@ -107,10 +107,10 @@ func (a *Application) serveWindow(ctx context.Context, native func(context.Conte
 	})
 }
 
-// GenerateTypeScript snapshots registered unary RPC and configured event contracts without starting
+// GenerateTypeScript snapshots registered RPC, event and stream contracts without starting
 // services or a window. Bind all application methods before generating.
 func (a *Application) GenerateTypeScript() ([]byte, error) {
-	return omniweb.GenerateTypeScriptWithEvents(a.router, a.options.Events)
+	return omniweb.GenerateTypeScriptContracts(a.router, a.options.Events, a.options.Streams)
 }
 
 // WriteTypeScript updates the generated application contracts. Identical content is

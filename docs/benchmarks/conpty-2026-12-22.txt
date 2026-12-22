@@ -1,0 +1,41 @@
+Windows 11 ARM VM 10.0.22621.1702. Go 1.26.6. TestConPTYSession, -test.count 3 -test.timeout 30s.
+ARM64
+=== RUN   TestConPTYSession
+=== RUN   TestConPTYSession/exit
+=== RUN   TestConPTYSession/cancel
+--- PASS: TestConPTYSession (0.24s)
+    --- PASS: TestConPTYSession/exit (0.10s)
+    --- PASS: TestConPTYSession/cancel (0.13s)
+=== RUN   TestConPTYSession
+=== RUN   TestConPTYSession/exit
+=== RUN   TestConPTYSession/cancel
+--- PASS: TestConPTYSession (0.19s)
+    --- PASS: TestConPTYSession/exit (0.11s)
+    --- PASS: TestConPTYSession/cancel (0.08s)
+=== RUN   TestConPTYSession
+=== RUN   TestConPTYSession/exit
+=== RUN   TestConPTYSession/cancel
+--- PASS: TestConPTYSession (0.17s)
+    --- PASS: TestConPTYSession/exit (0.08s)
+    --- PASS: TestConPTYSession/cancel (0.08s)
+PASS
+amd64 executable under Windows on ARM
+=== RUN   TestConPTYSession
+=== RUN   TestConPTYSession/exit
+=== RUN   TestConPTYSession/cancel
+--- PASS: TestConPTYSession (0.27s)
+    --- PASS: TestConPTYSession/exit (0.14s)
+    --- PASS: TestConPTYSession/cancel (0.12s)
+=== RUN   TestConPTYSession
+=== RUN   TestConPTYSession/exit
+=== RUN   TestConPTYSession/cancel
+--- PASS: TestConPTYSession (0.25s)
+    --- PASS: TestConPTYSession/exit (0.12s)
+    --- PASS: TestConPTYSession/cancel (0.13s)
+=== RUN   TestConPTYSession
+=== RUN   TestConPTYSession/exit
+=== RUN   TestConPTYSession/cancel
+--- PASS: TestConPTYSession (0.22s)
+    --- PASS: TestConPTYSession/exit (0.11s)
+    --- PASS: TestConPTYSession/cancel (0.11s)
+PASS

@@ -1,0 +1,375 @@
+
+baseui before
+File: baseui-before.test
+Type: cpu
+Time: 2026-12-22 21:36:47 CST
+Duration: 1.31s, Total samples = 1130ms (86.23%)
+Showing nodes accounting for 1000ms, 88.50% of 1130ms total
+Showing top 25 nodes out of 66
+      flat  flat%   sum%        cum   cum%
+         0     0%     0%      700ms 61.95%  testing.(*B).run1.func1
+         0     0%     0%      700ms 61.95%  testing.(*B).runN
+         0     0%     0%      540ms 47.79%  github.com/herlanai/omnigo/omniui/baseui.(*TextBuffer).key
+         0     0%     0%      540ms 47.79%  github.com/herlanai/omnigo/omniui/baseui.BenchmarkLongCursor
+     140ms 12.39% 12.39%      540ms 47.79%  unicode/utf8.RuneCountInString (inline)
+         0     0% 12.39%      420ms 37.17%  runtime.(*mheap).alloc.func1
+         0     0% 12.39%      420ms 37.17%  runtime.(*mheap).allocSpan
+         0     0% 12.39%      420ms 37.17%  runtime.systemstack
+     410ms 36.28% 48.67%      410ms 36.28%  runtime.madvise
+         0     0% 48.67%      410ms 36.28%  runtime.sysUsed (inline)
+         0     0% 48.67%      410ms 36.28%  runtime.sysUsedOS (inline)
+     400ms 35.40% 84.07%      400ms 35.40%  runtime.decoderune
+         0     0% 84.07%      160ms 14.16%  github.com/herlanai/omnigo/omniui/baseui.(*Surface).textLines
+         0     0% 84.07%      160ms 14.16%  github.com/herlanai/omnigo/omniui/baseui.BenchmarkWrapMixed
+         0     0% 84.07%      100ms  8.85%  github.com/herlanai/omnigo/omniui/baseui.(*Surface).faceTextWidth
+         0     0% 84.07%      100ms  8.85%  github.com/herlanai/omnigo/omniui/baseui.(*Surface).textWidth (inline)
+         0     0% 84.07%      100ms  8.85%  golang.org/x/image/font.MeasureString
+         0     0% 84.07%      100ms  8.85%  golang.org/x/image/font/opentype.(*Face).GlyphAdvance
+         0     0% 84.07%       90ms  7.96%  github.com/herlanai/omnigo/omniui/baseui.(*fallbackFace).GlyphAdvance
+         0     0% 84.07%       70ms  6.19%  github.com/herlanai/omnigo/omniui/baseui.(*fallbackFace).face
+         0     0% 84.07%       70ms  6.19%  golang.org/x/image/font/sfnt.(*Font).GlyphIndex (inline)
+         0     0% 84.07%       60ms  5.31%  runtime.slicerunetostring
+      50ms  4.42% 88.50%       50ms  4.42%  golang.org/x/image/font/sfnt.(*Font).makeCachedGlyphIndexFormat12.func1
+         0     0% 88.50%       50ms  4.42%  runtime.mallocgc
+         0     0% 88.50%       50ms  4.42%  runtime.mallocgcSmallNoscan
+File: baseui-before.test
+Type: alloc_space
+Time: 2026-12-22 21:36:48 CST
+Showing nodes accounting for 57.14MB, 100% of 57.14MB total
+Showing top 25 nodes out of 59
+      flat  flat%   sum%        cum   cum%
+   25.53MB 44.67% 44.67%    48.33MB 84.58%  github.com/herlanai/omnigo/omniui/baseui.(*Surface).textLines
+   22.20MB 38.85% 83.52%    22.20MB 38.85%  os.readFileContents
+    3.52MB  6.15% 89.68%     3.52MB  6.15%  runtime.mallocgc
+    2.41MB  4.22% 93.90%     2.41MB  4.22%  internal/bytealg.MakeNoZero
+    1.50MB  2.63% 96.53%     1.50MB  2.63%  internal/stringslite.Clone (inline)
+    0.88MB  1.54% 98.07%     0.88MB  1.54%  compress/flate.NewWriter (inline)
+    0.60MB  1.06% 99.12%     0.60MB  1.06%  golang.org/x/image/font/sfnt.parseLoca
+    0.50MB  0.88%   100%     0.50MB  0.88%  github.com/herlanai/omnigo/internal/text/rope.rebuild
+         0     0%   100%     0.88MB  1.54%  compress/gzip.(*Writer).Write
+         0     0%   100%        2MB  3.51%  github.com/herlanai/omnigo/internal/text/rope.New
+         0     0%   100%     0.50MB  0.88%  github.com/herlanai/omnigo/internal/text/rope.join
+         0     0%   100%    22.81MB 39.91%  github.com/herlanai/omnigo/omniui/baseui.(*Surface).faceTextWidth
+         0     0%   100%    22.81MB 39.91%  github.com/herlanai/omnigo/omniui/baseui.(*Surface).textWidth (inline)
+         0     0%   100%    22.81MB 39.91%  github.com/herlanai/omnigo/omniui/baseui.(*fallbackFace).Kern
+         0     0%   100%    22.81MB 39.91%  github.com/herlanai/omnigo/omniui/baseui.(*fallbackFace).face
+         0     0%   100%     4.41MB  7.72%  github.com/herlanai/omnigo/omniui/baseui.BenchmarkLongCursor
+         0     0%   100%    48.33MB 84.58%  github.com/herlanai/omnigo/omniui/baseui.BenchmarkWrapMixed
+         0     0%   100%        2MB  3.51%  github.com/herlanai/omnigo/omniui/baseui.NewTextBuffer
+         0     0%   100%    22.81MB 39.91%  github.com/herlanai/omnigo/omniui/baseui.init.OnceValue[go.shape.*uint8].func8
+         0     0%   100%    22.81MB 39.91%  github.com/herlanai/omnigo/omniui/baseui.init.OnceValue[go.shape.*uint8].func8.1
+         0     0%   100%    22.81MB 39.91%  github.com/herlanai/omnigo/omniui/baseui.init.func2
+         0     0%   100%    22.81MB 39.91%  golang.org/x/image/font.MeasureString
+         0     0%   100%     0.60MB  1.06%  golang.org/x/image/font/opentype.Parse (inline)
+         0     0%   100%     0.60MB  1.06%  golang.org/x/image/font/sfnt.(*Font).initialize
+         0     0%   100%     0.60MB  1.06%  golang.org/x/image/font/sfnt.(*Font).parseGlyphData
+
+baseui after
+File: baseui-after.test
+Type: cpu
+Time: 2026-12-22 22:17:24 CST
+Duration: 1.31s, Total samples = 1.03s (78.52%)
+Showing nodes accounting for 0.48s, 46.60% of 1.03s total
+Showing top 25 nodes out of 100
+      flat  flat%   sum%        cum   cum%
+         0     0%     0%      0.87s 84.47%  testing.(*B).run1.func1
+         0     0%     0%      0.87s 84.47%  testing.(*B).runN
+         0     0%     0%      0.44s 42.72%  github.com/herlanai/omnigo/omniui/baseui.(*Surface).textLines
+         0     0%     0%      0.44s 42.72%  github.com/herlanai/omnigo/omniui/baseui.BenchmarkWrapMixed
+     0.02s  1.94%  1.94%      0.43s 41.75%  github.com/herlanai/omnigo/omniui/baseui.BenchmarkLongCursor
+     0.21s 20.39% 22.33%      0.39s 37.86%  github.com/herlanai/omnigo/omniui/baseui.(*TextBuffer).key
+     0.01s  0.97% 23.30%      0.35s 33.98%  github.com/herlanai/omnigo/omniui/baseui.clusterEnds
+         0     0% 23.30%      0.31s 30.10%  github.com/go-text/typesetting/segmenter.(*Segmenter).InitWithString
+         0     0% 23.30%      0.28s 27.18%  github.com/go-text/typesetting/segmenter.(*Segmenter).initAttributes (inline)
+     0.02s  1.94% 25.24%      0.27s 26.21%  github.com/go-text/typesetting/segmenter.computeBreakAttributes
+     0.08s  7.77% 33.01%      0.08s  7.77%  github.com/go-text/typesetting/segmenter.(*cursor).applyWordBoundaryRules
+         0     0% 33.01%      0.08s  7.77%  github.com/go-text/typesetting/segmenter.(*cursor).startIteration
+         0     0% 33.01%      0.08s  7.77%  runtime.gopreempt_m (inline)
+         0     0% 33.01%      0.08s  7.77%  runtime.goschedImpl
+         0     0% 33.01%      0.08s  7.77%  runtime.morestack
+         0     0% 33.01%      0.08s  7.77%  runtime.newstack
+         0     0% 33.01%      0.08s  7.77%  runtime.systemstack
+         0     0% 33.01%      0.08s  7.77%  runtime.wakep
+     0.01s  0.97% 33.98%      0.07s  6.80%  github.com/herlanai/omnigo/omniui/baseui.(*TextBuffer).prevGrapheme
+         0     0% 33.98%      0.07s  6.80%  runtime.mallocgc
+         0     0% 33.98%      0.07s  6.80%  runtime.notewakeup
+     0.07s  6.80% 40.78%      0.07s  6.80%  runtime.pthread_cond_signal
+         0     0% 40.78%      0.07s  6.80%  runtime.semawakeup
+         0     0% 40.78%      0.07s  6.80%  runtime.startm
+     0.06s  5.83% 46.60%      0.06s  5.83%  github.com/herlanai/omnigo/omniui/baseui.(*TextBuffer).lineAtRune
+File: baseui-after.test
+Type: alloc_space
+Time: 2026-12-22 22:17:25 CST
+Showing nodes accounting for 351.44MB, 98.61% of 356.40MB total
+Dropped 42 nodes (cum <= 1.78MB)
+Showing top 25 nodes out of 29
+      flat  flat%   sum%        cum   cum%
+  154.70MB 43.41% 43.41%   313.81MB 88.05%  github.com/herlanai/omnigo/omniui/baseui.clusterEnds
+  145.07MB 40.71% 84.11%   159.11MB 44.64%  github.com/go-text/typesetting/segmenter.(*Segmenter).InitWithString
+   22.20MB  6.23% 90.34%    22.20MB  6.23%  os.readFileContents
+   14.04MB  3.94% 94.28%    14.04MB  3.94%  github.com/go-text/typesetting/segmenter.(*Segmenter).initAttributes (inline)
+   10.51MB  2.95% 97.23%   347.02MB 97.37%  github.com/herlanai/omnigo/omniui/baseui.(*Surface).textLines
+    2.51MB   0.7% 97.93%     2.51MB   0.7%  runtime.mallocgc
+    2.41MB  0.68% 98.61%     2.41MB  0.68%  internal/bytealg.MakeNoZero
+         0     0% 98.61%        2MB  0.56%  github.com/herlanai/omnigo/internal/text/rope.New
+         0     0% 98.61%    22.20MB  6.23%  github.com/herlanai/omnigo/omniui/baseui.(*Surface).faceTextWidth
+         0     0% 98.61%    22.20MB  6.23%  github.com/herlanai/omnigo/omniui/baseui.(*Surface).textWidth
+         0     0% 98.61%    22.20MB  6.23%  github.com/herlanai/omnigo/omniui/baseui.(*fallbackFace).Kern
+         0     0% 98.61%    22.20MB  6.23%  github.com/herlanai/omnigo/omniui/baseui.(*fallbackFace).face
+         0     0% 98.61%     4.41MB  1.24%  github.com/herlanai/omnigo/omniui/baseui.BenchmarkLongCursor
+         0     0% 98.61%   347.02MB 97.37%  github.com/herlanai/omnigo/omniui/baseui.BenchmarkWrapMixed
+         0     0% 98.61%        2MB  0.56%  github.com/herlanai/omnigo/omniui/baseui.NewTextBuffer
+         0     0% 98.61%    22.20MB  6.23%  github.com/herlanai/omnigo/omniui/baseui.clusterLine.fit
+         0     0% 98.61%    22.20MB  6.23%  github.com/herlanai/omnigo/omniui/baseui.init.OnceValue[go.shape.*uint8].func8
+         0     0% 98.61%    22.20MB  6.23%  github.com/herlanai/omnigo/omniui/baseui.init.OnceValue[go.shape.*uint8].func8.1
+         0     0% 98.61%    22.20MB  6.23%  github.com/herlanai/omnigo/omniui/baseui.init.func2
+         0     0% 98.61%    22.20MB  6.23%  golang.org/x/image/font.MeasureString
+         0     0% 98.61%    22.20MB  6.23%  os.ReadFile
+         0     0% 98.61%     2.51MB   0.7%  runtime.newobject
+         0     0% 98.61%     2.41MB  0.68%  strings.(*Builder).Grow
+         0     0% 98.61%     2.41MB  0.68%  strings.(*Builder).grow
+         0     0% 98.61%     2.41MB  0.68%  strings.Repeat
+
+markdown before
+File: markdown-before.test
+Type: cpu
+Time: 2026-12-22 21:36:49 CST
+Duration: 703.64ms, Total samples = 940ms (133.59%)
+Showing nodes accounting for 610ms, 64.89% of 940ms total
+Showing top 25 nodes out of 117
+      flat  flat%   sum%        cum   cum%
+         0     0%     0%      520ms 55.32%  runtime.systemstack
+         0     0%     0%      310ms 32.98%  runtime.schedule
+         0     0%     0%      290ms 30.85%  runtime.mcall
+         0     0%     0%      280ms 29.79%  runtime.park_m
+         0     0%     0%      260ms 27.66%  runtime.findRunnable
+         0     0%     0%      190ms 20.21%  runtime.gcBgMarkWorker.func2
+         0     0%     0%      190ms 20.21%  runtime.gcDrain
+         0     0%     0%      190ms 20.21%  runtime.mPark (inline)
+         0     0%     0%      190ms 20.21%  runtime.notesleep
+     190ms 20.21% 20.21%      190ms 20.21%  runtime.pthread_cond_wait
+         0     0% 20.21%      190ms 20.21%  runtime.semasleep
+         0     0% 20.21%      190ms 20.21%  runtime.stopm
+         0     0% 20.21%      170ms 18.09%  runtime.(*mheap).allocSpan
+     170ms 18.09% 38.30%      170ms 18.09%  runtime.madvise
+         0     0% 38.30%      170ms 18.09%  runtime.sysUsed (inline)
+         0     0% 38.30%      170ms 18.09%  runtime.sysUsedOS (inline)
+         0     0% 38.30%      160ms 17.02%  runtime.(*mheap).alloc.func1
+         0     0% 38.30%      160ms 17.02%  runtime.gcDrainMarkWorkerDedicated (inline)
+         0     0% 38.30%      140ms 14.89%  runtime.gcStart.func4
+     140ms 14.89% 53.19%      140ms 14.89%  runtime.kevent
+         0     0% 53.19%      140ms 14.89%  runtime.netpoll
+         0     0% 53.19%      140ms 14.89%  runtime.startTheWorldWithSema
+         0     0% 53.19%      130ms 13.83%  runtime.(*gcControllerState).enlistWorker
+         0     0% 53.19%      110ms 11.70%  runtime.preemptM
+     110ms 11.70% 64.89%      110ms 11.70%  runtime.pthread_kill
+File: markdown-before.test
+Type: alloc_space
+Time: 2026-12-22 21:36:50 CST
+Showing nodes accounting for 1146.43MB, 97.13% of 1180.27MB total
+Dropped 61 nodes (cum <= 5.90MB)
+Showing top 25 nodes out of 52
+      flat  flat%   sum%        cum   cum%
+  636.70MB 53.95% 53.95%   636.70MB 53.95%  github.com/herlanai/omnigo/omniui/baseui.element (inline)
+  124.52MB 10.55% 64.49%   404.32MB 34.26%  github.com/herlanai/omnigo/omniui/baseui.RichText
+   74.02MB  6.27% 70.77%   653.53MB 55.37%  github.com/herlanai/omnigo/omniui/baseui.CodeBlock
+   65.51MB  5.55% 76.32%    65.51MB  5.55%  github.com/yuin/goldmark/ast.NewTextSegment (inline)
+   34.51MB  2.92% 79.24%    34.51MB  2.92%  github.com/yuin/goldmark/parser.NewDelimiter (inline)
+   31.50MB  2.67% 81.91%    53.50MB  4.53%  github.com/herlanai/omnigo/omniui/baseui.codeLines
+   27.50MB  2.33% 84.24%    27.50MB  2.33%  github.com/herlanai/omnigo/omniui/plugins/markdown.inline.func1 (inline)
+   25.50MB  2.16% 86.40%       53MB  4.49%  github.com/herlanai/omnigo/omniui/plugins/markdown.inline
+   14.50MB  1.23% 87.63%    14.50MB  1.23%  github.com/yuin/goldmark/ast.NewParagraph (inline)
+   14.03MB  1.19% 88.82%   988.34MB 83.74%  github.com/herlanai/omnigo/omniui/plugins/markdown.(*State).Build.func3
+      12MB  1.02% 89.84%       12MB  1.02%  github.com/yuin/goldmark/ast.NewFencedCodeBlock (inline)
+   11.55MB  0.98% 90.81%   256.25MB 21.71%  github.com/herlanai/omnigo/omniui/plugins/markdown.(*State).Build.func1
+   11.50MB  0.97% 91.79%    11.50MB  0.97%  github.com/yuin/goldmark/ast.NewHeading (inline)
+      10MB  0.85% 92.64%       10MB  0.85%  github.com/yuin/goldmark/ast.NewEmphasis (inline)
+      10MB  0.85% 93.48%       10MB  0.85%  github.com/yuin/goldmark/text.NewBlockReader
+       9MB  0.76% 94.25%    14.50MB  1.23%  go/token.(*FileSet).AddFile
+    7.50MB  0.64% 94.88%     7.50MB  0.64%  github.com/yuin/goldmark/text.(*Segments).Append (inline)
+       6MB  0.51% 95.39%        6MB  0.51%  strings.genSplit
+    5.03MB  0.43% 95.82%  1173.45MB 99.42%  github.com/herlanai/omnigo/omniui/plugins/markdown.BenchmarkStreamingCode
+    5.03MB  0.43% 96.24%   175.06MB 14.83%  github.com/herlanai/omnigo/omniui/plugins/markdown.parseWith
+    4.50MB  0.38% 96.62%    33.51MB  2.84%  github.com/yuin/goldmark/parser.(*fencedCodeBlockParser).Open
+    4.01MB  0.34% 96.96%   657.55MB 55.71%  github.com/herlanai/omnigo/omniui/plugins/markdown.(*State).Build.func4
+       2MB  0.17% 97.13%   970.80MB 82.25%  github.com/herlanai/omnigo/omniui/plugins/markdown.(*State).Build.func5
+         0     0% 97.13%   274.80MB 23.28%  github.com/herlanai/omnigo/omniui/baseui.Canvas (inline)
+         0     0% 97.13%   100.11MB  8.48%  github.com/herlanai/omnigo/omniui/baseui.Card (inline)
+
+markdown after
+File: markdown-after.test
+Type: cpu
+Time: 2026-12-22 22:17:27 CST
+Duration: 706.01ms, Total samples = 840ms (118.98%)
+Showing nodes accounting for 580ms, 69.05% of 840ms total
+Showing top 25 nodes out of 115
+      flat  flat%   sum%        cum   cum%
+         0     0%     0%      530ms 63.10%  runtime.systemstack
+         0     0%     0%      240ms 28.57%  runtime.findRunnable
+         0     0%     0%      240ms 28.57%  runtime.schedule
+         0     0%     0%      230ms 27.38%  runtime.(*mheap).allocSpan
+         0     0%     0%      220ms 26.19%  runtime.mcall
+         0     0%     0%      220ms 26.19%  runtime.park_m
+         0     0%     0%      200ms 23.81%  runtime.(*mheap).alloc.func1
+     200ms 23.81% 23.81%      200ms 23.81%  runtime.madvise
+         0     0% 23.81%      200ms 23.81%  runtime.semasleep
+         0     0% 23.81%      200ms 23.81%  runtime.sysUsed (inline)
+         0     0% 23.81%      200ms 23.81%  runtime.sysUsedOS (inline)
+     190ms 22.62% 46.43%      190ms 22.62%  runtime.pthread_cond_wait
+     180ms 21.43% 67.86%      180ms 21.43%  runtime.kevent
+         0     0% 67.86%      180ms 21.43%  runtime.mPark (inline)
+         0     0% 67.86%      180ms 21.43%  runtime.netpoll
+         0     0% 67.86%      180ms 21.43%  runtime.notesleep
+         0     0% 67.86%      180ms 21.43%  runtime.startTheWorldWithSema
+         0     0% 67.86%      180ms 21.43%  runtime.stopm
+         0     0% 67.86%      170ms 20.24%  runtime.gcStart.func4
+         0     0% 67.86%      100ms 11.90%  runtime.gcBgMarkWorker.func2
+      10ms  1.19% 69.05%      100ms 11.90%  runtime.gcDrain
+         0     0% 69.05%       80ms  9.52%  runtime.lock (partial-inline)
+         0     0% 69.05%       80ms  9.52%  runtime.lock2
+         0     0% 69.05%       80ms  9.52%  runtime.lockWithRank (inline)
+         0     0% 69.05%       70ms  8.33%  github.com/herlanai/omnigo/omniui/plugins/markdown.(*State).Build
+File: markdown-after.test
+Type: alloc_space
+Time: 2026-12-22 22:17:28 CST
+Showing nodes accounting for 803.26MB, 97.26% of 825.92MB total
+Dropped 61 nodes (cum <= 4.13MB)
+Showing top 25 nodes out of 43
+      flat  flat%   sum%        cum   cum%
+  285.17MB 34.53% 34.53%      689MB 83.42%  github.com/herlanai/omnigo/omniui/plugins/markdown.(*State).Build
+  266.29MB 32.24% 66.77%   266.29MB 32.24%  github.com/herlanai/omnigo/omniui/baseui.element (inline)
+   51.01MB  6.18% 72.94%   167.13MB 20.24%  github.com/herlanai/omnigo/omniui/baseui.RichText
+   36.51MB  4.42% 77.36%    36.51MB  4.42%  github.com/yuin/goldmark/ast.NewTextSegment (inline)
+   32.14MB  3.89% 81.26%    36.64MB  4.44%  github.com/herlanai/omnigo/omniui/plugins/markdown.(*State).appendParagraphs
+   30.51MB  3.69% 84.95%   278.72MB 33.75%  github.com/herlanai/omnigo/omniui/baseui.CodeBlock
+   17.50MB  2.12% 87.07%    17.50MB  2.12%  github.com/yuin/goldmark/parser.NewDelimiter (inline)
+   16.60MB  2.01% 89.08%   820.26MB 99.31%  github.com/herlanai/omnigo/omniui/plugins/markdown.BenchmarkStreamingCode
+   13.50MB  1.63% 90.71%    13.50MB  1.63%  github.com/herlanai/omnigo/omniui/plugins/markdown.inline.func1 (inline)
+   13.50MB  1.63% 92.35%    22.50MB  2.72%  github.com/herlanai/omnigo/omniui/baseui.codeLines
+       8MB  0.97% 93.32%        8MB  0.97%  github.com/yuin/goldmark/ast.NewFencedCodeBlock (inline)
+       7MB  0.85% 94.17%    20.50MB  2.48%  github.com/herlanai/omnigo/omniui/plugins/markdown.inline
+       6MB  0.73% 94.89%        6MB  0.73%  github.com/yuin/goldmark/ast.NewHeading (inline)
+    5.02MB  0.61% 95.50%    99.10MB 12.00%  github.com/herlanai/omnigo/omniui/plugins/markdown.(*State).Build.func1
+    4.50MB  0.54% 96.04%     4.50MB  0.54%  github.com/yuin/goldmark/ast.NewEmphasis (inline)
+    3.50MB  0.42% 96.47%     4.50MB  0.54%  go/token.(*FileSet).AddFile
+       2MB  0.24% 96.71%   280.73MB 33.99%  github.com/herlanai/omnigo/omniui/plugins/markdown.(*State).Build.func4
+    1.50MB  0.18% 96.89%   402.33MB 48.71%  github.com/herlanai/omnigo/omniui/plugins/markdown.(*State).Build.func5
+    1.01MB  0.12% 97.01%    78.02MB  9.45%  github.com/herlanai/omnigo/omniui/plugins/markdown.parseWith
+       1MB  0.12% 97.14%    16.50MB  2.00%  github.com/yuin/goldmark/parser.(*fencedCodeBlockParser).Open
+    0.50MB 0.061% 97.20%    81.01MB  9.81%  github.com/yuin/goldmark/parser.(*parser).Parse
+    0.50MB 0.061% 97.26%   821.26MB 99.44%  testing.(*B).runN
+         0     0% 97.26%   113.12MB 13.70%  github.com/herlanai/omnigo/omniui/baseui.Canvas (inline)
+         0     0% 97.26%    37.04MB  4.48%  github.com/herlanai/omnigo/omniui/baseui.Card (inline)
+         0     0% 97.26%    71.58MB  8.67%  github.com/herlanai/omnigo/omniui/baseui.Column (inline)
+
+mobile before
+File: mobile-before.test
+Type: cpu
+Time: 2026-12-22 21:36:51 CST
+Duration: 704.91ms, Total samples = 640ms (90.79%)
+Showing nodes accounting for 300ms, 46.88% of 640ms total
+Showing top 25 nodes out of 98
+      flat  flat%   sum%        cum   cum%
+         0     0%     0%      320ms 50.00%  github.com/herlanai/omnigo/omniwindow/mobile.(*canvas).render
+         0     0%     0%      320ms 50.00%  github.com/herlanai/omnigo/omniwindow/mobile.BenchmarkMobileCanvas
+         0     0%     0%      320ms 50.00%  testing.(*B).run1.func1
+         0     0%     0%      320ms 50.00%  testing.(*B).runN
+         0     0%     0%      300ms 46.88%  github.com/herlanai/omnigo/omniui/baseui.(*Surface).RenderScaled (inline)
+         0     0%     0%      300ms 46.88%  github.com/herlanai/omnigo/omniui/baseui.(*Surface).renderScaled
+     150ms 23.44% 23.44%      230ms 35.94%  github.com/herlanai/omnigo/omniui/baseui.(*Painter).rasterSpans
+         0     0% 23.44%      230ms 35.94%  github.com/herlanai/omnigo/omniui/baseui.(*Surface).drawElement
+         0     0% 23.44%      230ms 35.94%  github.com/herlanai/omnigo/omniui/baseui.(*Surface).drawElement.func1
+         0     0% 23.44%      230ms 35.94%  github.com/herlanai/omnigo/omniui/baseui.(*Surface).drawElement.func2 (inline)
+         0     0% 23.44%      230ms 35.94%  github.com/herlanai/omnigo/omniui/baseui.(*Surface).renderScaled.func3
+         0     0% 23.44%      230ms 35.94%  github.com/herlanai/omnigo/omniui/baseui.guarded
+         0     0% 23.44%      220ms 34.38%  runtime.systemstack
+         0     0% 23.44%      190ms 29.69%  github.com/herlanai/omnigo/omniui/baseui.(*Painter).raisedShadow
+         0     0% 23.44%      190ms 29.69%  github.com/herlanai/omnigo/omniui/baseui.(*Painter).shadow
+         0     0% 23.44%      130ms 20.31%  runtime.gcStart.func4
+     130ms 20.31% 43.75%      130ms 20.31%  runtime.kevent
+         0     0% 43.75%      130ms 20.31%  runtime.netpoll
+         0     0% 43.75%      130ms 20.31%  runtime.startTheWorldWithSema
+      20ms  3.12% 46.88%       70ms 10.94%  github.com/herlanai/omnigo/omniui/baseui.(*Painter).shadow.func2
+         0     0% 46.88%       60ms  9.38%  runtime.findRunnable
+         0     0% 46.88%       60ms  9.38%  runtime.gopreempt_m (inline)
+         0     0% 46.88%       60ms  9.38%  runtime.goschedImpl
+         0     0% 46.88%       60ms  9.38%  runtime.morestack
+         0     0% 46.88%       60ms  9.38%  runtime.newstack
+File: mobile-before.test
+Type: alloc_space
+Time: 2026-12-22 21:36:51 CST
+Showing nodes accounting for 2941.84MB, 99.57% of 2954.52MB total
+Dropped 49 nodes (cum <= 14.77MB)
+      flat  flat%   sum%        cum   cum%
+ 2939.84MB 99.50% 99.50%  2939.84MB 99.50%  image.NewRGBA
+       2MB 0.068% 99.57%  2942.84MB 99.60%  github.com/herlanai/omnigo/omniui/baseui.(*Surface).renderScaled
+         0     0% 99.57%  2942.84MB 99.60%  github.com/herlanai/omnigo/omniui/baseui.(*Surface).RenderScaled (inline)
+         0     0% 99.57%  2948.85MB 99.81%  github.com/herlanai/omnigo/omniwindow/mobile.(*canvas).render
+         0     0% 99.57%  2948.85MB 99.81%  github.com/herlanai/omnigo/omniwindow/mobile.BenchmarkMobileCanvas
+         0     0% 99.57%  2948.85MB 99.81%  testing.(*B).run1.func1
+         0     0% 99.57%  2948.85MB 99.81%  testing.(*B).runN
+
+mobile after
+File: mobile-after.test
+Type: cpu
+Time: 2026-12-22 22:17:29 CST
+Duration: 706.99ms, Total samples = 500ms (70.72%)
+Showing nodes accounting for 460ms, 92.00% of 500ms total
+Showing top 25 nodes out of 55
+      flat  flat%   sum%        cum   cum%
+         0     0%     0%      350ms 70.00%  runtime.systemstack
+         0     0%     0%      340ms 68.00%  runtime.(*mheap).alloc.func1
+         0     0%     0%      340ms 68.00%  runtime.(*mheap).allocSpan
+     340ms 68.00% 68.00%      340ms 68.00%  runtime.madvise
+         0     0% 68.00%      340ms 68.00%  runtime.sysUsed (inline)
+         0     0% 68.00%      340ms 68.00%  runtime.sysUsedOS (inline)
+         0     0% 68.00%      150ms 30.00%  github.com/herlanai/omnigo/omniwindow/mobile.BenchmarkMobileCanvas
+         0     0% 68.00%      150ms 30.00%  testing.(*B).run1.func1
+         0     0% 68.00%      150ms 30.00%  testing.(*B).runN
+         0     0% 68.00%      140ms 28.00%  github.com/herlanai/omnigo/omniui/baseui.(*Surface).RenderScaledInto
+         0     0% 68.00%      140ms 28.00%  github.com/herlanai/omnigo/omniui/baseui.(*Surface).renderScaled
+         0     0% 68.00%      140ms 28.00%  github.com/herlanai/omnigo/omniwindow/mobile.(*canvas).render
+         0     0% 68.00%      130ms 26.00%  github.com/herlanai/omnigo/omniui/baseui.(*Painter).raisedShadow
+      50ms 10.00% 78.00%      130ms 26.00%  github.com/herlanai/omnigo/omniui/baseui.(*Painter).rasterSpans
+         0     0% 78.00%      130ms 26.00%  github.com/herlanai/omnigo/omniui/baseui.(*Painter).shadow
+         0     0% 78.00%      130ms 26.00%  github.com/herlanai/omnigo/omniui/baseui.(*Surface).drawElement
+         0     0% 78.00%      130ms 26.00%  github.com/herlanai/omnigo/omniui/baseui.(*Surface).drawElement.func1
+         0     0% 78.00%      130ms 26.00%  github.com/herlanai/omnigo/omniui/baseui.(*Surface).drawElement.func2 (inline)
+         0     0% 78.00%      130ms 26.00%  github.com/herlanai/omnigo/omniui/baseui.(*Surface).renderScaled.func3
+         0     0% 78.00%      130ms 26.00%  github.com/herlanai/omnigo/omniui/baseui.guarded
+      40ms  8.00% 86.00%       70ms 14.00%  github.com/herlanai/omnigo/omniui/baseui.(*Painter).shadow.func2
+      20ms  4.00% 90.00%       20ms  4.00%  github.com/herlanai/omnigo/omniui/baseui.roundedDistance
+         0     0% 90.00%       20ms  4.00%  runtime.(*mcentral).uncacheSpan
+         0     0% 90.00%       20ms  4.00%  runtime.(*spanSet).push
+      10ms  2.00% 92.00%       10ms  2.00%  image.(*RGBA).PixOffset (inline)
+File: mobile-after.test
+Type: alloc_space
+Time: 2026-12-22 22:17:29 CST
+Showing nodes accounting for 17623.99kB, 100% of 17623.99kB total
+Showing top 25 nodes out of 71
+      flat  flat%   sum%        cum   cum%
+ 5144.22kB 29.19% 29.19%  5144.22kB 29.19%  image.NewRGBA
+ 3075.38kB 17.45% 46.64%  3075.38kB 17.45%  github.com/herlanai/omnigo/omniui/baseui.(*Surface).Mount.func1
+ 2562.81kB 14.54% 61.18%  2562.81kB 14.54%  github.com/herlanai/omnigo/omniui/baseui.element
+ 1184.27kB  6.72% 67.90%  1184.27kB  6.72%  runtime/pprof.StartCPUProfile
+    1026kB  5.82% 73.72%     1026kB  5.82%  runtime.mallocgc
+  902.59kB  5.12% 78.84%  1553.21kB  8.81%  compress/flate.NewWriter (inline)
+  650.62kB  3.69% 82.53%   650.62kB  3.69%  compress/flate.(*compressor).init
+  516.01kB  2.93% 85.46%   516.01kB  2.93%  runtime/pprof.(*profMap).lookup
+  513.12kB  2.91% 88.37%   513.12kB  2.91%  compress/flate.(*huffmanEncoder).generate
+  512.88kB  2.91% 91.28%   512.88kB  2.91%  sync.(*Pool).pinSlow
+  512.03kB  2.91% 94.19%   512.03kB  2.91%  flag.(*FlagSet).Var
+  512.03kB  2.91% 97.09%   512.03kB  2.91%  image.(*RGBA).SubImage
+  512.02kB  2.91%   100%   512.02kB  2.91%  testing.(*B).ResetTimer
+         0     0%   100%   513.12kB  2.91%  compress/flate.(*Writer).Close (inline)
+         0     0%   100%   513.12kB  2.91%  compress/flate.(*compressor).close
+         0     0%   100%   513.12kB  2.91%  compress/flate.(*compressor).encSpeed
+         0     0%   100%   513.12kB  2.91%  compress/flate.(*huffmanBitWriter).indexTokens
+         0     0%   100%   513.12kB  2.91%  compress/flate.(*huffmanBitWriter).writeBlockDynamic
+         0     0%   100%   513.12kB  2.91%  compress/gzip.(*Writer).Close
+         0     0%   100%  1553.21kB  8.81%  compress/gzip.(*Writer).Write
+         0     0%   100%   512.03kB  2.91%  flag.(*FlagSet).String
+         0     0%   100%   512.03kB  2.91%  flag.(*FlagSet).StringVar (inline)
+         0     0%   100%   512.03kB  2.91%  flag.String
+         0     0%   100%   512.03kB  2.91%  github.com/herlanai/omnigo/omniui/baseui.(*Painter).Text
+         0     0%   100%  3075.38kB 17.45%  github.com/herlanai/omnigo/omniui/baseui.(*Surface).Mount

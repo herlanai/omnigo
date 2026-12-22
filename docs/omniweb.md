@@ -106,3 +106,61 @@ const off = events.on("task.progress", value => console.log(value.completed));
 await off.ready;
 // 在组件卸载时调用 off()。
 ```
+
+## 类型化流
+
+在生成前用 `omniweb.BindStream` 注册流，将同一份注册表传给 `omnigo.Options.Streams`。`app.GenerateTypeScript()`、`app.WriteTypeScript(path)` 和生成模式都会输出 `Streams`。独立宿主使用 `omniweb.GenerateTypeScriptContracts(router, events, streams)`，不需要的事件或流注册表可传 `nil`。
+
+```go
+streams := omniweb.NewStreams(4)
+err := omniweb.BindStream(streams, "records.list", "records.read",
+    func(ctx context.Context, limit int, out *omniweb.Channel[string]) (int, error) {
+        for i := range min(limit, 100) {
+            if err := out.SendContext(ctx, strconv.Itoa(i)); err != nil {
+                return i, err
+            }
+        }
+        return max(0, min(limit, 100)), nil
+    })
+```
+
+应用需要为可信调用方配置 `records.read`。生成的契约描述请求、每条数据和最终返回值，仍由统一 SDK 执行协议校验、取消和消费确认。
+
+```ts
+import type { Streams } from "./services";
+import { OmniWebStreams } from "./omniweb";
+
+const client = new OmniWebStreams<Streams>();
+try {
+    const records = client.call("records.list", 5);
+    for await (const row of records) console.log(row);
+    console.log(await records.result);
+} finally {
+    client.close();
+}
+```
+
+## macOS 主 Web 窗口标题栏
+
+主 WKWebView 在页面开始加载时向 `:root` 写入 CSS 变量，标题栏样式和交通灯位置改变时更新。默认标题栏和全屏使用零边距。Go 控件内嵌的 WebView 和浏览器页面不注入这套脚本。变量值以逻辑像素表示。
+
+| CSS 变量 | 含义 |
+| --- | --- |
+| `--omnigo-titlebar-height`、`--omnigo-safe-area-inset-top` | 与当前 `TopInset` 相同的顶部保留高度 |
+| `--omnigo-titlebar-inset-left`、`--omnigo-titlebar-inset-right` | 标题栏左右控件占用宽度。macOS 右侧为零 |
+| `--omnigo-titlebar-controls-left`、`--omnigo-titlebar-controls-right` | 控件距所属窗口边缘的距离。macOS 右侧为零 |
+| `--omnigo-titlebar-controls-bottom` | 从窗口顶部到交通灯底部的距离 |
+
+`TitleBarHidden` 和 `TitleBarHiddenInset` 可配合 `WindowOptions.WebTitleBarDrag: true` 启用自定义区域。只在 macOS 11+ 主窗口的原生标题栏高度内启用，交通灯所在的左侧区域保留给系统。页面用 `--app-region: drag` 或 `data-omnigo-drag` 声明区域，用 `--app-region: no-drag` 或 `data-omnigo-no-drag` 排除控件。按钮、链接、输入框、可编辑文本等默认排除。为自定义交互控件显式添加排除标记。系统只接受来自主页面、匹配近期原生鼠标按下事件的单击拖动。
+
+```css
+.app-title {
+    box-sizing: border-box;
+    height: var(--omnigo-titlebar-height, 40px);
+    padding-inline-start: calc(var(--omnigo-titlebar-inset-left, 0px) + 12px);
+    --app-region: drag;
+}
+.app-title .actions { --app-region: no-drag; }
+```
+
+在 macOS 上执行 `CGO_ENABLED=0 go run ./examples/webview-smoke -titlebar` 检查首屏和重载、样式切换、脚本隔离和合成事件拒绝。运行 `OMNIGO_NATIVE_TITLEBAR_TEST=1 CGO_ENABLED=0 go test -count=1 ./omniwindow/host` 检查 AppKit 坐标、鼠标按下与释放、区域排除和关闭清理。仍需人工验证物理拖动、跨屏移动和全屏动画。

@@ -28,6 +28,9 @@ func (l Lens) Paint(p *ui.Painter, r ui.Rect) {
 		return
 	}
 	l.Radius = max(0, min(l.Radius, r.W/2, r.H/2))
+	if p.TryGlass(r, ui.GlassMaterial(l)) {
+		return
+	}
 	src := p.Snapshot(r)
 	if src == nil || src.Rect.Dx()*src.Rect.Dy() > 4194304 {
 		// Oversize panes must still have a legible surface.

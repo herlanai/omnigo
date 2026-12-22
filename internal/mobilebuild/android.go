@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	_ "embed"
 	"encoding/xml"
 	"errors"
 	"fmt"
@@ -17,6 +18,9 @@ import (
 
 const androidSchema = "http://schemas.android.com/apk/res/android"
 
+//go:embed android/OmniBridge.java
+var androidBridge []byte
+
 func androidTools() (string, string, error) {
 	sdk := os.Getenv("ANDROID_HOME")
 	if sdk == "" {
@@ -24,7 +28,7 @@ func androidTools() (string, string, error) {
 	}
 	tools := filepath.Join(sdk, "build-tools", "35.0.0")
 	jar := filepath.Join(sdk, "platforms", "android-35", "android.jar")
-	for _, p := range []string{filepath.Join(tools, "aapt2"), filepath.Join(tools, "zipalign"), filepath.Join(tools, "lib", "apksigner.jar"), jar} {
+	for _, p := range []string{filepath.Join(tools, "aapt2"), filepath.Join(tools, "zipalign"), filepath.Join(tools, "lib", "d8.jar"), filepath.Join(tools, "lib", "apksigner.jar"), jar} {
 		if _, err := os.Stat(p); err != nil {
 			return "", "", fmt.Errorf("mobilebuild: missing Android SDK tool %s: %w", p, err)
 		}
@@ -153,8 +157,12 @@ func finalizeAndroid(ctx context.Context, dir, apk string, c Config, manifest []
 	if err = run(args...); err != nil {
 		return err
 	}
+	dex, err := compileBridge(work, tools, jar, run)
+	if err != nil {
+		return err
+	}
 	unsigned := filepath.Join(work, "unsigned.apk")
-	if err = mergeAPK(apk, filepath.Join(work, "resources.apk"), unsigned); err != nil {
+	if err = mergeAPK(apk, filepath.Join(work, "resources.apk"), unsigned, dex); err != nil {
 		return err
 	}
 	aligned := filepath.Join(work, "aligned.apk")
@@ -174,7 +182,31 @@ func finalizeAndroid(ctx context.Context, dir, apk string, c Config, manifest []
 	}
 	return run(filepath.Join(tools, "zipalign"), "-c", "-P", "16", "4", apk)
 }
-func mergeAPK(native, resources, output string) (result error) {
+
+// Keep gomobile's primary dex intact. Android 23+ loads secondary dex files
+// natively, so no custom application class or legacy multidex loader is needed.
+func compileBridge(work, tools, jar string, run func(...string) error) ([]byte, error) {
+	source := filepath.Join(work, "OmniBridge.java")
+	if err := os.WriteFile(source, androidBridge, 0600); err != nil {
+		return nil, err
+	}
+	if err := run("javac", "-proc:none", "-encoding", "UTF-8", "--release", "8", "-Xlint:-options", "-classpath", jar, "-d", work, source); err != nil {
+		return nil, err
+	}
+	classes, err := filepath.Glob(filepath.Join(work, "org", "omnigo", "*.class"))
+	if err != nil {
+		return nil, err
+	}
+	if len(classes) == 0 {
+		return nil, errors.New("mobilebuild: Android bridge classes missing")
+	}
+	args := []string{"java", "-cp", filepath.Join(tools, "lib", "d8.jar"), "com.android.tools.r8.D8", "--min-api", "23", "--lib", jar, "--output", work}
+	if err = run(append(args, classes...)...); err != nil {
+		return nil, err
+	}
+	return os.ReadFile(filepath.Join(work, "classes.dex"))
+}
+func mergeAPK(native, resources, output string, bridge []byte) (result error) {
 	f, err := os.Create(output)
 	if err != nil {
 		return err
@@ -183,6 +215,18 @@ func mergeAPK(native, resources, output string) (result error) {
 	w := zip.NewWriter(f)
 	defer func() { result = errors.Join(result, w.Close()) }()
 	seen := map[string]bool{}
+	if len(bridge) == 0 {
+		return errors.New("mobilebuild: empty Android bridge")
+	}
+	const name = "classes2.dex"
+	entry, err := w.CreateHeader(&zip.FileHeader{Name: name, Method: zip.Store})
+	if err != nil {
+		return err
+	}
+	if _, err = entry.Write(bridge); err != nil {
+		return err
+	}
+	seen[name] = true
 	for i, path := range []string{native, resources} {
 		r, err := zip.OpenReader(path)
 		if err != nil {
@@ -218,7 +262,7 @@ func CheckAndroidTools() error {
 	if _, _, err := androidTools(); err != nil {
 		return err
 	}
-	for _, tool := range []string{"gomobile", "java", "keytool"} {
+	for _, tool := range []string{"gomobile", "java", "javac", "keytool"} {
 		if _, err := exec.LookPath(tool); err != nil {
 			return fmt.Errorf("mobilebuild: missing %s: %w", tool, err)
 		}

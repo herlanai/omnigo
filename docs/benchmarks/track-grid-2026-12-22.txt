@@ -1,0 +1,30 @@
+600 prebuilt labels, 20 columns × 30 rows, 640 × 480, 16 DIP labels, no gaps
+Grid construction and Surface.Mount only. Pixel equivalence tested separately with TestTrackGridEqualColumnsMatchGrid.
+CGO_ENABLED=0 go test ./omniui/baseui -run '^TestTrackGrid' -bench '^BenchmarkGrid600$' -benchmem -count=3 -benchtime=500ms
+go version go1.26.6 darwin/arm64
+goos: darwin
+goarch: arm64
+pkg: github.com/herlanai/omnigo/omniui/baseui
+cpu: Apple M2 Max
+BenchmarkGrid600/Rows-12         	     501	   1461839 ns/op	 2492188 B/op	    6492 allocs/op
+BenchmarkGrid600/Rows-12         	     486	   1374488 ns/op	 2492097 B/op	    6492 allocs/op
+BenchmarkGrid600/Rows-12         	     334	   1555122 ns/op	 2493059 B/op	    6492 allocs/op
+BenchmarkGrid600/Tracks-12       	    1678	    362741 ns/op	  823647 B/op	    1229 allocs/op
+BenchmarkGrid600/Tracks-12       	    1708	    352907 ns/op	  823647 B/op	    1229 allocs/op
+BenchmarkGrid600/Tracks-12       	    1689	    352194 ns/op	  823646 B/op	    1229 allocs/op
+PASS
+ok  	github.com/herlanai/omnigo/omniui/baseui	3.964s
+
+Repeat after normalizing extreme fractional weights and preallocating the row occupancy array
+goos: darwin
+goarch: arm64
+pkg: github.com/herlanai/omnigo/omniui/baseui
+cpu: Apple M2 Max
+BenchmarkGrid600/Rows-12         	     505	   1168110 ns/op	 2492332 B/op	    6493 allocs/op
+BenchmarkGrid600/Rows-12         	     510	   1155085 ns/op	 2492098 B/op	    6493 allocs/op
+BenchmarkGrid600/Rows-12         	     520	   1149439 ns/op	 2492061 B/op	    6493 allocs/op
+BenchmarkGrid600/Tracks-12       	    1876	    320130 ns/op	  823149 B/op	    1226 allocs/op
+BenchmarkGrid600/Tracks-12       	    1856	    311626 ns/op	  823148 B/op	    1226 allocs/op
+BenchmarkGrid600/Tracks-12       	    1945	    309672 ns/op	  823141 B/op	    1226 allocs/op
+PASS
+ok  	github.com/herlanai/omnigo/omniui/baseui	3.839s

@@ -1,0 +1,114 @@
+# Distributing a desktop application
+
+Generate a project with a released version accessible to your Go toolchain. For
+example, to pin v0.1.17 and keep local paths out of go.mod, run
+
+```sh
+omni init --template go --name Notes --id com.example.notes \
+  --module example.com/notes --framework-version v0.1.17 ./notes
+cd notes
+go mod tidy
+omni doctor
+omni build
+omni package
+```
+
+Use `--framework /path/to/omnigo` instead of `--framework-version` to test a
+local checkout. The local form uses a Go replace directive and copies the
+checkout's go.sum when available to allow offline verification from a populated
+module cache. The versioned form writes only the exact requirement. Init performs
+no download. Use a compatible release for the template, APIs and licenses you
+ship. Run `go mod tidy` and review notices before distributing.
+
+The [build configuration](../internal/appbuild/README.md) selects the target
+through `goos` and `goarch`. Check the executable path, icon, identity, numeric
+version and license list in omnigo.json. Give every build a fresh
+`bundle.destination`. A failed packaging step leaves the release unpublished.
+A successful executable build and any effects of trusted `before` commands
+remain. Avoid concurrent writers to a release directory.
+
+## macOS
+
+On a Mac, the default creates an ad-hoc signed .app with the ICNS icon and a
+verified DMG with an Applications shortcut. Use that output for local tests.
+When `--sign` specifies a Developer ID, the CLI checks the exact signing identity against valid code-signing identities before running build hooks. An absent or ambiguous identity stops the release. When notarization is requested, the CLI also checks for notarytool and stapler. These checks do not authenticate the profile or submit anything.
+For a Developer ID build, select a signing identity in your keychain with
+`--sign`. This requests a secure timestamp and enables the hardened runtime for
+the app. The following additional option **uploads the app and DMG to Apple**
+using an existing notarytool keychain profile.
+
+```sh
+omni package --sign 'Developer ID Application: Your Company (TEAMID)' \
+  --notary-profile release
+```
+
+The tool waits for each submission, staples and validates the ticket and
+rechecks the signature before publishing the release directory. Omitting
+`--notary-profile` skips notarization. Project configuration cannot enable these
+options. Review [Apple's notarization guidance](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution)
+and test a downloaded build on a clean Mac. Nested runtimes such as CEF require
+their own bundling and signing steps.
+
+## Windows
+
+Set `goos` to `windows` and use an output such as `build/app.exe`. Install the
+[NSIS compiler](https://nsis.sourceforge.io/Docs/Chapter4.html) on the build host
+and place `makensis` on PATH. For WebView projects set `bundle.webView2Loader` to
+a matching WebView2Loader.dll and include its licenses. Install WebView2 Runtime
+on the destination. For dev, put the DLL beside the configured executable too.
+
+`omni package` validates the PE payload architecture and creates a per-user
+installer. By default the files are unsigned. On a configured Windows signing
+host, `omni package --windows-cert THUMBPRINT` uses the certificate's 40-digit
+hexadecimal thumbprint and SignTool to sign and verify the staged app and setup
+executable. This option does not timestamp the signatures.
+
+Setup installs under the current user's LocalAppData/Programs using the bundle
+ID. It creates a Start menu shortcut and registers removal in Installed apps.
+Close the app before removing it. Uninstall deletes individual managed files
+and leaves unrelated directory contents alone. Validate installation, launch,
+upgrade and removal on a matching Windows machine.
+
+On Windows `omni dev` starts a private sibling executable suspended, attaches
+it to a [Job Object](https://learn.microsoft.com/en-us/windows/win32/procthread/job-objects),
+then resumes it. Failed builds leave the running copy alone. A successful
+rebuild stops the job before starting the replacement. Job termination can
+discard unsaved state. Use development data.
+
+## Linux
+
+Set `goos` to `linux` and optionally provide a PNG via `bundle.linuxIcon`.
+`omni package` writes a [Debian binary package](https://manpages.debian.org/bookworm/dpkg-dev/deb.5.en.html)
+directly with Go. The lowercased bundle ID names the package and executable.
+The package manager owns the executable, desktop entry, icon and license files.
+For an amd64 build of the example above, run the following on a Debian-family
+test host with the required repositories.
+
+```sh
+dpkg-deb --info ./releases/0.1.0/com.example.notes_0.1.0_amd64.deb
+sudo apt install ./releases/0.1.0/com.example.notes_0.1.0_amd64.deb
+/usr/bin/com.example.notes
+sudo apt remove com.example.notes
+```
+
+Go control windows require an X11 display. WebView projects require GTK 4 and
+WebKitGTK 6. Check your target distribution for availability. Removal leaves
+per-user application data in place.
+
+## Desktop dialog dependencies
+
+Windows and Linux Go and WebView hosts expose worker-facing open, save and
+message dialogs in independent windows. Windows uses system file dialogs and
+MessageBox with OK or OK/Cancel. Linux uses an optional `zenity` executable on
+PATH for single-file, single-directory and one- or two-button dialogs. Install
+it separately if the application uses those features. Both accept extension
+filters. Named parents, checkbox/destructive alerts and MIME filters return
+`host.ErrUnsupported`. Windows supports multiple files. Linux supports a custom
+file action label. Always handle errors and cancellation before using a path.
+
+Test dialogs, keyboard input and closing during an operation on each target.
+Compiling a foreign target or inspecting an archive only checks the build.
+
+For self-managed releases, see the [signed updater guide](../omniui/plugins/updater/README.md#signed-delta-releases)
+for delta generation, verification, supervised restart and interrupted-install
+recovery. Keep package-manager-owned executables under package manager control.

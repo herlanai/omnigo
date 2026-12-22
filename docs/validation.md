@@ -294,3 +294,9 @@ GPU 控件绘制。原有 Device.Render、RenderLayers 独立图层测试也通�
 OMNIGO_NATIVE_TEST=1 OMNIGO_TEST_OPENCL=gpu CGO_ENABLED=0 go test -count=1 ./omniui/baseui/gpu
 OMNIGO_TEST_CONTROL_GPU=1 CGO_ENABLED=0 go test -count=3 ./examples/studio/internal/demos -run TestControlGalleryGPU
 ```
+
+## 2026-12-22 框架对照验收
+
+[本轮结果、复测命令与未验收项](optimization-2026-12-22.md)覆盖保留式绑定、
+编辑器与字素、虚拟列表、Markdown、macOS 原生网页和视频、独立模块、分发、
+Chrome WASM 及 iOS 模拟器。原生平台与交叉构建按不同层级记录。

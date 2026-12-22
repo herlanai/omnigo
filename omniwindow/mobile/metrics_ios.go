@@ -12,8 +12,16 @@ static OmniMetrics omniMobileMetrics(int dark) {
  __block OmniMetrics result;
  void (^read)(void) = ^{
   UIWindow *window = nil;
-  for (UIWindow *candidate in UIApplication.sharedApplication.windows) {
-   if (candidate.isKeyWindow) { window = candidate; break; }
+  for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+   if (![scene isKindOfClass:UIWindowScene.class] ||
+       scene.activationState == UISceneActivationStateBackground) continue;
+   for (UIWindow *candidate in ((UIWindowScene *)scene).windows) {
+    if (candidate.isKeyWindow) { window = candidate; break; }
+   }
+   if (window) break;
+  }
+  if (!window && [UIApplication.sharedApplication.delegate respondsToSelector:@selector(window)]) {
+   window = UIApplication.sharedApplication.delegate.window;
   }
   if (window) {window.overrideUserInterfaceStyle = dark ? UIUserInterfaceStyleDark : UIUserInterfaceStyleLight;}
   UIScreen *screen = window ? window.screen : UIScreen.mainScreen;

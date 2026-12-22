@@ -30,6 +30,7 @@ func TestOpenCLNativePixels(t *testing.T) {
 }
 func checkNativePixels(t *testing.T, d *Device) {
 	t.Helper()
+	checkMaterialPixels(t, d)
 	checkControlPixels(t, d)
 	checkPathPixels(t, d)
 	frame, err := d.Render(32, 32, color.NRGBA{B: 255, A: 255}, []Rect{{X: 4, Y: 4, Width: 20, Height: 20, Color: color.NRGBA{R: 255, A: 255}}, {X: 12, Y: 12, Width: 40, Height: 40, Color: color.NRGBA{G: 255, A: 128}}})

@@ -64,7 +64,9 @@ type CompletionItem struct {
 }
 type CompletionState struct {
 	Search     CommandState
-	source     string
+	source     TextSnapshot
+	document   *TextBuffer
+	apply      func(CompletionItem) bool
 	start, end int
 	attached   bool
 }
@@ -72,22 +74,47 @@ type CompletionState struct {
 // Begin captures a rune range and document snapshot. Stale results cannot overwrite later edits.
 func (s *CompletionState) Begin(document *TextBuffer, start, end int) bool {
 	s.attached = false
-	if document == nil || start < 0 || end < start || end > len([]rune(document.String())) {
+	s.apply = nil
+	s.document = nil
+	if document == nil || start < 0 || end < start || end > document.Snapshot().Summary().Runes {
 		return false
 	}
-	s.source = document.String()
+	s.document = document
+	s.source = document.Snapshot()
 	s.start, s.end = start, end
 	s.attached = true
 	s.Search = CommandState{}
 	return true
 }
-func (s *CompletionState) Apply(document *TextBuffer, item CompletionItem) bool {
-	if !s.attached || document == nil || document.String() != s.source || document.composition != "" || item.Disabled {
+
+// BeginProvider attaches external completions to one immutable revision.
+// apply validates the selected item and commits the provider's transaction
+// on the UI goroutine. A false return leaves the document unchanged.
+func (s *CompletionState) BeginProvider(document *TextBuffer, source TextSnapshot, apply func(CompletionItem) bool) bool {
+	*s = CompletionState{}
+	if document == nil || apply == nil || !document.Snapshot().Same(source) || document.Composition() != "" {
 		return false
 	}
-	document.Select(s.start, s.end)
-	document.Replace(item.InsertText)
-	s.attached = false
+	s.document, s.source, s.attached, s.apply = document, source, true, apply
+	return true
+}
+func (s *CompletionState) current(document *TextBuffer) bool {
+	return s.attached && document != nil && s.document == document && document.Snapshot().Same(s.source) && document.Composition() == ""
+}
+func (s *CompletionState) Apply(document *TextBuffer, item CompletionItem) bool {
+	if !s.current(document) || item.Disabled {
+		return false
+	}
+	if s.apply != nil {
+		if !s.apply(item) {
+			return false
+		}
+	} else {
+		document.Select(s.start, s.end)
+		document.Replace(item.InsertText)
+	}
+	s.attached, s.apply, s.document = false, nil, nil
+	s.source = TextSnapshot{}
 	return true
 }
 
@@ -104,10 +131,7 @@ func CompletionMenu(id string, state *CompletionState, document *TextBuffer, ite
 			}
 		}}
 	}
-	stale := document == nil || !state.attached
-	if document != nil {
-		stale = stale || document.String() != state.source
-	}
+	stale := !state.current(document)
 	return Command(id, &state.Search, entries).Disabled(stale)
 }
 

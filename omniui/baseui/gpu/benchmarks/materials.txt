@@ -1,0 +1,373 @@
+Apple M2 Max, macOS arm64, go1.26.6, CGO_ENABLED=0
+OMNIGO_NATIVE_TEST=1
+Compiled with go test -c ./omniui/baseui/gpu at each step.
+Five alternating runs of each binary.
+./<variant>.test -test.run '^$' -test.bench '^BenchmarkMaterials$' -test.benchmem -test.benchtime 400ms
+The before binary contains the Controls, Glass and Wave branches of materialScene.
+Shader adds the equivalent expression in the specialized binary.
+
+==== before, five runs ====
+goos: darwin
+goarch: arm64
+pkg: github.com/herlanai/omnigo/omniui/baseui/gpu
+cpu: Apple M2 Max
+BenchmarkMaterials/Controls/CPU-12         	     158	   2798555 ns/op	         2.453 p50-ms	         4.477 p95-ms	     308 B/op	       3 allocs/op
+BenchmarkMaterials/Controls/Device-12      	     960	    486784 ns/op	         0.4456 p50-ms	         0.5853 p95-ms	    1771 B/op	      56 allocs/op
+BenchmarkMaterials/Glass/CPU-12            	      44	  10370055 ns/op	        10.32 p50-ms	        10.74 p95-ms	 3435579 B/op	       8 allocs/op
+BenchmarkMaterials/Glass/Device-12         	      46	  12044991 ns/op	        11.64 p50-ms	        16.21 p95-ms	 3438999 B/op	     115 allocs/op
+BenchmarkMaterials/Wave/CPU-12             	      30	  15320532 ns/op	        14.47 p50-ms	        19.18 p95-ms	     308 B/op	       3 allocs/op
+BenchmarkMaterials/Wave/Device-12          	      38	  12612599 ns/op	        12.56 p50-ms	        13.50 p95-ms	    1768 B/op	      56 allocs/op
+PASS
+goos: darwin
+goarch: arm64
+pkg: github.com/herlanai/omnigo/omniui/baseui/gpu
+cpu: Apple M2 Max
+BenchmarkMaterials/Controls/CPU-12         	     196	   2457717 ns/op	         2.400 p50-ms	         2.627 p95-ms	     308 B/op	       3 allocs/op
+BenchmarkMaterials/Controls/Device-12      	     595	    786238 ns/op	         0.4804 p50-ms	         2.314 p95-ms	    1781 B/op	      56 allocs/op
+BenchmarkMaterials/Glass/CPU-12            	      43	  10571124 ns/op	         9.860 p50-ms	        15.40 p95-ms	 3435714 B/op	       8 allocs/op
+BenchmarkMaterials/Glass/Device-12         	      46	   9987239 ns/op	         9.924 p50-ms	        11.37 p95-ms	 3439027 B/op	     115 allocs/op
+BenchmarkMaterials/Wave/CPU-12             	      34	  13615722 ns/op	        13.61 p50-ms	        13.95 p95-ms	     308 B/op	       3 allocs/op
+BenchmarkMaterials/Wave/Device-12          	      38	  12679469 ns/op	        12.47 p50-ms	        14.54 p95-ms	    1777 B/op	      56 allocs/op
+PASS
+goos: darwin
+goarch: arm64
+pkg: github.com/herlanai/omnigo/omniui/baseui/gpu
+cpu: Apple M2 Max
+BenchmarkMaterials/Controls/CPU-12         	     205	   2340611 ns/op	         2.333 p50-ms	         2.425 p95-ms	     308 B/op	       3 allocs/op
+BenchmarkMaterials/Controls/Device-12      	     889	    466655 ns/op	         0.4241 p50-ms	         0.5667 p95-ms	    1777 B/op	      56 allocs/op
+BenchmarkMaterials/Glass/CPU-12            	      48	   9692787 ns/op	         9.685 p50-ms	        10.00 p95-ms	 3435929 B/op	       8 allocs/op
+BenchmarkMaterials/Glass/Device-12         	      49	   9584031 ns/op	         9.550 p50-ms	        10.14 p95-ms	 3438974 B/op	     115 allocs/op
+BenchmarkMaterials/Wave/CPU-12             	      34	  13588529 ns/op	        13.59 p50-ms	        13.82 p95-ms	     308 B/op	       3 allocs/op
+BenchmarkMaterials/Wave/Device-12          	      39	  12186692 ns/op	        12.14 p50-ms	        13.09 p95-ms	    1786 B/op	      56 allocs/op
+PASS
+goos: darwin
+goarch: arm64
+pkg: github.com/herlanai/omnigo/omniui/baseui/gpu
+cpu: Apple M2 Max
+BenchmarkMaterials/Controls/CPU-12         	     170	   2647774 ns/op	         2.472 p50-ms	         3.549 p95-ms	     308 B/op	       3 allocs/op
+BenchmarkMaterials/Controls/Device-12      	     981	    475280 ns/op	         0.4251 p50-ms	         0.5474 p95-ms	    1770 B/op	      56 allocs/op
+BenchmarkMaterials/Glass/CPU-12            	      46	  10081995 ns/op	         9.972 p50-ms	        10.28 p95-ms	 3435700 B/op	       8 allocs/op
+BenchmarkMaterials/Glass/Device-12         	      48	  10597086 ns/op	        10.09 p50-ms	        13.20 p95-ms	 3439010 B/op	     115 allocs/op
+BenchmarkMaterials/Wave/CPU-12             	      33	  14354886 ns/op	        14.17 p50-ms	        16.28 p95-ms	     308 B/op	       3 allocs/op
+BenchmarkMaterials/Wave/Device-12          	      37	  13046507 ns/op	        12.45 p50-ms	        18.92 p95-ms	    1787 B/op	      56 allocs/op
+PASS
+goos: darwin
+goarch: arm64
+pkg: github.com/herlanai/omnigo/omniui/baseui/gpu
+cpu: Apple M2 Max
+BenchmarkMaterials/Controls/CPU-12         	     202	   2347750 ns/op	         2.338 p50-ms	         2.448 p95-ms	     308 B/op	       3 allocs/op
+BenchmarkMaterials/Controls/Device-12      	    1274	    435936 ns/op	         0.4164 p50-ms	         0.5089 p95-ms	    1769 B/op	      56 allocs/op
+BenchmarkMaterials/Glass/CPU-12            	      48	   9692119 ns/op	         9.665 p50-ms	         9.941 p95-ms	 3435809 B/op	       8 allocs/op
+BenchmarkMaterials/Glass/Device-12         	      48	   9737900 ns/op	         9.682 p50-ms	        10.66 p95-ms	 3438998 B/op	     115 allocs/op
+BenchmarkMaterials/Wave/CPU-12             	      32	  14560376 ns/op	        14.41 p50-ms	        16.21 p95-ms	     309 B/op	       3 allocs/op
+BenchmarkMaterials/Wave/Device-12          	      37	  12990181 ns/op	        12.65 p50-ms	        15.95 p95-ms	    1777 B/op	      56 allocs/op
+PASS
+
+==== before CPU and allocation profiles ====
+Profiled Glass and Wave before, Glass and Shader after
+-test.bench '^BenchmarkMaterials/(Glass|Wave)/Device$' or '^BenchmarkMaterials/(Glass|Shader)/Device$'
+-test.run '^$' -test.benchtime 1s -test.cpuprofile before.cpu -test.memprofile before.mem
+File: before.test
+Type: cpu
+Time: 2026-12-22 23:08:46 CST
+Duration: 2.51s, Total samples = 2050ms (81.66%)
+Showing nodes accounting for 380ms, 18.54% of 2050ms total
+Dropped 28 nodes (cum <= 10.25ms)
+Showing top 15 nodes out of 70
+      flat  flat%   sum%        cum   cum%
+         0     0%     0%     1960ms 95.61%  github.com/herlanai/omnigo/omniui/baseui/gpu.BenchmarkMaterials.func1
+         0     0%     0%     1960ms 95.61%  testing.(*B).run1.func1
+         0     0%     0%     1960ms 95.61%  testing.(*B).runN
+         0     0%     0%     1950ms 95.12%  github.com/herlanai/omnigo/omniui/baseui.(*Surface).RenderScaledInto
+         0     0%     0%     1950ms 95.12%  github.com/herlanai/omnigo/omniui/baseui.(*Surface).renderScaled
+         0     0%     0%     1950ms 95.12%  github.com/herlanai/omnigo/omniui/baseui/gpu.BenchmarkMaterials.func1.1 (inline)
+         0     0%     0%     1840ms 89.76%  github.com/herlanai/omnigo/omniui/baseui.(*Surface).drawElement
+         0     0%     0%     1840ms 89.76%  github.com/herlanai/omnigo/omniui/baseui.(*Surface).renderScaled.func3
+         0     0%     0%     1840ms 89.76%  github.com/herlanai/omnigo/omniui/baseui.guarded
+         0     0%     0%     1840ms 89.76%  github.com/herlanai/omnigo/omniui/baseui/gpu.materialScene.func2
+     380ms 18.54% 18.54%     1020ms 49.76%  github.com/herlanai/omnigo/omniui/baseui.(*Painter).rasterSpans
+         0     0% 18.54%     1020ms 49.76%  github.com/herlanai/omnigo/omniui/baseui.(*Painter).shadeTexture
+         0     0% 18.54%     1020ms 49.76%  github.com/herlanai/omnigo/omniui/baseui.(*Painter).shadeTexture.func1
+         0     0% 18.54%     1010ms 49.27%  github.com/herlanai/omnigo/omniui/baseui.(*Painter).ShadeRounded
+         0     0% 18.54%     1010ms 49.27%  github.com/herlanai/omnigo/omniui/baseui.(*Painter).rasterShade
+File: before.test
+Type: alloc_space
+Time: 2026-12-22 23:08:48 CST
+Showing nodes accounting for 366.82MB, 98.57% of 372.12MB total
+Dropped 37 nodes (cum <= 1.86MB)
+Showing top 9 nodes out of 31
+      flat  flat%   sum%        cum   cum%
+  346.56MB 93.13% 93.13%   346.56MB 93.13%  image.NewNRGBA
+    7.18MB  1.93% 95.06%     7.18MB  1.93%  github.com/herlanai/omnigo/omniui/baseui.(*paintBatch).allocate (inline)
+    5.59MB  1.50% 96.56%     5.59MB  1.50%  github.com/herlanai/omnigo/omniui/baseui/gpu.resize[go.shape.struct { Bounds [4]float32; Color [4]float32; Bottom [4]float32; Style [4]float32 }] (inline)
+    3.77MB  1.01% 97.58%     3.77MB  1.01%  image.NewRGBA
+    1.54MB  0.41% 97.99%   175.67MB 47.21%  github.com/herlanai/omnigo/omniui/internal/optics.Blur
+    0.88MB  0.24% 98.23%     2.62MB   0.7%  compress/flate.NewWriter (inline)
+    0.79MB  0.21% 98.44%   367.44MB 98.74%  github.com/herlanai/omnigo/omniui/baseui/gpu.BenchmarkMaterials.func1
+    0.50MB  0.13% 98.57%   362.88MB 97.52%  github.com/herlanai/omnigo/omniui/baseui.(*Surface).renderScaled
+         0     0% 98.57%     2.62MB   0.7%  compress/gzip.(*Writer).Write
+
+==== before pixel comparisons (OMNIGO_NATIVE_TEST=1 and after OMNIGO_TEST_OPENCL=gpu) ====
+=== RUN   TestNativeMaterials
+    material_test.go:97: backend *gpu.metal
+    material_test.go:98: Glass scale 1, max channel delta 1 at (25,13), mean 0.00232
+    material_test.go:98: Glass scale 1.25, max channel delta 1 at (33,16), mean 0.00304
+    material_test.go:98: Glass scale 2, max channel delta 1 at (54,26), mean 0.00103
+    material_test.go:98: Wave scale 1, max channel delta 1 at (20,13), mean 0.13001
+    material_test.go:98: Wave scale 1.25, max channel delta 1 at (29,16), mean 0.11825
+    material_test.go:98: Wave scale 2, max channel delta 1 at (44,26), mean 0.12030
+--- PASS: TestNativeMaterials (0.07s)
+PASS
+
+==== specialized, five runs ====
+goos: darwin
+goarch: arm64
+pkg: github.com/herlanai/omnigo/omniui/baseui/gpu
+cpu: Apple M2 Max
+BenchmarkMaterials/Controls/CPU-12         	     198	   2378852 ns/op	         2.363 p50-ms	         2.560 p95-ms	     308 B/op	       3 allocs/op
+BenchmarkMaterials/Controls/Device-12      	    1219	    674704 ns/op	         0.4483 p50-ms	         1.786 p95-ms	    1786 B/op	      56 allocs/op
+BenchmarkMaterials/Glass/CPU-12            	      46	   9743003 ns/op	         9.730 p50-ms	        10.08 p95-ms	 3435948 B/op	       8 allocs/op
+BenchmarkMaterials/Glass/Device-12         	     513	    975358 ns/op	         0.8409 p50-ms	         1.731 p95-ms	    2918 B/op	     103 allocs/op
+BenchmarkMaterials/Wave/CPU-12             	      34	  14101933 ns/op	        13.69 p50-ms	        18.21 p95-ms	     308 B/op	       3 allocs/op
+BenchmarkMaterials/Wave/Device-12          	      34	  15462164 ns/op	        15.11 p50-ms	        18.97 p95-ms	    1789 B/op	      56 allocs/op
+BenchmarkMaterials/Shader/CPU-12           	      15	  28175269 ns/op	        27.25 p50-ms	        36.59 p95-ms	     453 B/op	       4 allocs/op
+BenchmarkMaterials/Shader/Device-12        	     510	    893227 ns/op	         0.8337 p50-ms	         1.271 p95-ms	    1984 B/op	      58 allocs/op
+PASS
+goos: darwin
+goarch: arm64
+pkg: github.com/herlanai/omnigo/omniui/baseui/gpu
+cpu: Apple M2 Max
+BenchmarkMaterials/Controls/CPU-12         	     202	   2369487 ns/op	         2.364 p50-ms	         2.472 p95-ms	     308 B/op	       3 allocs/op
+BenchmarkMaterials/Controls/Device-12      	    1195	    359084 ns/op	         0.3169 p50-ms	         0.4682 p95-ms	    1785 B/op	      56 allocs/op
+BenchmarkMaterials/Glass/CPU-12            	      48	   9665608 ns/op	         9.685 p50-ms	         9.928 p95-ms	 3435814 B/op	       8 allocs/op
+BenchmarkMaterials/Glass/Device-12         	     481	   1177919 ns/op	         0.8750 p50-ms	         1.906 p95-ms	    2918 B/op	     103 allocs/op
+BenchmarkMaterials/Wave/CPU-12             	      34	  13660398 ns/op	        13.67 p50-ms	        13.99 p95-ms	     308 B/op	       3 allocs/op
+BenchmarkMaterials/Wave/Device-12          	      38	  12228872 ns/op	        12.16 p50-ms	        12.59 p95-ms	    1793 B/op	      56 allocs/op
+BenchmarkMaterials/Shader/CPU-12           	      16	  27101836 ns/op	        26.78 p50-ms	        29.23 p95-ms	     453 B/op	       4 allocs/op
+BenchmarkMaterials/Shader/Device-12        	     752	    541368 ns/op	         0.5090 p50-ms	         0.6837 p95-ms	    1980 B/op	      58 allocs/op
+PASS
+goos: darwin
+goarch: arm64
+pkg: github.com/herlanai/omnigo/omniui/baseui/gpu
+cpu: Apple M2 Max
+BenchmarkMaterials/Controls/CPU-12         	     205	   2335714 ns/op	         2.327 p50-ms	         2.408 p95-ms	     308 B/op	       3 allocs/op
+BenchmarkMaterials/Controls/Device-12      	    1494	    319240 ns/op	         0.3003 p50-ms	         0.3843 p95-ms	    1786 B/op	      56 allocs/op
+BenchmarkMaterials/Glass/CPU-12            	      46	   9746258 ns/op	         9.759 p50-ms	        10.03 p95-ms	 3435826 B/op	       8 allocs/op
+BenchmarkMaterials/Glass/Device-12         	     514	   1151792 ns/op	         0.8918 p50-ms	         1.911 p95-ms	    2917 B/op	     103 allocs/op
+BenchmarkMaterials/Wave/CPU-12             	      34	  13656635 ns/op	        13.64 p50-ms	        13.94 p95-ms	     308 B/op	       3 allocs/op
+BenchmarkMaterials/Wave/Device-12          	      38	  12582019 ns/op	        12.28 p50-ms	        14.58 p95-ms	    1802 B/op	      56 allocs/op
+BenchmarkMaterials/Shader/CPU-12           	      16	  27002550 ns/op	        26.83 p50-ms	        28.92 p95-ms	     453 B/op	       4 allocs/op
+BenchmarkMaterials/Shader/Device-12        	     799	    788883 ns/op	         0.5537 p50-ms	         1.188 p95-ms	    1979 B/op	      58 allocs/op
+PASS
+goos: darwin
+goarch: arm64
+pkg: github.com/herlanai/omnigo/omniui/baseui/gpu
+cpu: Apple M2 Max
+BenchmarkMaterials/Controls/CPU-12         	     202	   2404041 ns/op	         2.354 p50-ms	         2.436 p95-ms	     308 B/op	       3 allocs/op
+BenchmarkMaterials/Controls/Device-12      	     981	    462743 ns/op	         0.4132 p50-ms	         0.5420 p95-ms	    1786 B/op	      56 allocs/op
+BenchmarkMaterials/Glass/CPU-12            	      48	  10033048 ns/op	         9.770 p50-ms	        10.43 p95-ms	 3435696 B/op	       8 allocs/op
+BenchmarkMaterials/Glass/Device-12         	     315	   1531138 ns/op	         1.421 p50-ms	         2.220 p95-ms	    2921 B/op	     103 allocs/op
+BenchmarkMaterials/Wave/CPU-12             	      34	  13618045 ns/op	        13.61 p50-ms	        13.97 p95-ms	     308 B/op	       3 allocs/op
+BenchmarkMaterials/Wave/Device-12          	      38	  12389184 ns/op	        12.28 p50-ms	        13.75 p95-ms	    1793 B/op	      56 allocs/op
+BenchmarkMaterials/Shader/CPU-12           	      16	  26824216 ns/op	        26.74 p50-ms	        28.03 p95-ms	     454 B/op	       4 allocs/op
+BenchmarkMaterials/Shader/Device-12        	     769	    542848 ns/op	         0.5100 p50-ms	         0.6658 p95-ms	    1979 B/op	      58 allocs/op
+PASS
+goos: darwin
+goarch: arm64
+pkg: github.com/herlanai/omnigo/omniui/baseui/gpu
+cpu: Apple M2 Max
+BenchmarkMaterials/Controls/CPU-12         	     187	   2539844 ns/op	         2.447 p50-ms	         2.841 p95-ms	     308 B/op	       3 allocs/op
+BenchmarkMaterials/Controls/Device-12      	     943	    574837 ns/op	         0.4270 p50-ms	         1.172 p95-ms	    1793 B/op	      56 allocs/op
+BenchmarkMaterials/Glass/CPU-12            	      45	  10110989 ns/op	        10.10 p50-ms	        10.58 p95-ms	 3435827 B/op	       8 allocs/op
+BenchmarkMaterials/Glass/Device-12         	     256	   1880525 ns/op	         1.784 p50-ms	         3.280 p95-ms	    2915 B/op	     103 allocs/op
+BenchmarkMaterials/Wave/CPU-12             	      32	  17749660 ns/op	        15.30 p50-ms	        29.93 p95-ms	     308 B/op	       3 allocs/op
+BenchmarkMaterials/Wave/Device-12          	      31	  14163874 ns/op	        13.54 p50-ms	        18.61 p95-ms	    1801 B/op	      56 allocs/op
+BenchmarkMaterials/Shader/CPU-12           	      15	  29483547 ns/op	        29.11 p50-ms	        31.70 p95-ms	     453 B/op	       4 allocs/op
+BenchmarkMaterials/Shader/Device-12        	     409	   1246599 ns/op	         1.069 p50-ms	         2.586 p95-ms	    1983 B/op	      58 allocs/op
+PASS
+
+==== specialized CPU and allocation profiles ====
+Profiled Glass and Wave before, Glass and Shader after
+-test.bench '^BenchmarkMaterials/(Glass|Wave)/Device$' or '^BenchmarkMaterials/(Glass|Shader)/Device$'
+-test.run '^$' -test.benchtime 1s -test.cpuprofile specialized.cpu -test.memprofile specialized.mem
+File: specialized.test
+Type: cpu
+Time: 2026-12-23 00:25:01 CST
+Duration: 2.84s, Total samples = 460ms (16.17%)
+Showing nodes accounting for 240ms, 52.17% of 460ms total
+Showing top 15 nodes out of 55
+      flat  flat%   sum%        cum   cum%
+         0     0%     0%      290ms 63.04%  github.com/herlanai/omnigo/omniui/baseui/gpu.BenchmarkMaterials.func1
+         0     0%     0%      290ms 63.04%  testing.(*B).run1.func1
+         0     0%     0%      290ms 63.04%  testing.(*B).runN
+         0     0%     0%      270ms 58.70%  github.com/herlanai/omnigo/omniui/baseui.(*Surface).RenderScaledInto
+         0     0%     0%      270ms 58.70%  github.com/herlanai/omnigo/omniui/baseui.(*Surface).renderScaled
+         0     0%     0%      270ms 58.70%  github.com/herlanai/omnigo/omniui/baseui.(*paintBatch).flush
+         0     0%     0%      270ms 58.70%  github.com/herlanai/omnigo/omniui/baseui/gpu.(*Device).RenderControls
+         0     0%     0%      270ms 58.70%  github.com/herlanai/omnigo/omniui/baseui/gpu.BenchmarkMaterials.func1.1 (inline)
+         0     0%     0%      260ms 56.52%  github.com/herlanai/omnigo/omniui/baseui/gpu.(*metal).submit
+         0     0%     0%      240ms 52.17%  github.com/ebitengine/purego.syscall_SyscallN
+     240ms 52.17% 52.17%      240ms 52.17%  runtime.cgocall
+         0     0% 52.17%      220ms 47.83%  github.com/ebitengine/purego.SyscallN
+         0     0% 52.17%      220ms 47.83%  github.com/herlanai/omnigo/omniui/baseui/gpu.metalGet
+         0     0% 52.17%      180ms 39.13%  github.com/herlanai/omnigo/omniui/baseui/gpu.(*metal).presentControls
+         0     0% 52.17%      180ms 39.13%  github.com/herlanai/omnigo/omniui/baseui/gpu.(*metal).render (inline)
+File: specialized.test
+Type: alloc_space
+Time: 2026-12-23 00:25:04 CST
+Showing nodes accounting for 12825.62kB, 69.34% of 18496.14kB total
+Showing top 9 nodes out of 59
+      flat  flat%   sum%        cum   cum%
+ 3858.11kB 20.86% 20.86%  3858.11kB 20.86%  image.NewRGBA
+ 1619.94kB  8.76% 29.62% 12137.24kB 65.62%  github.com/herlanai/omnigo/omniui/baseui/gpu.BenchmarkMaterials.func1
+ 1536.02kB  8.30% 37.92%  1536.02kB  8.30%  github.com/herlanai/omnigo/omniui/baseui/gpu.metalGet
+ 1184.27kB  6.40% 44.32%  1184.27kB  6.40%  runtime/pprof.StartCPUProfile
+    1026kB  5.55% 49.87%     1026kB  5.55%  runtime.mallocgc
+ 1024.05kB  5.54% 55.41%  1024.05kB  5.54%  testing.(*B).ResetTimer
+ 1024.02kB  5.54% 60.94%  1024.02kB  5.54%  reflect.unsafe_New
+  902.59kB  4.88% 65.82%  2097.87kB 11.34%  compress/flate.NewWriter
+  650.62kB  3.52% 69.34%  1195.29kB  6.46%  compress/flate.(*compressor).init
+
+==== specialized pixel comparisons (OMNIGO_NATIVE_TEST=1 and after OMNIGO_TEST_OPENCL=gpu) ====
+=== RUN   TestShaderMatchesCallback
+    material_test.go:125: Shader vs Wave scale 1, max channel delta 0 at (0,0), mean 0.00000
+    material_test.go:125: Shader vs Wave scale 1.25, max channel delta 0 at (0,0), mean 0.00000
+    material_test.go:125: Shader vs Wave scale 2, max channel delta 0 at (0,0), mean 0.00000
+--- PASS: TestShaderMatchesCallback (0.01s)
+=== RUN   TestNativeMaterials
+    material_test.go:140: backend *gpu.metal
+    material_test.go:141: Glass scale 1, max channel delta 0 at (0,0), mean 0.00000
+    material_test.go:141: Glass scale 1.25, max channel delta 1 at (37,16), mean 0.00086
+    material_test.go:141: Glass scale 2, max channel delta 0 at (0,0), mean 0.00000
+    material_test.go:141: Wave scale 1, max channel delta 1 at (20,13), mean 0.13001
+    material_test.go:141: Wave scale 1.25, max channel delta 1 at (29,16), mean 0.11825
+    material_test.go:141: Wave scale 2, max channel delta 1 at (44,26), mean 0.12030
+    material_test.go:141: Shader scale 1, max channel delta 0 at (0,0), mean 0.00000
+    material_test.go:141: Shader scale 1.25, max channel delta 1 at (227,103), mean 0.00001
+    material_test.go:141: Shader scale 2, max channel delta 0 at (0,0), mean 0.00000
+    material_test.go:141: Layers scale 1, max channel delta 1 at (31,20), mean 0.00002
+    material_test.go:141: Layers scale 1.25, max channel delta 1 at (37,16), mean 0.00049
+    material_test.go:141: Layers scale 2, max channel delta 0 at (0,0), mean 0.00000
+    material_test.go:141: Clipped scale 1, max channel delta 1 at (19,17), mean 0.01653
+    material_test.go:141: Clipped scale 1.25, max channel delta 2 at (23,21), mean 0.01335
+    material_test.go:141: Clipped scale 2, max channel delta 1 at (38,34), mean 0.01321
+--- PASS: TestNativeMaterials (0.34s)
+=== RUN   TestMetalNativePixels
+    native_darwin_test.go:30: Glass scale 1, max channel delta 0 at (0,0), mean 0.00000
+    native_darwin_test.go:30: Glass scale 1.25, max channel delta 1 at (37,16), mean 0.00086
+    native_darwin_test.go:30: Glass scale 2, max channel delta 0 at (0,0), mean 0.00000
+    native_darwin_test.go:30: Wave scale 1, max channel delta 1 at (20,13), mean 0.13001
+    native_darwin_test.go:30: Wave scale 1.25, max channel delta 1 at (29,16), mean 0.11825
+    native_darwin_test.go:30: Wave scale 2, max channel delta 1 at (44,26), mean 0.12030
+    native_darwin_test.go:30: Shader scale 1, max channel delta 0 at (0,0), mean 0.00000
+    native_darwin_test.go:30: Shader scale 1.25, max channel delta 1 at (227,103), mean 0.00001
+    native_darwin_test.go:30: Shader scale 2, max channel delta 0 at (0,0), mean 0.00000
+    native_darwin_test.go:30: Layers scale 1, max channel delta 1 at (31,20), mean 0.00002
+    native_darwin_test.go:30: Layers scale 1.25, max channel delta 1 at (37,16), mean 0.00049
+    native_darwin_test.go:30: Layers scale 2, max channel delta 0 at (0,0), mean 0.00000
+    native_darwin_test.go:30: Clipped scale 1, max channel delta 1 at (19,17), mean 0.01653
+    native_darwin_test.go:30: Clipped scale 1.25, max channel delta 2 at (23,21), mean 0.01335
+    native_darwin_test.go:30: Clipped scale 2, max channel delta 1 at (38,34), mean 0.01321
+--- PASS: TestMetalNativePixels (0.14s)
+=== RUN   TestMetalDrawableDamage
+    native_darwin_test.go:196: CAMetalLayer scale 1, max channel delta 0 at (0,0), mean 0.00000
+    native_darwin_test.go:196: CAMetalLayer scale 1, max channel delta 0 at (0,0), mean 0.00000
+    native_darwin_test.go:196: CAMetalLayer scale 1, max channel delta 0 at (0,0), mean 0.00000
+--- PASS: TestMetalDrawableDamage (0.14s)
+=== RUN   TestOpenCLNativePixels
+    opencl_test.go:29: Glass scale 1, max channel delta 0 at (0,0), mean 0.00000
+    opencl_test.go:29: Glass scale 1.25, max channel delta 0 at (0,0), mean 0.00000
+    opencl_test.go:29: Glass scale 2, max channel delta 0 at (0,0), mean 0.00000
+    opencl_test.go:29: Wave scale 1, max channel delta 1 at (20,13), mean 0.13001
+    opencl_test.go:29: Wave scale 1.25, max channel delta 1 at (29,16), mean 0.11825
+    opencl_test.go:29: Wave scale 2, max channel delta 1 at (44,26), mean 0.12030
+    opencl_test.go:29: Shader scale 1, max channel delta 0 at (0,0), mean 0.00000
+    opencl_test.go:29: Shader scale 1.25, max channel delta 0 at (0,0), mean 0.00000
+    opencl_test.go:29: Shader scale 2, max channel delta 0 at (0,0), mean 0.00000
+    opencl_test.go:29: Layers scale 1, max channel delta 0 at (0,0), mean 0.00000
+    opencl_test.go:29: Layers scale 1.25, max channel delta 0 at (0,0), mean 0.00000
+    opencl_test.go:29: Layers scale 2, max channel delta 0 at (0,0), mean 0.00000
+    opencl_test.go:29: Clipped scale 1, max channel delta 1 at (19,17), mean 0.01653
+    opencl_test.go:29: Clipped scale 1.25, max channel delta 2 at (23,21), mean 0.01335
+    opencl_test.go:29: Clipped scale 2, max channel delta 1 at (38,34), mean 0.01321
+--- PASS: TestOpenCLNativePixels (0.23s)
+PASS
+
+==== External Go module using glass.Box and shader.Program ====
+portable shader + glass (0,0)-(180,113) max channel delta 0
+
+==== Windows arm64 D3D11, OMNIGO_TEST_DIRECT=1, OMNIGO_TEST_D3D11=gpu then warp ====
+=== RUN   TestNativeDirect
+    window_test.go:33: Glass scale 1, max channel delta 0 at (0,0), mean 0.00000
+    window_test.go:33: Glass scale 1.25, max channel delta 1 at (37,16), mean 0.00075
+    window_test.go:33: Glass scale 2, max channel delta 0 at (0,0), mean 0.00000
+    window_test.go:33: Wave scale 1, max channel delta 1 at (20,13), mean 0.13001
+    window_test.go:33: Wave scale 1.25, max channel delta 1 at (29,16), mean 0.11825
+    window_test.go:33: Wave scale 2, max channel delta 1 at (44,26), mean 0.12030
+    window_test.go:33: Shader scale 1, max channel delta 0 at (0,0), mean 0.00000
+    window_test.go:33: Shader scale 1.25, max channel delta 0 at (0,0), mean 0.00000
+    window_test.go:33: Shader scale 2, max channel delta 0 at (0,0), mean 0.00000
+    window_test.go:33: Layers scale 1, max channel delta 1 at (31,20), mean 0.00002
+    window_test.go:33: Layers scale 1.25, max channel delta 1 at (37,16), mean 0.00042
+    window_test.go:33: Layers scale 2, max channel delta 0 at (0,0), mean 0.00000
+    window_test.go:33: Clipped scale 1, max channel delta 1 at (19,17), mean 0.01653
+    window_test.go:33: Clipped scale 1.25, max channel delta 2 at (23,21), mean 0.01335
+    window_test.go:33: Clipped scale 2, max channel delta 1 at (38,34), mean 0.01321
+--- PASS: TestNativeDirect (1.72s)
+PASS
+=== RUN   TestD3D11NativePixels
+    d3d11_windows_test.go:34: Glass scale 1, max channel delta 0 at (0,0), mean 0.00000
+    d3d11_windows_test.go:34: Glass scale 1.25, max channel delta 1 at (37,16), mean 0.00075
+    d3d11_windows_test.go:34: Glass scale 2, max channel delta 0 at (0,0), mean 0.00000
+    d3d11_windows_test.go:34: Wave scale 1, max channel delta 1 at (20,13), mean 0.13001
+    d3d11_windows_test.go:34: Wave scale 1.25, max channel delta 1 at (29,16), mean 0.11825
+    d3d11_windows_test.go:34: Wave scale 2, max channel delta 1 at (44,26), mean 0.12030
+    d3d11_windows_test.go:34: Shader scale 1, max channel delta 0 at (0,0), mean 0.00000
+    d3d11_windows_test.go:34: Shader scale 1.25, max channel delta 0 at (0,0), mean 0.00000
+    d3d11_windows_test.go:34: Shader scale 2, max channel delta 0 at (0,0), mean 0.00000
+    d3d11_windows_test.go:34: Layers scale 1, max channel delta 1 at (31,20), mean 0.00002
+    d3d11_windows_test.go:34: Layers scale 1.25, max channel delta 1 at (37,16), mean 0.00042
+    d3d11_windows_test.go:34: Layers scale 2, max channel delta 0 at (0,0), mean 0.00000
+    d3d11_windows_test.go:34: Clipped scale 1, max channel delta 1 at (19,17), mean 0.01653
+    d3d11_windows_test.go:34: Clipped scale 1.25, max channel delta 2 at (23,21), mean 0.01335
+    d3d11_windows_test.go:34: Clipped scale 2, max channel delta 1 at (38,34), mean 0.01321
+--- PASS: TestD3D11NativePixels (0.82s)
+PASS
+=== RUN   TestD3D11NativePixels
+    d3d11_windows_test.go:34: Glass scale 1, max channel delta 0 at (0,0), mean 0.00000
+    d3d11_windows_test.go:34: Glass scale 1.25, max channel delta 0 at (0,0), mean 0.00000
+    d3d11_windows_test.go:34: Glass scale 2, max channel delta 0 at (0,0), mean 0.00000
+    d3d11_windows_test.go:34: Wave scale 1, max channel delta 1 at (20,13), mean 0.13001
+    d3d11_windows_test.go:34: Wave scale 1.25, max channel delta 1 at (29,16), mean 0.11825
+    d3d11_windows_test.go:34: Wave scale 2, max channel delta 1 at (44,26), mean 0.12030
+    d3d11_windows_test.go:34: Shader scale 1, max channel delta 0 at (0,0), mean 0.00000
+    d3d11_windows_test.go:34: Shader scale 1.25, max channel delta 0 at (0,0), mean 0.00000
+    d3d11_windows_test.go:34: Shader scale 2, max channel delta 0 at (0,0), mean 0.00000
+    d3d11_windows_test.go:34: Layers scale 1, max channel delta 0 at (0,0), mean 0.00000
+    d3d11_windows_test.go:34: Layers scale 1.25, max channel delta 0 at (0,0), mean 0.00000
+    d3d11_windows_test.go:34: Layers scale 2, max channel delta 0 at (0,0), mean 0.00000
+    d3d11_windows_test.go:34: Clipped scale 1, max channel delta 1 at (19,17), mean 0.01653
+    d3d11_windows_test.go:34: Clipped scale 1.25, max channel delta 2 at (23,21), mean 0.01335
+    d3d11_windows_test.go:34: Clipped scale 2, max channel delta 1 at (38,34), mean 0.01321
+--- PASS: TestD3D11NativePixels (0.79s)
+PASS
+
+==== Linux arm64 EGL, OMNIGO_TEST_DIRECT=1, Mesa llvmpipe ====
+=== RUN   TestNativeDirect
+    window_test.go:33: Glass scale 1, max channel delta 0 at (0,0), mean 0.00000
+    window_test.go:33: Glass scale 1.25, max channel delta 0 at (0,0), mean 0.00000
+    window_test.go:33: Glass scale 2, max channel delta 0 at (0,0), mean 0.00000
+    window_test.go:33: Wave scale 1, max channel delta 1 at (20,13), mean 0.13001
+    window_test.go:33: Wave scale 1.25, max channel delta 1 at (29,16), mean 0.11825
+    window_test.go:33: Wave scale 2, max channel delta 1 at (44,26), mean 0.12030
+    window_test.go:33: Shader scale 1, max channel delta 0 at (0,0), mean 0.00000
+    window_test.go:33: Shader scale 1.25, max channel delta 0 at (0,0), mean 0.00000
+    window_test.go:33: Shader scale 2, max channel delta 0 at (0,0), mean 0.00000
+    window_test.go:33: Layers scale 1, max channel delta 0 at (0,0), mean 0.00000
+    window_test.go:33: Layers scale 1.25, max channel delta 0 at (0,0), mean 0.00000
+    window_test.go:33: Layers scale 2, max channel delta 0 at (0,0), mean 0.00000
+    window_test.go:33: Clipped scale 1, max channel delta 1 at (19,17), mean 0.01653
+    window_test.go:33: Clipped scale 1.25, max channel delta 2 at (23,21), mean 0.01335
+    window_test.go:33: Clipped scale 2, max channel delta 1 at (38,34), mean 0.01321
+--- PASS: TestNativeDirect (1.79s)
+PASS

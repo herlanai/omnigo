@@ -29,20 +29,20 @@ type GridViewOptions struct {
 }
 
 // VirtualList builds only the fixed-height rows intersecting its viewport plus
-// overscan. Item receives a stable, unique ID for its subtree. Variable heights,
-// anchor correction after insertion and multi-selection are not implemented.
+// overscan. Item receives a stable, unique ID for its subtree. See VariableList
+// for measured heights and anchor correction after insertion.
 func VirtualList(id string, state *VirtualListState, o VirtualListOptions, item func(string, int) *Element) *Element {
 	if item == nil {
 		panic("baseui: invalid virtual list")
 	}
-	return virtualView(id, state, o, 1, 0, 0, item, nil)
+	return virtualView(id, state, o, 1, 0, 0, item, nil, nil)
 }
 
 // VirtualTextList uses Label as the visible row and accessibility label.
 // It retains VirtualList selection, focus, key handling and disabled state
 // without building extra containers for rows that have no detail controls.
 func VirtualTextList(id string, state *VirtualListState, o VirtualListOptions) *Element {
-	return virtualView(id, state, o, 1, 0, 0, nil, nil)
+	return virtualView(id, state, o, 1, 0, 0, nil, nil, nil)
 }
 
 // GridView virtualizes complete rows of fixed-height cells. Width is the actual
@@ -55,18 +55,36 @@ func GridView(id string, state *VirtualListState, o GridViewOptions, item func(s
 	if columns > 128 {
 		panic("baseui: virtual grid exceeds 128 columns")
 	}
-	return virtualView(id, state, o.VirtualListOptions, columns, o.Width, o.Gap, item, nil)
+	return virtualView(id, state, o.VirtualListOptions, columns, o.Width, o.Gap, item, nil, nil)
 }
-func virtualView(id string, state *VirtualListState, o VirtualListOptions, columns int, width, gap float64, item func(string, int) *Element, prior *Element) *Element {
+func virtualView(id string, state *VirtualListState, o VirtualListOptions, columns int, width, gap float64, item func(string, int) *Element, prior *Element, measured *variableRange) *Element {
 	if state == nil || o.Count < 0 || o.Count > 100000000 || !finite(o.RowHeight) || o.RowHeight < 32 || !finite(o.Height) || o.Height <= 0 || o.Height > 16384 || o.Overscan < 0 || o.Overscan > 32 || !finite(state.Scroll.Y) {
 		panic("baseui: invalid virtual list")
 	}
 	rows := (o.Count + columns - 1) / columns
 	stride := o.RowHeight + gap
 	total := max(0, float64(rows)*stride-gap)
+	if measured != nil {
+		total = measured.rows.top(rows)
+	}
 	state.Scroll.Y = max(0, min(state.Scroll.Y, max(0, total-o.Height)))
 	start := max(0, int(math.Floor(state.Scroll.Y/stride))-o.Overscan)
 	end := min(rows, int(math.Ceil((state.Scroll.Y+o.Height)/stride))+o.Overscan)
+	if measured != nil {
+		start, end = measured.start, measured.end
+	}
+	topOf := func(row int) float64 {
+		if measured != nil {
+			return measured.rows.top(row)
+		}
+		return float64(row) * stride
+	}
+	heightOf := func(row int) float64 {
+		if measured != nil {
+			return measured.rows.height(row)
+		}
+		return o.RowHeight
+	}
 	if (end-start)*columns > 4096 {
 		panic("baseui: virtual viewport exceeds 4096 items")
 	}
@@ -92,17 +110,21 @@ func virtualView(id string, state *VirtualListState, o VirtualListOptions, colum
 		}
 	}
 	reveal := func(i int) {
-		top := float64(i/columns) * stride
+		top := topOf(i / columns)
 		if top < state.Scroll.Y {
 			state.Scroll.Y = top
 		}
-		if top+o.RowHeight > state.Scroll.Y+o.Height {
-			state.Scroll.Y = top + o.RowHeight - o.Height
+		h := min(heightOf(i/columns), o.Height)
+		if top+h > state.Scroll.Y+o.Height {
+			if measured != nil {
+				measured.rows.reveal = i + 1
+			}
+			state.Scroll.Y = top + h - o.Height
 		}
 	}
 	children := make([]*Element, 0, end-start+2)
 	if start > 0 {
-		children = append(children, Column(id+"/before").Height(float64(start)*stride))
+		children = append(children, Column(id+"/before").Height(topOf(start)))
 	}
 	seen := map[string]bool{}
 	for row := start; row < end; row++ {
@@ -195,18 +217,18 @@ func virtualView(id string, state *VirtualListState, o VirtualListOptions, colum
 			if content == nil {
 				panic("baseui: nil virtual item")
 			}
-			cells = append(cells, Column(prefix, choose, content).Gap(0).Height(o.RowHeight).Grow(1).Disabled(disabled(i)))
+			cells = append(cells, Column(prefix, choose, content).Gap(0).Height(heightOf(row)).Grow(1).Disabled(disabled(i)))
 		}
 		if item == nil {
 			continue
 		}
-		children = append(children, Row(fmt.Sprintf("%s/row/%d", id, row), cells...).Gap(gap).Height(o.RowHeight))
+		children = append(children, Row(fmt.Sprintf("%s/row/%d", id, row), cells...).Gap(gap).Height(heightOf(row)))
 		if row < rows-1 {
 			children = append(children, Column(fmt.Sprintf("%s/gap/%d", id, row)).Height(gap))
 		}
 	}
 	if end < rows {
-		children = append(children, Column(id+"/after").Height(float64(rows-end)*stride-gap))
+		children = append(children, Column(id+"/after").Height(total-topOf(end)))
 	}
 	root := ScrollArea(id, &state.Scroll, children...).Gap(0).Height(o.Height).Role("listbox")
 	root.skipTab = o.Count > 0
@@ -241,7 +263,7 @@ func (s *Surface) ScrollVirtualTextList(id string, y float64) (err error) {
 	v.state.Scroll.Y = y
 	var next *Element
 	if err = guarded(func() {
-		next = virtualView(id, v.state, v.options, 1, 0, 0, nil, root)
+		next = virtualView(id, v.state, v.options, 1, 0, 0, nil, root, nil)
 	}); err != nil {
 		v.state.Scroll.Y = old
 		return err

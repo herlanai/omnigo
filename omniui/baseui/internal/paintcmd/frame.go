@@ -22,6 +22,9 @@ const (
 	Polyline
 	Area
 	Polygon
+	Shader
+	Glass
+	Reflection
 )
 
 // All coordinates are physical pixels. Clip is left/top/right/bottom.
@@ -42,10 +45,13 @@ type Command struct {
 type StaticRun struct{ First, Limit int }
 
 type Frame struct {
-	Static     *StaticRun
-	Final      bool // final submission, never a Snapshot or CPU barrier
-	Background color.RGBA
-	Commands   []Command
+	// Backdrop uses the preceding SaveBackdrop result as the initial color
+	// of this pass. SaveBackdrop retains pixels on the device for one pass.
+	Backdrop, SaveBackdrop bool
+	Static                 *StaticRun
+	Final                  bool // final submission, never a Snapshot or CPU barrier
+	Background             color.RGBA
+	Commands               []Command
 	// Packed premultiplied RGBA bytes for images, one alpha byte per glyph sample.
 	Atlas []byte
 }

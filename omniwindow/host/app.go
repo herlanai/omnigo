@@ -16,6 +16,10 @@ import (
 var started atomic.Bool
 
 type WindowServices struct {
+	// NewWebView is available once the native window is ready. Windows and
+	// Linux require their respective WebView backend tags and runtimes.
+	// Call only from a UI callback. Destroy the page on final tab removal.
+	NewWebView func(WebViewOptions) (EmbeddedPage, error)
 	// Context is cancelled before Close, on failed creation or on host shutdown.
 	// Workers may use it from any goroutine.
 	Context          context.Context
@@ -38,7 +42,7 @@ type WebPage interface {
 	SetZoom(float64)
 }
 
-// WebPageController extends WebPage for embedded WKWebView. Use a type
+// WebPageController extends WebPage for embedded native browsers. Use a type
 // assertion in OnReady. Evaluate takes trusted application scripts and
 // reports JSON-compatible results on the UI thread. Closing cancels pending calls.
 type WebPageController interface {
@@ -75,9 +79,16 @@ type ContentWindowOptions struct {
 	MinWidth, MinHeight int
 	WindowButtons       *WindowButtonLayout
 	WebView             *WebViewOptions
-	Title               string
-	Width, Height       int
-	View                func() *ui.Element
+	// WebViews are additional independent pages owned by this window.
+	WebViews      []WebViewOptions
+	Title         string
+	Width, Height int
+	View          func() *ui.Element
+	// RetainOnBindingChange lets pending BindText, BindDisabled and BindValue
+	// changes refresh the mounted tree without calling View or AfterMount.
+	// Use WindowServices.Invalidate when the same action also changes structure
+	// or unbound properties. Frames without pending bindings rebuild as usual.
+	RetainOnBindingChange bool
 	// AnimationFrame optionally updates the mounted tree instead of calling
 	// View and AfterMount on continuous animation ticks. Use this for a
 	// stable layout. Input, invalidation and resize still rebuild the view.
@@ -213,4 +224,14 @@ func Run(ctx context.Context, options Options) error {
 		})
 	}
 	return runNative(ctx, options)
+}
+
+// EmbeddedPage is confined to its owner window's UI goroutine. Unmounting
+// State hides the page without losing navigation history. Destroy cancels
+// pending evaluations, releases native resources and is idempotent.
+type EmbeddedPage interface {
+	WebPageController
+	State() *ui.WebViewState
+	Focus()
+	Destroy()
 }

@@ -120,6 +120,9 @@ func (p *Painter) rasterSpans(r Rect, distance func(float64, float64) float64, s
 				}
 				seed = line
 			}
+		} else if span.fill.A != 0 && hi > lo {
+			at := p.image.PixOffset(lo, y)
+			blendSolidSpan(p.image.Pix[at:at+4*(hi-lo)], span.fill)
 		}
 		cy := max(0, min(float64(y+1), clipBottom)-max(float64(y), clipTop))
 		for x := xmin; x < xmax; x++ {
@@ -175,11 +178,8 @@ func (p *Painter) Fill(r Rect, c color.NRGBA, radius float64) {
 		p.shape(r, corners(radius), 0, c)
 		return
 	}
-	var skip roundedSpan
-	if c.A == 255 {
-		skip = p.interior(r, radius)
-		skip.fill = c
-	}
+	skip := p.interior(r, radius)
+	skip.fill = c
 	p.rasterSpans(r, func(x, y float64) float64 { return roundedDistance(r, radius, x, y) }, func(float64, float64) color.NRGBA { return c }, skip)
 }
 
@@ -1010,6 +1010,10 @@ func (s *Surface) drawElement(p *Painter, item entry) {
 			markedStart = document.RuneOffset(document.FromUTF16(state.Marked.Location))
 			markedEnd = document.RuneOffset(document.FromUTF16(state.Marked.Location + state.Marked.Length))
 		}
+		if e.richEditor != nil {
+			s.drawRichEditor(p, item, fg, anchor, caret, markedStart, markedEnd)
+			break
+		}
 		if e.password {
 			document = rope.New(maskPassword(document.String()))
 		}
@@ -1020,7 +1024,7 @@ func (s *Surface) drawElement(p *Painter, item entry) {
 		}
 		inset := inputTextInset(e)
 		x := r.X + inset
-		if b.text == "" && b.composition == "" && e.placeholder != "" {
+		if b.document.Len() == 0 && b.composition == "" && e.placeholder != "" {
 			hint := t.MutedText
 			if item.disabled {
 				hint = blend(hint, t.Background, .5)
@@ -1037,6 +1041,16 @@ func (s *Surface) drawElement(p *Painter, item entry) {
 		offset := document.RuneOffset(document.LineStart(first))
 		for row := first; row < last; row++ {
 			line := document.Line(row)
+			if editorSpecial(e, line) {
+				layout := s.editorLine(e, line)
+				if e.kind == InputKind {
+					scroll = max(0, layout.stop(caret, b.affinity.trailing).x-(r.W-2*inset))
+				}
+				y := top + float64(row)*lineHeight
+				layout.paintInput(p, x-scroll, y, lineHeight, y+float64(s.face.Metrics().Ascent.Ceil()), b, fg, anchor-offset, caret-offset, markedStart-offset, markedEnd-offset, s.focus == e.id, false)
+				offset += layout.n + 1
+				continue
+			}
 			runes := []rune(line)
 			start, end := max(0, min(anchor, caret)-offset), min(len(runes), max(anchor, caret)-offset)
 			if end > start {

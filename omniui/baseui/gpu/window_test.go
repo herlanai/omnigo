@@ -43,7 +43,12 @@ func TestNativeDirect(t *testing.T) {
 		}
 		defer s.Close()
 		s.SetRenderer(d)
-		if err = s.Mount(ui.Text("test", fmt.Sprintf("Frame %d", count))); err != nil {
+		panel := ui.Canvas("pane", "Glass", func(p *ui.Painter, r ui.Rect) {
+			if !p.TryGlass(r, ui.GlassMaterial{Radius: 9, Blur: 3, Bend: 2}) {
+				t.Error("no device backdrop for window")
+			}
+		}).Width(96).Height(48)
+		if err = s.Mount(ui.Column("root", ui.Text("test", fmt.Sprintf("Frame %d", count)), panel)); err != nil {
 			return nil, err
 		}
 		direct, err := d.WithWindowFrame(width, height, func() error { _, err := s.Render(); return err })

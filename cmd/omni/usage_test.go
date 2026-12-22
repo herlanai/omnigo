@@ -103,3 +103,19 @@ func TestInitOutputFailurePreservesCreatedProject(t *testing.T) {
 		t.Fatal("project changed on retry", err)
 	}
 }
+
+func TestInitPinnedProject(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "app")
+	for _, v := range []string{"latest", "v2.0.0", "v0.1", "v0.1.17\nreplace example.com => ."} {
+		if err := runTo([]string{"init", "--framework-version", v, dir}, new(bytes.Buffer)); err == nil {
+			t.Fatal(v)
+		}
+	}
+	if err := runTo([]string{"init", "--framework-version", "v0.1.17", dir}, new(bytes.Buffer)); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "go.mod"))
+	if err != nil || !strings.Contains(string(data), "require github.com/herlanai/omnigo v0.1.17\n") || strings.Contains(string(data), "replace") {
+		t.Fatal(err, string(data))
+	}
+}

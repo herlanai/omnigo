@@ -239,6 +239,7 @@ func (s *Surface) SetActive(active bool) {
 		return
 	}
 	if !active {
+		s.cancelRecording()
 		clear(s.selections)
 		clear(s.arrivals)
 		s.press = pressMotion{}

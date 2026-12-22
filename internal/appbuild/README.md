@@ -28,9 +28,10 @@ removes staging. Rename failure is reported without deleting the old output;
 replacement atomicity follows the host filesystem/OS guarantees. Preparation
 commands are not transactional. Concurrent builds are not serialized.
 
-This command produces an executable, not a complete app bundle or installer.
-Use the dev and macOS package commands described below; Developer ID signing and notarization remain pending. Cross-building does
-not validate native platform support or supply WebView runtimes.
+Use `omni package` for an app bundle or installer. The
+[distribution guide](../../docs/distribution.md) covers macOS signing and
+notarization, Windows NSIS installers and Linux Debian packages. Validate
+each package on its target system and supply the required WebView runtimes.
 
 ## macOS app and DMG
 
@@ -55,12 +56,12 @@ release destination; concurrent publishers to the same path are unsupported.
 
 Supply a valid product ICNS icon and licenses for all components actually used.
 The runtime PNG icon must still be embedded and set by application code. CEF
-runtime embedding, Developer ID signing and notarization are not implemented.
+runtime embedding requires application-specific packaging.
 The executable output and preparation commands from build are not rolled back
 if a later packaging step fails. A packaged app still requires native launch,
 window interaction and installation testing.
 
-## Development rebuild/restart (macOS and Linux)
+## Development rebuild/restart (macOS, Windows and Linux)
 
 Add an explicit watch list and run `omni dev -config omnigo.json`:
 
@@ -80,15 +81,15 @@ before commands, so type generation can be added as an argument array, e.g.
 `["omni", "generate", "-package", "./cmd/app", "-out", "ui/services.ts"]`.
 Exclude that generated file from watch roots. Generation runs trusted project code.
 
-A failed build leaves the old running application alive. A successful build stops
+A failed build leaves the old running application alive. On macOS and Linux a successful build stops
 its process group (TERM, then KILL after at most two seconds), waits for exit and
 starts the new binary. SIGINT performs the same cleanup. Natural child exit ends
 the dev session and nonzero exits are reported. Watch paths and application args
 are read at session start; restart dev after changing those settings. Build fields
 are re-read on every build. This is rebuild/restart, not Vite HMR or browser-state
 preservation. Detached child sessions and preparation-command descendants are not
-managed by this process-group implementation. Windows dev is explicitly rejected
-until Job Object ownership and cleanup are implemented. Dev requires a host-native
-target; build may still cross-compile.
+managed by this process-group implementation. On Windows, dev runs a private
+copy and stops its Job Object on restart or shutdown. Dev requires a host-native
+target. Build may still cross-compile.
 
 Project templates and toolchain-aware doctor: [getting started](../../docs/getting-started.md). Current capabilities: [status](../../docs/status.md).

@@ -1,0 +1,94 @@
+CGO_ENABLED=0
+go version go1.26.6 darwin/arm64
+goos: darwin
+goarch: arm64
+pkg: github.com/herlanai/omnigo/apptest
+cpu: Apple M2 Max
+BenchmarkLabelRefresh3000/Rebuild-12         	      39	  13431040 ns/op	      3000 rows-built/op	25645957 B/op	   63092 allocs/op
+BenchmarkLabelRefresh3000/Rebuild-12         	      43	  13640706 ns/op	      3000 rows-built/op	25643083 B/op	   63091 allocs/op
+BenchmarkLabelRefresh3000/Rebuild-12         	      39	  13747333 ns/op	      3000 rows-built/op	25645841 B/op	   63091 allocs/op
+PASS
+ok  	github.com/herlanai/omnigo/apptest	2.311s
+File: before.test
+Type: cpu
+Time: 2026-12-22 21:36:21 CST
+Duration: 1.91s, Total samples = 3030ms (158.49%)
+Showing nodes accounting for 0, 0% of 3030ms total
+Dropped 54 nodes (cum <= 15.15ms)
+Showing top 12 nodes out of 140
+      flat  flat%   sum%        cum   cum%
+         0     0%     0%     1220ms 40.26%  runtime.systemstack
+         0     0%     0%     1040ms 34.32%  github.com/herlanai/omnigo/apptest.(*Window).Render
+         0     0%     0%     1040ms 34.32%  github.com/herlanai/omnigo/apptest_test.BenchmarkLabelRefresh3000.func1
+         0     0%     0%     1040ms 34.32%  testing.(*B).runN
+         0     0%     0%     1020ms 33.66%  testing.(*B).launch
+         0     0%     0%      770ms 25.41%  github.com/herlanai/omnigo/omniui/baseui.(*Surface).Mount
+         0     0%     0%      750ms 24.75%  runtime.gcBgMarkWorker.func2
+         0     0%     0%      750ms 24.75%  runtime.gcDrain
+         0     0%     0%      740ms 24.42%  runtime.mcall
+         0     0%     0%      730ms 24.09%  runtime.park_m
+         0     0%     0%      730ms 24.09%  runtime.schedule
+         0     0%     0%      710ms 23.43%  runtime.findRunnable
+File: before.test
+Type: alloc_space
+Time: 2026-12-22 21:36:23 CST
+Showing nodes accounting for 3.16GB, 99.42% of 3.18GB total
+Dropped 39 nodes (cum <= 0.02GB)
+Showing top 10 nodes out of 22
+      flat  flat%   sum%        cum   cum%
+    1.37GB 43.17% 43.17%     1.37GB 43.17%  github.com/herlanai/omnigo/omniui/baseui.(*Surface).Mount.func1
+    1.24GB 39.12% 82.29%     1.24GB 39.12%  github.com/herlanai/omnigo/omniui/baseui.element (inline)
+    0.44GB 13.99% 96.28%     0.48GB 15.25%  github.com/herlanai/omnigo/omniui/baseui.(*Surface).rowSizes
+    0.04GB  1.27% 97.56%     0.53GB 16.69%  github.com/herlanai/omnigo/omniui/baseui.(*Surface).layout
+    0.02GB  0.75% 98.31%     0.02GB  0.75%  strings.genSplit
+    0.02GB  0.62% 98.93%     0.35GB 10.91%  github.com/herlanai/omnigo/omniui/baseui.(*Surface).measure
+    0.02GB  0.49% 99.42%     1.26GB 39.61%  github.com/herlanai/omnigo/apptest_test.BenchmarkLabelRefresh3000.func1.1.1
+         0     0% 99.42%     3.16GB 99.47%  github.com/herlanai/omnigo/apptest.(*Window).Render
+         0     0% 99.42%     0.21GB  6.46%  github.com/herlanai/omnigo/apptest.Open
+         0     0% 99.42%     3.17GB 99.81%  github.com/herlanai/omnigo/apptest_test.BenchmarkLabelRefresh3000.func1
+goos: darwin
+goarch: arm64
+pkg: github.com/herlanai/omnigo/apptest
+cpu: Apple M2 Max
+BenchmarkLabelRefresh3000/Bindings-12         	 6606710	       105.4 ns/op	         0 rows-built/op	       0 B/op	       0 allocs/op
+BenchmarkLabelRefresh3000/Bindings-12         	 6656139	        90.85 ns/op	         0 rows-built/op	       0 B/op	       0 allocs/op
+BenchmarkLabelRefresh3000/Bindings-12         	 6752164	        90.03 ns/op	         0 rows-built/op	       0 B/op	       0 allocs/op
+PASS
+ok  	github.com/herlanai/omnigo/apptest	3.026s
+File: after.test
+Type: cpu
+Time: 2026-12-22 21:44:41 CST
+Duration: 2.63s, Total samples = 2.61s (99.38%)
+Showing nodes accounting for 1.11s, 42.53% of 2.61s total
+Dropped 54 nodes (cum <= 0.01s)
+Showing top 12 nodes out of 101
+      flat  flat%   sum%        cum   cum%
+     0.01s  0.38%  0.38%      1.96s 75.10%  github.com/herlanai/omnigo/apptest_test.BenchmarkLabelRefresh3000.func1
+         0     0%  0.38%      1.96s 75.10%  testing.(*B).runN
+         0     0%  0.38%      1.95s 74.71%  testing.(*B).launch
+     0.05s  1.92%  2.30%      1.12s 42.91%  github.com/herlanai/omnigo/apptest.(*Window).Render
+     0.10s  3.83%  6.13%      0.89s 34.10%  github.com/herlanai/omnigo/omniui/baseui.(*Surface).FlushBindings
+     0.09s  3.45%  9.58%      0.81s 31.03%  github.com/herlanai/omnigo/omniui/state.(*Signal[go.shape.string]).Set
+     0.04s  1.53% 11.11%      0.62s 23.75%  github.com/herlanai/omnigo/omniui/baseui.(*Surface).captionFits
+     0.36s 13.79% 24.90%      0.47s 18.01%  internal/runtime/maps.(*Iter).Next
+         0     0% 24.90%      0.47s 18.01%  runtime.mapIterStart
+     0.22s  8.43% 33.33%      0.47s 18.01%  runtime.mapaccess2_faststr
+         0     0% 33.33%      0.39s 14.94%  runtime.systemstack
+     0.24s  9.20% 42.53%      0.24s  9.20%  runtime.madvise
+File: after.test
+Type: alloc_space
+Time: 2026-12-22 21:44:44 CST
+Showing nodes accounting for 563.64MB, 97.67% of 577.09MB total
+Dropped 38 nodes (cum <= 2.89MB)
+Showing top 10 nodes out of 33
+      flat  flat%   sum%        cum   cum%
+  168.99MB 29.28% 29.28%   168.99MB 29.28%  github.com/herlanai/omnigo/omniui/baseui.(*Surface).Mount.func1
+  154.17MB 26.71% 56.00%   154.17MB 26.71%  github.com/herlanai/omnigo/omniui/baseui.element
+  101.14MB 17.53% 73.52%   198.36MB 34.37%  github.com/herlanai/omnigo/omniui/baseui.(*Surface).layout
+   51.52MB  8.93% 82.45%    89.95MB 15.59%  github.com/herlanai/omnigo/omniui/baseui.(*Surface).rowSizes
+   40.54MB  7.03% 89.48%    77.72MB 13.47%  github.com/herlanai/omnigo/omniui/baseui.(*Surface).measure
+   27.61MB  4.78% 94.26%    27.61MB  4.78%  github.com/herlanai/omnigo/omniui/baseui.(*Surface).Accessibility
+       9MB  1.56% 95.82%        9MB  1.56%  github.com/herlanai/omnigo/omniui/state.(*Signal[go.shape.string]).observe
+    3.67MB  0.64% 96.45%     3.67MB  0.64%  github.com/herlanai/omnigo/omniui/baseui.(*Surface).faceTextWidth
+    3.51MB  0.61% 97.06%     3.51MB  0.61%  runtime.mallocgc
+    3.50MB  0.61% 97.67%    12.50MB  2.17%  github.com/herlanai/omnigo/omniui/state.Subscribe

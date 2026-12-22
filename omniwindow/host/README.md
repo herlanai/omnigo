@@ -10,7 +10,7 @@ Most applications use root `omnigo.New`, `omnigo.Bind`, `app.ConfigureMainWindow
 - Each content window owns a Surface and application callbacks; the framework owns native handles, timers and a shared reusable RGBA framebuffer. Application Close runs before Surface teardown.
 - Cocoa content windows currently have fixed canvas dimensions. Win32/X11 software windows relayout on resize. The shell supports initial/minimum size and titlebar options. This is not the full nativewindow API or complete golet parity.
 - HTML fixtures and WebView state consumers are supplied by the application. Embedded positioning uses the actual parent view height.
-- macOS amd64/arm64 is implemented; only ARM64 native evidence is available. Windows and Linux amd64/arm64 Go content windows use the Win32/X11 software driver by default. The shell URL selects the Web runtime only when compiled with its opt-in tag. Mixing a Web shell with a Go factory and embedding a WebView in Go content remain unsupported on these platforms. Go windows use system chrome. Check SupportsTitleBar before requesting custom chrome.
+- macOS amd64/arm64 is implemented; only ARM64 native evidence is available. Windows and Linux amd64/arm64 Go content windows use the Win32/X11 driver by default. Go windows use system chrome. Check SupportsTitleBar before requesting custom chrome. A Web shell and a Go factory cannot share a main window. A Go factory can create [embedded WebView2 or WebKitGTK pages](desktop-integration.md) with the corresponding build tag.
 
 Windows Go content windows request per-monitor V2 awareness for the UI thread.
 Width, height, minimum dimensions, layout and pointer callbacks use 96-DPI
@@ -88,16 +88,15 @@ Missing libraries/symbols/display produce an error. A Linux build without the ta
 The current path creates one Web main window, loads the existing HTTP resource
 server, rejects cross-origin top-level navigation and new windows, dispatches
 worker requests and cleans up on context cancellation/window close. It uses the
-system titlebar. Custom titlebars, Go content factories, native menus, desktop
-service methods, explicit profile configuration and native message Transport
-are not implemented for this backend. It does not bundle WebKit or disable its
+system titlebar. Custom titlebars, native menus, explicit profile configuration
+and native message Transport are unavailable for this shell. The tagged Go
+window path is separate. The shell does not bundle WebKit or disable its
 sandbox. Native library handles remain loaded for process lifetime.
 
 `CGO_ENABLED=0 go run -tags omnigo_webkitgtk ./examples/webview-smoke` requires
 actual page JavaScript to complete a Unicode HTTP roundtrip before succeeding.
-The Linux CI job runs it under Xvfb and D-Bus; this is not Wayland acceptance.
-This backend has cross-build evidence only until that job or a desktop run is
-observed passing. Do not infer native success from this documentation.
+This passed on Debian arm64 under Xvfb and D-Bus with the WebKit sandbox
+enabled. Native Wayland and Linux amd64 runtime testing remain open.
 
 
 ## Experimental Windows WebView2
@@ -113,8 +112,8 @@ permission prompts, and returns initialization/process failures to Go.
 Native unary/batch RPC is available through `NativeExchange` and the canonical
 TypeScript `NativeTransport`. Incoming message sources must match the application
 origin; cancellation and window shutdown cancel pending RPC. Profiles persist in
-the user's cache directory. Custom titlebars, Go content factories and native
-desktop service methods are not implemented by this backend. This opt-in backend passed page, Unicode HTTP and native RPC probes on
+the user's cache directory. The Web main window uses system chrome. The tagged
+Go window path is separate. This opt-in backend passed page, Unicode HTTP and native RPC probes on
 Windows 11 ARM64 in Parallels with both ARM64 and emulated x64 binaries.
 Native x64 hardware remains untested.
 The Windows CI job deploys a pinned Microsoft loader and requires real JavaScript
@@ -154,8 +153,23 @@ composition, candidate geometry, commit/undo, AX roles/actions/text selection an
 stale-object cleanup. It also routes a real NSEvent through the input context and
 checks AppKit's unignored accessibility-child traversal. The local macOS arm64 probe passed. It does not activate
 VoiceOver or request accessibility trust, and does not substitute for human
-VoiceOver reading, an input-source matrix or native Intel acceptance. Windows
-UIA and Linux AT-SPI adapters are not implemented here.
+VoiceOver reading, an input-source matrix or native Intel acceptance. See
+[Windows UIA and Linux AT-SPI](desktop-integration.md) for the other desktop hosts.
 
 Protocol references: [NSTextInputClient](https://developer.apple.com/documentation/appkit/nstextinputclient)
 and [Apple accessibility integration](https://developer.apple.com/documentation/accessibility/integrating-accessibility-into-your-app).
+
+## Multiple embedded pages on macOS
+
+Use `ContentWindowOptions.WebViews` for pages created before initial paint.
+The original `WebView` option is processed first when both are supplied.
+Once the window is ready, `env.NewWebView` creates additional pages on the
+UI goroutine. Check for a nil function on other hosts. Retain one
+`EmbeddedPage` per tab and use `ui.WebView(id, page.State())` at one location
+at a time. Unmounting keeps the page alive. Call `Destroy` on final tab removal.
+The window releases remaining pages and cancels pending evaluations when closed.
+
+Popup and modal bounds cut rectangular holes in the native layer. Out-of-scope
+pages yield focus and cannot receive clicks. Arbitrary transparent blending and
+transformed masks are unsupported. Run `CGO_ENABLED=0 go run ./examples/studio/cmd/webviewcheck`
+from the repository root to verify native navigation, tab state, masks and disposal.

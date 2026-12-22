@@ -67,6 +67,9 @@ func (r *swapRenderer) create(hwnd uintptr) error {
 }
 func (r *swapRenderer) trim() {
 	r.d3dRenderer.trim()
+	r.releaseTarget()
+}
+func (r *swapRenderer) releaseTarget() {
 	r.commands.release()
 	r.commands = d3dBuffer{}
 	r.cache = uploadCache{}
@@ -87,7 +90,8 @@ func (r *swapRenderer) presentControls(dst *image.RGBA, s *controlScratch, f pai
 		return r.render(dst, s.data)
 	}
 	if r.extent != r.size {
-		r.trim()
+		// The current frame may already have a prepared backdrop.
+		r.releaseTarget()
 		if err := d3dError("resize buffers", r.chain.call(13, 0, uintptr(r.size.X), uintptr(r.size.Y), 0, 0)); err != nil {
 			return err
 		}
@@ -120,6 +124,9 @@ func (r *swapRenderer) presentControls(dst *image.RGBA, s *controlScratch, f pai
 			ctx.call(48, uintptr(unsafe.Pointer(r.commands.data)), 0, uintptr(unsafe.Pointer(&box)), uintptr(unsafe.Pointer(&b[0])), 0, 0)
 		})
 		ctx.call(67, 0, 1, uintptr(unsafe.Pointer(&r.commands.view)))
+		if f.Backdrop {
+			ctx.call(67, 1, 1, uintptr(unsafe.Pointer(&r.scene.view)))
+		}
 		ctx.call(68, 0, 1, uintptr(unsafe.Pointer(&r.view)), 0)
 		ctx.call(69, uintptr(unsafe.Pointer(r.kernel)), 0, 0)
 		ctx.call(41, uintptr((dirty.Dx()+7)/8), uintptr((dirty.Dy()+7)/8), 1)

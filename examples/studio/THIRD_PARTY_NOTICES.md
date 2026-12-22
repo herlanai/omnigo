@@ -16,8 +16,9 @@ The native Go icon demo embeds official lucide-static 1.71.0 SVGs (ISC, with Fea
 
 The optional Chromium plugin, native host, assistant, setup tooling and new-tab
 assets are directly ported from Golet by HyperparameterSI at the user's request.
-Copyright (c) 2026 MyGo contributors. MIT license retained at
-`omniui/plugins/chromium/LICENSE.golet` and copied into distributed bundles.
+The original copyright notice and MIT license are in
+`omniui/plugins/chromium/LICENSE.golet` in the source tree and
+`licenses/golet-chromium-port-LICENSE.golet` in Studio bundles.
 CEF binaries retain their own LICENSE.txt and CREDITS.html; see the optional
 runtime bundle's Resources directory.
 

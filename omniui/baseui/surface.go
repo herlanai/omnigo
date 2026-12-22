@@ -57,6 +57,8 @@ type Accessibility struct {
 // methods only on the owning UI goroutine. Platform drivers can use the
 // accessibility snapshot and Render output without executing any browser code.
 type Surface struct {
+	bindings             *bindingSet
+	bindingWake          func()
 	renderScratch        paintcmd.Frame
 	richScratch          richPaintRun
 	glyphScratch         *[256]atlasGlyph
@@ -174,6 +176,9 @@ func (s *Surface) Close() error {
 	if s.closed {
 		return nil
 	}
+	_ = guarded(s.cancelRecording)
+	s.bindingWake = nil
+	s.replaceBindings(nil)
 	if item, ok := s.enabled(s.pressed); ok && item.element.onPointer != nil {
 		_ = guarded(func() {
 			item.element.onPointer(PointerEvent{Kind: "cancel"}, item.bounds, Rect{W: float64(s.width), H: float64(s.height)})
@@ -242,6 +247,7 @@ func (s *Surface) Mount(root *Element) error {
 	}
 	seen := make(map[string]bool)
 	count := 0
+	var bound []*Element
 	var changes map[string]selectionMotion
 	var arrivals []string
 	var copyTree func(*Element, int, bool, SurfacePainter, bool) (*Element, error)
@@ -312,12 +318,21 @@ func (s *Surface) Mount(root *Element) error {
 		if (e.kind == InputKind || e.kind == TextareaKind) && e.buffer == nil {
 			return nil, fmt.Errorf("baseui: %s needs a TextBuffer", e.id)
 		}
+		out := *e
+		if out.bindings != nil {
+			values, err := out.readBindings()
+			if err != nil {
+				return nil, err
+			}
+			out.applyBindings(values)
+			bound = append(bound, &out)
+		}
 		if e.kind == SliderKind {
-			if _, err := Snap(e.value, e.min, e.max, e.step); err != nil {
+			if _, err := Snap(out.value, e.min, e.max, e.step); err != nil {
 				return nil, err
 			}
 		}
-		if e.kind == ProgressKind && (!finite(e.value) || e.value < 0 || e.value > 1) {
+		if e.kind == ProgressKind && (!finite(out.value) || out.value < 0 || out.value > 1) {
 			return nil, errors.New("baseui: progress must be in [0,1]")
 		}
 		if m, ok := s.selectionChange(e); ok {
@@ -326,7 +341,6 @@ func (s *Surface) Mount(root *Element) error {
 			}
 			changes[e.id] = m
 		}
-		out := *e
 		if out.nativeSelect != nil {
 			s.bindNativeSelect(&out)
 		}
@@ -409,6 +423,7 @@ func (s *Surface) Mount(root *Element) error {
 		s.selections[id] = m
 	}
 	s.root = cloned
+	s.replaceBindings(bound)
 	s.relayout()
 	for _, id := range arrivals {
 		if _, ok := s.index[id]; !ok {
@@ -424,6 +439,11 @@ func (s *Surface) Mount(root *Element) error {
 		current, ok := s.enabled(s.focus)
 		if !ok || current.element.readOnly || current.element.buffer != previousInput.element.buffer {
 			previousInput.element.buffer.CancelComposition()
+		}
+	}
+	if hadInput && previousInput.element.shortcut != nil {
+		if err := s.reconcileRecorder(previousInput.element.id, previousInput.element.shortcut); err != nil {
+			return err
 		}
 	}
 	for _, item := range oldFrames {
@@ -594,6 +614,9 @@ func (s *Surface) measureNatural(e *Element, width float64) (float64, float64) {
 	}
 	if e.width > 0 {
 		width = min(width, e.width)
+	}
+	if e.grid != nil {
+		return s.measureGrid(e, width)
 	}
 	if e.kind == RowKind {
 		sizes := s.rowSizes(e, contentRect(e, Rect{W: width, H: 1000000}).W)
@@ -801,6 +824,11 @@ func (s *Surface) layout(e *Element, r, clip Rect, disabled bool, modal, parent 
 	}
 	inner := contentRect(e, r)
 	childClip := intersect(inner, clip)
+	if e.grid != nil {
+		s.layoutGrid(e, inner, childClip, disabled, modal, rtl)
+		s.layoutOutOfFlow(e, inner, childClip, disabled, modal)
+		return
+	}
 	if e.kind != ColumnKind && e.kind != RowKind && e.kind != CardKind && e.kind != ModalKind && e.kind != PopupKind {
 		return
 	}
@@ -914,6 +942,10 @@ func (s *Surface) layout(e *Element, r, clip Rect, disabled bool, modal, parent 
 			y += h + e.gap
 		}
 	}
+	s.layoutOutOfFlow(e, inner, childClip, disabled, modal)
+}
+
+func (s *Surface) layoutOutOfFlow(e *Element, inner, childClip Rect, disabled bool, modal string) {
 	for _, c := range e.children {
 		if !c.hidden && isAbsolute(c) {
 			w, h := s.measure(c, inner.W)
@@ -1154,13 +1186,21 @@ func (s *Surface) Pointer(ev PointerEvent) error {
 			}
 		}
 		s.pressed = target
-		if target != "" {
+		if target == "" {
+			s.cancelRecording()
+		} else if !s.RecordingShortcut() || target != s.focus+"/clear" {
 			s.changeFocus(target)
 		}
 		if i, ok := s.index[target]; ok {
 			item := s.entries[i]
 			if s.toggleCodeFold(item, ev.X, ev.Y) {
 				return nil
+			}
+			if rich := item.element.richEditor; rich != nil && (ev.Command || ev.Ctrl || ev.Super) {
+				if link, ok := rich.linkAt(item, ev.X, ev.Y); ok {
+					s.pressed = ""
+					return guarded(func() { rich.OnLink(link) })
+				}
 			}
 			if s.codePointerDown(item, ev) {
 				return nil
@@ -1258,6 +1298,10 @@ func (s *Surface) drag(x, y float64, extend bool) error {
 		if s.codePointerDrag(e, x, y) {
 			return nil
 		}
+		if s.editorPointer(e, x, y, extend) {
+			s.touch()
+			return nil
+		}
 		if e.element.selectableText {
 			s.selectPlainText(e, x, y, extend)
 			s.touch()
@@ -1265,13 +1309,13 @@ func (s *Surface) drag(x, y float64, extend bool) error {
 		}
 		metrics := s.textSurface(e.element)
 		b := e.element.buffer
-		lines := strings.Split(inputDisplay(e.element, b.text), "\n")
+		lines := strings.Split(inputDisplay(e.element, b.String()), "\n")
 		visual := []codeVisualLine(nil)
 		if e.element.codeConfig != nil {
-			visual = codeRowsAt(e.element, b.text, e.bounds.W, metrics)
+			visual = codeRowsAt(e.element, b.String(), e.bounds.W, metrics)
 			lines = make([]string, len(visual))
 			for i, line := range visual {
-				lines[i] = b.text[line.Start:line.End]
+				lines[i] = b.String()[line.Start:line.End]
 			}
 		}
 		row := 0
@@ -1283,12 +1327,12 @@ func (s *Surface) drag(x, y float64, extend bool) error {
 			offset += utf8.RuneCountInString(lines[i]) + 1
 		}
 		if visual != nil {
-			offset = utf8.RuneCountInString(b.text[:visual[row].Start])
+			offset = utf8.RuneCountInString(b.String()[:visual[row].Start])
 		}
 		inset := inputTextInset(e.element)
 		local := x - e.bounds.X - inset
 		if e.element.kind == InputKind {
-			local += max(0, metrics.textWidth(inputDisplay(e.element, string([]rune(b.text)[:b.caret])))-(e.bounds.W-2*inset))
+			local += max(0, metrics.textWidth(inputDisplay(e.element, string([]rune(b.String())[:b.caret])))-(e.bounds.W-2*inset))
 		}
 		// Measure each rune once and accumulate prefix widths; textWidth is a
 		// per-glyph advance sum, so this equals the prefix measurements the
@@ -1307,7 +1351,7 @@ func (s *Surface) drag(x, y float64, extend bool) error {
 			}
 			width = next
 		}
-		caret := offset + column
+		caret := b.snapGrapheme(offset + column)
 		anchor := caret
 		if extend {
 			anchor = b.anchor
@@ -1342,9 +1386,6 @@ func (s *Surface) Key(ev KeyEvent) error {
 		s.focusVisible = true
 	}
 	defer s.syncHover()
-	if ev.Command {
-		ev.Key = strings.ToUpper(ev.Key)
-	}
 	if s.closed {
 		return errors.New("baseui: closed surface")
 	}
@@ -1354,6 +1395,18 @@ func (s *Surface) Key(ev KeyEvent) error {
 		return nil
 	}
 	s.touch()
+	if recorder := s.activeRecorder(); recorder != nil {
+		if err := guarded(func() { recorder.key(ev) }); err != nil {
+			return err
+		}
+		if ev.Key == "Tab" && !ev.Up && !ev.Repeat {
+			s.focusNext(ev.Shift)
+		}
+		return nil
+	}
+	if ev.Command {
+		ev.Key = strings.ToUpper(ev.Key)
+	}
 	if !ev.Up && !ev.Repeat && (ev.Key == "ContextMenu" || ev.Key == "F10" && ev.Shift) {
 		return s.contextFocused()
 	}
@@ -1419,9 +1472,12 @@ func (s *Surface) Key(ev KeyEvent) error {
 	}
 	if v.buffer != nil {
 		return guarded(func() {
-			before := v.buffer.String()
-			handled := v.buffer.key(ev, v.kind == TextareaKind, v.readOnly)
-			if before != v.buffer.String() && v.onChange != nil {
+			var before string
+			if v.onChange != nil {
+				before = v.buffer.String()
+			}
+			handled := s.visualKey(e, ev) || v.buffer.key(ev, v.kind == TextareaKind, v.readOnly)
+			if v.onChange != nil && before != v.buffer.String() {
 				v.onChange(v.buffer.String())
 			}
 			if !handled && ev.Key == "Enter" && !ev.Repeat && v.onSubmit != nil && !v.readOnly {
@@ -1545,44 +1601,59 @@ func (s *Surface) UpdateText(id, text string) error {
 // AppendAccessibility appends a snapshot to caller-owned storage.
 func (s *Surface) AppendAccessibility(out []Accessibility) []Accessibility {
 	for _, item := range s.entries {
-		e := item.element
-		if e.role == "" {
-			continue
+		if item.element.role != "" {
+			out = append(out, s.accessibilityEntry(item))
 		}
-		value := ""
-		if e.kind == TextKind {
-			value = e.text
-		}
-		if e.adjustable() {
-			value = fmt.Sprint(e.value)
-		}
-		if e.buffer != nil {
-			value = inputDisplay(e, e.buffer.String())
-		}
-		describedBy := ""
-		for _, candidate := range s.hoverCandidates {
-			if candidate.hoverOptions.tooltip && candidate.anchor == e.id {
-				if _, visible := s.index[candidate.id]; visible {
-					describedBy = candidate.id
-					break
-				}
-			}
-		}
-		parent := item.parent
-		for parent != "" {
-			i, ok := s.index[parent]
-			if !ok {
-				parent = ""
-				break
-			}
-			if s.entries[i].element.role != "" {
-				break
-			}
-			parent = s.entries[i].parent
-		}
-		out = append(out, Accessibility{Parent: parent, CanPress: e.activate != nil, CanAdjust: e.adjustable(), CanFocus: interactive(e), Multiline: e.kind == TextareaKind, Minimum: e.min, Maximum: e.max, DescribedBy: describedBy, ID: e.id, Role: e.role, Label: e.label, Description: e.description, Value: value, Bounds: item.bounds, Level: e.treeLevel, Expanded: e.expanded, HasPopup: e.controls != "", Controls: e.controls, Disabled: item.disabled || !s.inScope(item), ReadOnly: e.readOnly, Invalid: e.invalid, Focused: s.focus == e.id, Checked: e.checked, Mixed: e.mixed, Selected: e.selected})
 	}
 	return out
+}
+
+// AccessibilityByID reads one mounted control without collecting the full tree.
+func (s *Surface) AccessibilityByID(id string) (Accessibility, bool) {
+	i, ok := s.index[id]
+	if s.closed || !ok || s.entries[i].element.role == "" {
+		return Accessibility{}, false
+	}
+	return s.accessibilityEntry(s.entries[i]), true
+}
+
+func (s *Surface) accessibilityEntry(item entry) Accessibility {
+	e := item.element
+	value := ""
+	if e.kind == TextKind {
+		value = e.text
+	}
+	if e.shortcut != nil {
+		value = e.shortcut.Shortcut.Accelerator()
+	}
+	if e.adjustable() {
+		value = fmt.Sprint(e.value)
+	}
+	if e.buffer != nil {
+		value = inputDisplay(e, e.buffer.String())
+	}
+	describedBy := ""
+	for _, candidate := range s.hoverCandidates {
+		if candidate.hoverOptions.tooltip && candidate.anchor == e.id {
+			if _, visible := s.index[candidate.id]; visible {
+				describedBy = candidate.id
+				break
+			}
+		}
+	}
+	parent := item.parent
+	for parent != "" {
+		i, ok := s.index[parent]
+		if !ok {
+			parent = ""
+			break
+		}
+		if s.entries[i].element.role != "" {
+			break
+		}
+		parent = s.entries[i].parent
+	}
+	return Accessibility{Parent: parent, CanPress: e.activate != nil, CanAdjust: e.adjustable(), CanFocus: interactive(e), Multiline: e.kind == TextareaKind, Minimum: e.min, Maximum: e.max, DescribedBy: describedBy, ID: e.id, Role: e.role, Label: e.label, Description: e.description, Value: value, Bounds: item.bounds, Level: e.treeLevel, Expanded: e.expanded, HasPopup: e.controls != "", Controls: e.controls, Disabled: item.disabled || !s.inScope(item), ReadOnly: e.readOnly, Invalid: e.invalid, Focused: s.focus == e.id, Checked: e.checked, Mixed: e.mixed, Selected: e.selected}
 }
 func (s *Surface) Advance(now time.Duration) error {
 	return s.advance(now, true)

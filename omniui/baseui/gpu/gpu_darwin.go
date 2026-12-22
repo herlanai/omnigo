@@ -25,15 +25,18 @@ struct Parameters { uint width; uint height; uint count; uint origin; float4 bac
 kernel void display_frame(const device uchar4* pixels [[buffer(0)]], constant uint &stride [[buffer(1)]], texture2d<float, access::write> target [[texture(0)]], uint2 pos [[thread_position_in_grid]]) {
  target.write(float4(pixels[stride == 0 ? 0 : pos.y*stride+pos.x])/255.0f,pos);
 }
-kernel void fill_rects(const device Fill* fills [[buffer(0)]], device uchar4* pixels [[buffer(1)]], constant Parameters& p [[buffer(2)]], uint2 position [[thread_position_in_grid]]) {
+template<bool material>
+static inline void compose(const device Fill* fills, device uchar4* pixels, constant Parameters& p, const device uchar4* scene, uint2 position) {
  position += uint2(p.origin & 65535u, p.origin >> 16);
  if (position.x >= p.width || position.y >= p.height) return;
  uint px=position.x, py=position.y, frameWidth=p.width;
 #define COMPACT_TILE_OFFSETS
+#define MATERIALS material
 #define V2(a,b) float2(a,b)
 #define V4(a,b,c,d) float4(a,b,c,d)
 #define ABS2 abs
 #define ASUINT as_type<uint>
+#define BACKDROP(ix,iy) float4(scene[(iy)*frameWidth+(ix)])
 #define STORE_RESULT pixels[py*frameWidth+px]=uchar4(clamp(result,0.0f,255.0f));
 // CONTROL_KERNEL
  float2 point = float2(position) + 0.5;
@@ -58,6 +61,12 @@ kernel void fill_rects(const device Fill* fills [[buffer(0)]], device uchar4* pi
   }
  }
  pixels[position.y * p.width + position.x] = uchar4(clamp(value, 0.0, 1.0) * 255.0 + 0.5);
+}
+kernel void fill_rects(const device Fill* fills [[buffer(0)]], device uchar4* pixels [[buffer(1)]], constant Parameters& p [[buffer(2)]], uint2 position [[thread_position_in_grid]]) {
+ compose<false>(fills,pixels,p,nullptr,position);
+}
+kernel void fill_materials(const device Fill* fills [[buffer(0)]], device uchar4* pixels [[buffer(1)]], constant Parameters& p [[buffer(2)]], const device uchar4* scene [[buffer(3)]], uint2 position [[thread_position_in_grid]]) {
+ compose<true>(fills,pixels,p,scene,position);
 }`
 
 type metalSize struct {
@@ -70,7 +79,9 @@ type parameters struct {
 }
 type metal struct {
 	device, queue, pipeline objc.ID
+	materials               objc.ID
 	output                  metalBuffer
+	scene                   metalBuffer
 	slots                   [3]metalSlot
 	next                    int
 	display, layer          objc.ID
@@ -216,6 +227,15 @@ func openRenderer() (renderer, error) {
 	if m.pipeline == 0 {
 		return nil, nativeError("create pipeline", errorObject)
 	}
+	materials := library.Send(sel("newFunctionWithName:"), ns("fill_materials"))
+	if materials == 0 {
+		return nil, nativeError("find material kernel", 0)
+	}
+	defer materials.Send(sel("release"))
+	m.materials = m.device.Send(sel("newComputePipelineStateWithFunction:error:"), materials, &errorObject)
+	if m.materials == 0 {
+		return nil, nativeError("create material pipeline", errorObject)
+	}
 	display := library.Send(sel("newFunctionWithName:"), ns("display_frame"))
 	if display != 0 {
 		defer display.Send(sel("release"))
@@ -236,12 +256,16 @@ func (m *metal) trim() {
 		m.output.handle.Send(sel("release"))
 		m.output = metalBuffer{}
 	}
+	if m.scene.handle != 0 {
+		m.scene.handle.Send(sel("release"))
+		m.scene = metalBuffer{}
+	}
 	m.history = damageHistory{}
 }
 
 func (m *metal) close() {
 	m.trim()
-	for _, id := range []objc.ID{m.display, m.pipeline, m.queue, m.device} {
+	for _, id := range []objc.ID{m.display, m.materials, m.pipeline, m.queue, m.device} {
 		if id != 0 {
 			id.Send(sel("release"))
 		}
@@ -249,7 +273,12 @@ func (m *metal) close() {
 }
 func (m *metal) render(dst *image.RGBA, fills []fill) error {
 	m.history = damageHistory{}
-	return m.submit(dst, fills, dst.Rect, 0)
+	return m.submit(dst, fills, dst.Rect, 0, false)
+}
+
+func (m *metal) renderBackdrop(dst *image.RGBA, fills []fill) error {
+	m.history = damageHistory{}
+	return m.submit(dst, fills, dst.Rect, 0, true)
 }
 
 // WithMetalLayer directs only the final window pass to a borrowed CAMetalLayer.
@@ -270,7 +299,7 @@ func (d *Device) WithMetalLayer(layer uintptr, draw func() error) (bool, error) 
 // Check offsets against the saved commands before looking into the atlas.
 func (m *metal) reuseFrame(bounds image.Rectangle, f paintcmd.Frame) (bool, error) {
 	h := &m.history
-	if m.layer == 0 || m.layer != m.lastLayer || h.bounds != bounds || h.background != f.Background || len(f.Commands) != len(h.commands) || len(h.atlas) != len(f.Atlas) {
+	if h.backdrop || m.layer == 0 || m.layer != m.lastLayer || h.bounds != bounds || h.background != f.Background || len(f.Commands) != len(h.commands) || len(h.atlas) != len(f.Atlas) {
 		return false, nil
 	}
 	for i := 0; i < len(f.Commands); i++ {
@@ -329,7 +358,7 @@ func (m *metal) presentControls(dst *image.RGBA, s *controlScratch, f paintcmd.F
 		return m.render(dst, s.data)
 	}
 	m.lastLayer = m.layer
-	if err := m.submit(dst, s.data, m.damage, drawable); err != nil {
+	if err := m.submit(dst, s.data, m.damage, drawable, false); err != nil {
 		m.history = damageHistory{}
 		return err
 	}
@@ -361,13 +390,13 @@ func (m *metal) inputSlot(size uintptr) int {
 	return free
 }
 
-func (m *metal) submit(dst *image.RGBA, fills []fill, dirty image.Rectangle, drawable objc.ID) error {
+func (m *metal) submit(dst *image.RGBA, fills []fill, dirty image.Rectangle, drawable objc.ID, save bool) error {
 	width, height := dst.Rect.Dx(), dst.Rect.Dy()
 
 	pool := objc.ID(objc.GetClass("NSAutoreleasePool")).Send(sel("new"))
 	defer metalGet(pool, "drain")
 	for i := range m.slots {
-		if err := m.slots[i].retire(drawable == 0); err != nil {
+		if err := m.slots[i].retire(drawable == 0 && !save); err != nil {
 			return err
 		}
 	}
@@ -410,11 +439,20 @@ func (m *metal) submit(dst *image.RGBA, fills []fill, dirty image.Rectangle, dra
 		if encoder == 0 {
 			return nativeError("create encoder", 0)
 		}
-		metalSet(encoder, "setComputePipelineState:", m.pipeline)
+		pipeline := m.pipeline
+		if fills[0].Style[0] == 2 || fills[0].Style[3] != 0 {
+			pipeline = m.materials
+			scene := input // unused for a standalone shader
+			if fills[0].Style[3] != 0 {
+				scene = m.scene.handle
+			}
+			bindBuffer(encoder, scene, 3)
+		}
+		metalSet(encoder, "setComputePipelineState:", pipeline)
 		bindBuffer(encoder, input, 0)
 		bindBuffer(encoder, output, 1)
 		encoder.Send(sel("setBytes:length:atIndex:"), unsafe.Pointer(&params), unsafe.Sizeof(params), uintptr(2))
-		groupWidth := metalGet(m.pipeline, "threadExecutionWidth")
+		groupWidth := metalGet(pipeline, "threadExecutionWidth")
 		if groupWidth == 0 {
 			groupWidth = 1
 		}
@@ -445,7 +483,12 @@ func (m *metal) submit(dst *image.RGBA, fills []fill, dirty image.Rectangle, dra
 		metalSet(command, "presentDrawable:", drawable)
 	}
 	metalGet(command, "commit")
-	if drawable != 0 {
+	if save {
+		// Keep the previous pass resident. The command queue orders access
+		// to both buffers, even while earlier frames are in flight.
+		m.scene, m.output = m.output, m.scene
+	}
+	if drawable != 0 || save {
 		slot.command = metalGet(command, "retain")
 		m.next = (index + 1) % len(m.slots)
 		return nil

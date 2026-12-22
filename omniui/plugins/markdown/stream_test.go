@@ -67,3 +67,42 @@ func TestAppendParagraphsPreservesCompletedNodeAndFallsBack(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestStreamClosedBlocksAndCallbacks(t *testing.T) {
+	const start = "## Start\n\nCompleted.\n\n~~~go\nx\n~~~\n\n"
+	var s State
+	s.View("md", start, Options{})
+	first := s.doc.root.FirstChild()
+	cached := s.blocks[first].view
+	if cached == nil {
+		t.Fatal("missing cached heading")
+	}
+	for _, tail := range []string{"~~~go\n", "~~~go\ncode\n\nmore\n~~~\n\n", "[x][id]\n\n[id]: https://example.org", "a|b\n---|---\n1|2", "- a\n- b"} {
+		s.View("md", start, Options{})
+		first = s.doc.root.FirstChild()
+		cached = s.blocks[first].view
+		for i := 1; i <= len(tail); i++ {
+			value := start + tail[:i]
+			if _, err := s.View("md", value, Options{}); err != nil {
+				t.Fatal(err)
+			}
+			want, err := Parse(value)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if fingerprint(s.doc) != fingerprint(want) {
+				t.Fatalf("diverged at %q", value)
+			}
+			if s.blocks[first].view != cached {
+				t.Fatal("heading rebuilt")
+			}
+		}
+	}
+	if _, err := s.View("md", s.doc.Source(), Options{OnCopyCode: func(string) {}}); err != nil || len(s.blocks) != 0 {
+		t.Fatal("cached stale actions", err)
+	}
+	s.Reset()
+	if len(s.blocks) > 0 || s.doc != nil {
+		t.Fatal("reset")
+	}
+}

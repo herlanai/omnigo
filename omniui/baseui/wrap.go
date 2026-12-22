@@ -2,74 +2,100 @@ package baseui
 
 import "strings"
 
-// Wrapping keeps explicit newlines and all non-boundary whitespace. Long tokens
-// break at rune boundaries; grapheme shaping and Unicode line breaking are pending.
-func (s *Surface) textLines(e *Element, width float64) (result []string) {
-	defer func() {
-		if e.maxLines > 0 && len(result) > e.maxLines {
-			result = result[:e.maxLines]
-			result[len(result)-1] = fitLabel(result[len(result)-1]+"…", width, s.textWidth)
+// Index grapheme boundaries once per logical line. For ASCII, a cluster is
+// one byte and the index is implicit.
+type clusterLine struct {
+	text string
+	ends []int
+}
+
+func (l clusterLine) count() int {
+	if l.ends == nil {
+		return len(l.text)
+	}
+	return len(l.ends)
+}
+func (l clusterLine) at(i int) int {
+	if i == 0 || l.ends == nil {
+		return i
+	}
+	return l.ends[i-1]
+}
+
+// Find the fitting prefix by doubling the search window. A narrow column
+// never measures half of a huge remaining paragraph on every visual line.
+func (l clusterLine) fit(start int, width float64, measure func(string) float64) int {
+	lo, n := start, l.count()
+	hi := min(n, start+8)
+	x := l.at(start)
+	for hi > lo && measure(l.text[x:l.at(hi)]) <= width {
+		lo = hi
+		hi = min(n, start+2*(hi-start))
+	}
+	for lo+1 < hi {
+		mid := (lo + hi) / 2
+		if measure(l.text[x:l.at(mid)]) <= width {
+			lo = mid
+		} else {
+			hi = mid
 		}
-	}()
+	}
+	return lo
+}
+
+func (s *Surface) textLines(e *Element, width float64) (result []string) {
 	lines := strings.Split(e.text, "\n")
 	if !e.wrap || width <= 0 {
-		if e.maxLines == 1 && len(lines) > 0 {
-			lines = []string{fitLabel(lines[0], width, s.textWidth)}
+		if e.maxLines > 0 && len(lines) > e.maxLines {
+			lines = lines[:e.maxLines]
+			if e.maxLines > 1 {
+				lines[len(lines)-1] = fitLabel(lines[len(lines)-1]+"…", width, s.textWidth)
+			}
+		}
+		if e.maxLines == 1 {
+			lines[0] = fitLabel(lines[0], width, s.textWidth)
 		}
 		return lines
 	}
-	out := []string{}
-	for _, line := range lines {
-		if line == "" {
-			out = append(out, "")
-			continue
-		}
-		remaining := []rune(line)
-		for len(remaining) > 0 {
-			lo, hi := 1, len(remaining)
-			for lo < hi {
-				mid := (lo + hi + 1) / 2
-				if s.textWidth(string(remaining[:mid])) <= width {
-					lo = mid
-				} else {
-					hi = mid - 1
-				}
-			}
-			n := lo
-			if n < len(remaining) {
-				for i := n - 1; i > 0; i-- {
-					if remaining[i] == ' ' {
-						n = i + 1
-						break
+	for index, text := range lines {
+		l := clusterLine{text, clusterEnds(text)}
+		n := l.count()
+		for start := 0; ; {
+			end := start
+			if start < n {
+				end = max(start+1, l.fit(start, width, s.textWidth))
+				if end < n {
+					for j := end - 1; j > start; j-- {
+						if text[l.at(j)] == ' ' {
+							end = j + 1
+							break
+						}
 					}
 				}
 			}
-			out = append(out, string(remaining[:n]))
-			remaining = remaining[n:]
+			line := text[l.at(start):l.at(end)]
+			if e.maxLines > 0 && len(result)+1 == e.maxLines && (end < n || index+1 < len(lines)) {
+				return append(result, fitLabel(line+"…", width, s.textWidth))
+			}
+			result = append(result, line)
+			if end == n {
+				break
+			}
+			start = end
 		}
 	}
-	return out
+	return result
 }
 
-// fitLabel is used by single-line secondary option text; it never slices UTF-8
-// in the middle of a rune. Full grapheme-aware truncation remains separate.
 func fitLabel(text string, width float64, measure func(string) float64) string {
 	if measure(text) <= width {
 		return text
 	}
-	suffix := "..."
+	const suffix = "..."
 	if measure(suffix) > width {
 		return ""
 	}
-	runes := []rune(text)
-	lo, hi := 0, len(runes)
-	for lo < hi {
-		mid := (lo + hi + 1) / 2
-		if measure(string(runes[:mid])+suffix) <= width {
-			lo = mid
-		} else {
-			hi = mid - 1
-		}
-	}
-	return string(runes[:lo]) + suffix
+	l := clusterLine{text, clusterEnds(text)}
+	end := l.fit(0, width, func(prefix string) float64 { return measure(prefix + suffix) })
+	return text[:l.at(end)] + suffix
 }

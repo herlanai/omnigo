@@ -89,3 +89,40 @@ func TestRefresh(t *testing.T) {
 ```
 
 `Open` 的第二个参数选择深色主题。`Click` 按元素中心坐标派发按下和抬起事件。`Step` 在测试 goroutine 同步执行一个排队任务及回调，可用 `w.Surface.Advance` 设置动画时间。直接操作 Surface 后用 `w.Render()` 重建视图。测试替身不运行应用服务、原生事件循环或 WebView，无法验证真实并发、系统窗口交互或原生剪贴板。
+
+## 用信号局部刷新 Go 窗口
+
+对于常更新的文本、进度或禁用状态，可以给窗口开启 `RetainOnBindingChange`。绑定接收 `state.New` 的信号或 `state.Memo` 的派生值。所有读写均在窗口的 UI goroutine 进行。
+
+```go
+func Counter(env omnigo.WindowEnvironment) (omnigo.ContentWindowOptions, error) {
+    count := state.New(nil, 0)
+    title := state.Memo(func() string { return fmt.Sprint(count.Get()) }, count)
+    limit := state.Memo(func() bool { return count.Get() >= 10 }, count)
+    progress := state.Memo(func() float64 { return float64(count.Get()) / 10 }, count)
+    return omnigo.ContentWindowOptions{
+        Title: "Counter", Width: 400, Height: 220,
+        RetainOnBindingChange: true,
+        View: func() *ui.Element {
+            return ui.Column("root",
+                ui.Text("count", "").Width(120).BindText(title),
+                ui.Progress("progress", "完成度", 0).BindValue(progress),
+                ui.Button("add", "增加", func() {
+                    count.Set(count.Get() + 1)
+                }).BindDisabled(limit),
+            ).Padding(20)
+        },
+    }, nil
+}
+```
+
+- 桌面宿主合并通知，在刷新时读取有变化的绑定。此路径跳过 `View` 和 `AfterMount`，仍执行 `BeforeRender`。没有待更新绑定的帧沿用原有流程。回调中通过 `Get` 读取最新值，避免捕获旧快照。
+- 如果同一操作还改变了树结构、虚拟列表数据、弹层或其他未绑定属性，更新全部状态后调用 `env.Invalidate()` 请求完整重建。已有 `Scope{Invalidate: env.Invalidate}` 继续发起完整重建。只绑定属性的信号可传 nil，或使用不设置 Invalidate 的 Scope。
+- `BindText` 可用于 Text、Button 和 Badge。文本几何可证明稳定（例如单行 Text 在 Row 中设置 Grow）时只标记重绘，换行或自然尺寸变化可触发重新布局。手动指定的 Label 保留原值。Slider 和 Progress 支持 `BindValue`，滑块仍通过回调更新模型。禁用状态变化会重新挂载已有树以检查继承、焦点和输入法。
+- 自定义宿主在 UI 线程调用 `Surface.FlushBindings()`。可用 `SetBindingInvalidator` 安排后续刷新，回调内不能同步挂载或刷新。组件卸载及 Surface 关闭时取消订阅。`apptest.Window.Render` 走相同的刷新分支。
+
+### 可复测的挂载成本
+
+运行 `CGO_ENABLED=0 go test ./apptest -run '^$' -bench '^BenchmarkLabelRefresh3000$' -benchmem -benchtime=500ms -count=3`。在 Apple M2 Max、darwin/arm64、Go 1.26.6 下，更新 3,000 行非虚拟列表中可见的第 4 行标签。每行包含一个弹性文本和一个按钮，宽 800、高 600 的窗口，上方另有输入框。
+
+[三轮记录与采样摘要](benchmarks/retained-bindings-2026-12-22.txt)中，全量重建中位数为 13.641 ms、25.65 MB 分配、3,000 行构建，绑定路径为 90.85 ns、零分配、零行构建。基准检查末次可访问值和几何。像素一致性另由 `TestBindingFlushMatchesRebuild` 验证。计时仅含信号写入与刷新，不含初次订阅、像素绘制、原生辅助功能、窗口调度和呈现，不推断端到端帧率或跨框架倍率。

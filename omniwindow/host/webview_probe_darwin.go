@@ -37,7 +37,8 @@ func CheckEmbeddedWeb() error {
 		return err
 	}
 	defer surface.Close()
-	if err = surface.Mount(ui.Column("root", ui.WebView("web", ui.NewWebViewState(web)).Width(500).Height(300)).Padding(30)); err != nil {
+	web.state = ui.NewWebViewState(web)
+	if err = surface.Mount(ui.Column("root", ui.WebView("web", web.State()).Width(500).Height(300)).Padding(30)); err != nil {
 		return err
 	}
 	surface.SyncNativeViews()
@@ -58,7 +59,29 @@ func CheckEmbeddedWeb() error {
 		} else if value != "OmniGo WebView probe:Native input" || page.Navigation().Title != "OmniGo WebView probe" {
 			result = fmt.Errorf("unexpected WebKit state: %v, %v", value, page.Navigation())
 		} else {
-			loaded = true
+			if result = surface.Mount(ui.Text("hidden", "Other tab")); result != nil {
+				stop()
+				return
+			}
+			surface.SyncNativeViews()
+			if web.container.Send(sel("isHidden")) == 0 {
+				result = fmt.Errorf("tab remained visible")
+				stop()
+				return
+			}
+			if result = probeWebPages(parent, web, surface); result != nil {
+				stop()
+				return
+			}
+			page.Evaluate("document.querySelector('input').value + ':' + window.scrollY", func(value any, err error) {
+				if err != nil || value != "retained:180" {
+					result = fmt.Errorf("form or scroll lost: %v, %v", value, err)
+				} else {
+					loaded = true
+				}
+				stop()
+			})
+			return
 		}
 		stop()
 	}
@@ -69,7 +92,7 @@ func CheckEmbeddedWeb() error {
 				stop()
 				return
 			}
-			page.Evaluate("document.title + ':' + document.querySelector('input').value", completion)
+			page.Evaluate("(()=>{const el=document.querySelector('input');const old=el.value;el.value='retained';window.scrollTo(0,180);return document.title+':'+old})()", completion)
 		}},
 		{Cmd: sel("webView:didFailProvisionalNavigation:withError:"), Fn: func(objc.ID, objc.SEL, objc.ID, objc.ID, objc.ID) {
 			result = fmt.Errorf("native WebKit load failed")
@@ -82,8 +105,12 @@ func CheckEmbeddedWeb() error {
 	delegate := objc.ID(cls).Send(sel("new"))
 	defer delegate.Send(sel("release"))
 	web.web.Send(sel("setNavigationDelegate:"), delegate)
-	defer web.web.Send(sel("setNavigationDelegate:"), objc.ID(0))
-	page.LoadHTML("<!doctype html><title>OmniGo WebView probe</title><input value='Native input'><p>Embedded WebKit is active.</p>")
+	defer func() {
+		if !web.closed {
+			web.web.Send(sel("setNavigationDelegate:"), objc.ID(0))
+		}
+	}()
+	page.LoadHTML("<!doctype html><title>OmniGo WebView probe</title><body style='height:1800px'><input value='Native input'><p>Embedded WebKit is active.</p>")
 	window.Send(sel("makeKeyAndOrderFront:"), objc.ID(0))
 	if err := probeWebLayer(parent, surface, web); err != nil {
 		return err
@@ -95,6 +122,7 @@ func CheckEmbeddedWeb() error {
 	if !loaded {
 		return fmt.Errorf("native navigation callback missing")
 	}
+	web.web.Send(sel("setNavigationDelegate:"), objc.ID(0))
 	page.Stop()
 	if err = surface.Mount(ui.Text("other", "unmounted")); err != nil {
 		return err
@@ -143,6 +171,62 @@ func probeWebLayer(parent objc.ID, s *ui.Surface, web *embeddedWeb) error {
 	layers := parent.Send(sel("layer")).Send(sel("sublayers"))
 	if layers.Send(sel("firstObject")) != w.metalLayer || web.container.Send(sel("layer")).Send(sel("superlayer")) != parent.Send(sel("layer")) {
 		return fmt.Errorf("WebKit is not above Metal")
+	}
+	return nil
+}
+
+func probeWebPages(parent objc.ID, first *embeddedWeb, s *ui.Surface) error {
+	owner := &window{view: parent}
+	defer owner.closePages()
+	second, err := owner.newPage(WebViewOptions{HTML: "<!doctype html><input value='Second'>"})
+	if err != nil {
+		return err
+	}
+	two := second.(*embeddedWeb)
+	one := first.State()
+	mount := func(overlay, showSecond bool) error {
+		if err := s.Mount(ui.Column("root",
+			ui.Button("open", "Open", func() {}).Height(32).Width(120),
+			ui.Row("panes", ui.WebView("one", one).Width(320).Height(300), ui.WebView("two", second.State()).Width(320).Height(300).Hidden(!showSecond)),
+			ui.Popover("panel", "open", overlay, func() {}, ui.Text("message", "Over the first page")))); err != nil {
+			return err
+		}
+		s.SyncNativeViews()
+		return nil
+	}
+	if err = mount(false, true); err != nil {
+		return err
+	}
+	if first.container == two.container || first.container.Send(sel("isHidden")) != 0 || two.container.Send(sel("isHidden")) != 0 || first.placement.clip.X >= two.placement.clip.X {
+		return fmt.Errorf("independent web view placement failed")
+	}
+	first.Focus()
+	if err = mount(true, true); err != nil {
+		return err
+	}
+	if first.placement.interactive || first.container.Send(sel("layer")).Send(sel("mask")) == 0 || two.container.Send(sel("layer")).Send(sel("mask")) != 0 {
+		return fmt.Errorf("unexpected web popup masks: %v, %v", first.placement, two.placement)
+	}
+	if err = mount(false, false); err != nil {
+		return err
+	}
+	if !first.placement.interactive || first.container.Send(sel("layer")).Send(sel("mask")) != 0 || two.container.Send(sel("isHidden")) == 0 {
+		return fmt.Errorf("web view not restored after popup")
+	}
+	cancelled := 0
+	second.Evaluate("document.title", func(_ any, err error) {
+		if err != nil {
+			cancelled++
+		}
+	})
+	second.Destroy()
+	second.Destroy()
+	if cancelled != 1 || len(owner.pages) != 0 {
+		return fmt.Errorf("page not released exactly once")
+	}
+	owner.closePages()
+	if _, err = owner.newPage(WebViewOptions{}); err == nil {
+		return fmt.Errorf("accepted a page after shutdown")
 	}
 	return nil
 }

@@ -27,3 +27,15 @@ func TestRequireNativeEvidence(t *testing.T) {
 		})
 	}
 }
+
+func TestMobileReadyRequiresAllIntegrationEvidence(t *testing.T) {
+	markers := []string{"OMNIGO_MOBILE_READY", "OMNIGO_MOBILE_GPU", "OMNIGO_MOBILE_POWER", "OMNIGO_MOBILE_PAGE"}
+	if !mobileReady(markers[0], false) || !mobileReady(strings.Join(markers, "\n"), true) {
+		t.Fatal("rejected complete probe")
+	}
+	for _, marker := range markers {
+		if mobileReady(strings.ReplaceAll(strings.Join(markers, "\n"), marker, ""), true) {
+			t.Fatal("unexpected success without", marker)
+		}
+	}
+}

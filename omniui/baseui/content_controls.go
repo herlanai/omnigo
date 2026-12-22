@@ -61,8 +61,7 @@ func Image(id, label string, source image.Image, o ImageOptions) *Element {
 }
 
 // Grid lays out equal-width columns without mutating caller-owned children.
-// Explicit tracks, spanning, responsive column counts and virtualization are not
-// implemented here; this is a finite grid of already materialized elements.
+// See TrackGrid for tracks and spans or GridView for virtualization.
 func Grid(id string, columns int, gap float64, children ...*Element) *Element {
 	if columns < 1 || columns > 128 || !finite(gap) || gap < 0 {
 		panic("baseui: invalid grid")

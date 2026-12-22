@@ -93,6 +93,11 @@ func checkNativeWebUploadLifecycle(t uploadTestReporter) {
 // TestMain retains the process main thread locked by the host init function.
 // testing.T callbacks run on other goroutines and cannot create NSWindow objects.
 func TestMain(m *testing.M) {
+	if os.Getenv("OMNIGO_NATIVE_TITLEBAR_TEST") == "1" {
+		checkWebTitleBar()
+		fmt.Println("PASS: AppKit mouse down, exclusions, mouse up and title bar cleanup")
+		return
+	}
 	if os.Getenv("OMNIGO_NATIVE_UPLOAD_TEST") != "1" {
 		os.Exit(m.Run())
 	}

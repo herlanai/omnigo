@@ -3,9 +3,15 @@ set -eu
 cd "$(dirname "$0")/.."
 
 go test ./...
+# Exercise resolved embedding levels and visual order against the pinned Unicode fixtures.
+OMNIGO_BIDI_CORPUS="$(go list -m -f '{{.Dir}}' github.com/go-text/typesetting)/bidi/test" \
+  go test -count=1 -run '^TestEditorUnicodeOrder$' ./omniui/baseui
 go vet ./...
 go test -race ./...
 node --test omniweb/client/*.test.ts
+
+# Exercise the js/wasm host, which desktop package builds exclude.
+CGO_ENABLED=0 GOOS=js GOARCH=wasm go build ./omniwindow/browser ./examples/wasm-counter
 
 for target in darwin/arm64 darwin/amd64 linux/amd64 linux/arm64 windows/amd64 windows/arm64; do
   target_os=${target%/*}

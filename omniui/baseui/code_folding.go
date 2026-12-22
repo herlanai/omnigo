@@ -3,33 +3,121 @@ package baseui
 import (
 	"sort"
 	"strings"
-	"unicode/utf8"
 )
 
-// Store bracket positions in source order. The index is built once per
-// edit, supports binary search in either direction and has no per-key map
-// overhead. Unmatched openers keep a negative partner.
-type codeBracket struct{ at, partner int }
+// Line-relative byte columns and partner indices keep edits local. Inserting
+// a character does not shift the remaining document's bracket positions.
+type codeBracket struct{ line, column, partner int }
 
 func (s *CodeEditorState) bracketAt(offset int) (int, bool) {
-	i := sort.Search(len(s.bracketPairs), func(i int) bool { return s.bracketPairs[i].at >= offset })
-	if i < len(s.bracketPairs) && s.bracketPairs[i].at == offset && s.bracketPairs[i].partner >= 0 {
-		return s.bracketPairs[i].partner, true
+	doc := s.structureSnapshot
+	line := doc.LineOf(offset)
+	column := offset - doc.LineStart(line)
+	i := sort.Search(len(s.bracketPairs), func(i int) bool {
+		p := s.bracketPairs[i]
+		return p.line > line || p.line == line && p.column >= column
+	})
+	if i < len(s.bracketPairs) {
+		p := s.bracketPairs[i]
+		if p.line == line && p.column == column && p.partner >= 0 {
+			other := s.bracketPairs[p.partner]
+			return doc.LineStart(other.line) + other.column, true
+		}
 	}
 	return 0, false
 }
 
 type codeBlock struct{ Start, End int }
 
+// Only unquoted, uncommented brackets affect matching. Capture the lexical
+// positions, including unmatched closers (which need not be in bracketPairs).
+func lineBrackets(runs []codeRun, start int, out []int) []int {
+	for _, run := range runs {
+		if run.style != 2 && run.style != 3 {
+			for i := 0; i < len(run.text); i++ {
+				switch run.text[i] {
+				case '(', ')', '[', ']', '{', '}':
+					out = append(out, start+i)
+				}
+			}
+		}
+		start += len(run.text)
+	}
+	return out
+}
+
+// An edit with the same sequence of bracket types on each re-lexed line
+// leaves all partners and fold ranges intact. Rebase byte offsets only when
+// needed. Changes of lexical state are included up to suffix convergence.
+func (s *CodeEditorState) reuseStructure(old codeEditorCache) bool {
+	next := &s.cache
+	if s.foldRanges == nil || !old.valid || !s.structureSnapshot.Same(old.snapshot) ||
+		s.structureLanguage != next.language || old.language != next.language ||
+		old.lineCount != next.lineCount ||
+		next.language == "python" || next.language == "yaml" || next.lexed > 256 {
+		return false
+	}
+	if next.lexed == 0 {
+		return old.fullSource() == next.source
+	}
+	start := old.snapshot.LineStart(next.first)
+	endLine := next.first + next.lexed
+	oldEnd := old.snapshot.LineStart(endLine)
+	newEnd := next.snapshot.LineStart(endLine)
+	if max(oldEnd, newEnd)-start > 64<<10 {
+		return false
+	}
+	a, b := start, start
+	var from, to []int
+	var moves map[int]int
+	for i := next.first; i < endLine; i++ {
+		from = lineBrackets(old.row(i), a, from[:0])
+		to = lineBrackets(next.row(i), b, to[:0])
+		if len(from) != len(to) {
+			return false
+		}
+		for j, x := range from {
+			y := to[j]
+			if old.snapshot.ByteAt(x) != next.snapshot.ByteAt(y) {
+				return false
+			}
+			if x-a != y-b {
+				if moves == nil {
+					moves = make(map[int]int)
+				}
+				moves[x] = y - b
+			}
+		}
+		if i+1 < endLine {
+			a = old.snapshot.LineStart(i + 1)
+			b = next.snapshot.LineStart(i + 1)
+		}
+	}
+	if len(moves) > 0 {
+		index := sort.Search(len(s.bracketPairs), func(i int) bool { return s.bracketPairs[i].line >= next.first })
+		for ; index < len(s.bracketPairs); index++ {
+			p := &s.bracketPairs[index]
+			if p.line >= endLine {
+				break
+			}
+			if col, ok := moves[old.snapshot.LineStart(p.line)+p.column]; ok {
+				p.column = col
+			}
+		}
+	}
+	return true
+}
+
 // Folding belongs to the editor view. Hidden lines remain in the text buffer,
 // snapshots, search results and undo history.
 func (s *CodeEditorState) structure() {
-	source := s.Text.String()
-	if s.structureSource == source && s.structureLanguage == s.cache.language && s.foldRanges != nil {
+	cache := s.prepare(s.cache.language)
+	if s.structureSnapshot.Same(cache.snapshot) && s.structureLanguage == cache.language && s.foldRanges != nil {
 		return
 	}
-	s.structureSource = source
-	s.structureLanguage = s.cache.language
+	source := s.Text.String()
+	s.structureSnapshot = cache.snapshot
+	s.structureLanguage = cache.language
 	s.bracketPairs = s.bracketPairs[:0]
 	if cap(s.bracketPairs) == 0 || cap(s.bracketPairs) > len(source)+4096 {
 		n := 0
@@ -44,9 +132,9 @@ func (s *CodeEditorState) structure() {
 		r           rune
 	}
 	stack := []bracket{}
-	offset := 0
-	rows := s.prepare(s.cache.language).rows
-	for line, runs := range rows {
+	for line := range cache.rows {
+		offset := 0
+		runs := cache.row(line)
 		for _, run := range runs {
 			if run.style == 2 || run.style == 3 || !strings.ContainsAny(run.text, "()[]{}") {
 				offset += len(run.text)
@@ -55,15 +143,15 @@ func (s *CodeEditorState) structure() {
 			for at, r := range run.text {
 				if strings.ContainsRune("([{", r) {
 					stack = append(stack, bracket{len(s.bracketPairs), line, r})
-					s.bracketPairs = append(s.bracketPairs, codeBracket{offset + at, -1})
+					s.bracketPairs = append(s.bracketPairs, codeBracket{line, offset + at, -1})
 				}
 				if strings.ContainsRune(")]}", r) && len(stack) > 0 {
 					top := stack[len(stack)-1]
 					if strings.IndexRune("([{", top.r) == strings.IndexRune(")]}", r) {
 						stack = stack[:len(stack)-1]
 						open := &s.bracketPairs[top.index]
-						open.partner = offset + at
-						s.bracketPairs = append(s.bracketPairs, codeBracket{offset + at, open.at})
+						open.partner = len(s.bracketPairs)
+						s.bracketPairs = append(s.bracketPairs, codeBracket{line, offset + at, top.index})
 						if line > top.line {
 							s.foldRanges[top.line] = max(s.foldRanges[top.line], line)
 						}
@@ -72,7 +160,6 @@ func (s *CodeEditorState) structure() {
 			}
 			offset += len(run.text)
 		}
-		offset++
 	}
 	indent := func(line string) int {
 		n := 0
@@ -189,9 +276,9 @@ func (s *CodeEditorState) matchingBrackets() (int, int) {
 		return at, end
 	}
 	if at > 0 {
-		_, n := utf8.DecodeLastRuneInString(s.Text.String()[:at])
-		if end, ok := s.bracketAt(at - n); ok {
-			return at - n, end
+		// Only ASCII brackets are indexed.
+		if end, ok := s.bracketAt(at - 1); ok {
+			return at - 1, end
 		}
 	}
 	return -1, -1
@@ -283,22 +370,28 @@ func (s *CodeEditorState) EnclosingSelection(start, end int) (int, int, bool) {
 	s.structure()
 	snap := s.Text.Snapshot()
 	a, z := snap.FromRune(min(start, end)), snap.FromRune(max(start, end))
-	bestA, bestZ := 0, len(s.Text.String())+1
-	for _, pair := range s.bracketPairs {
-		left, right := pair.at, pair.partner
-		if left >= right {
+	first, last := snap.LineOf(a), snap.LineOf(z)
+	bestA, bestZ := 0, snap.Len()+1
+	for i, pair := range s.bracketPairs {
+		if pair.line > first {
+			break
+		}
+		if pair.partner <= i {
 			continue
 		}
-		_, ln := utf8.DecodeRuneInString(s.Text.String()[left:])
-		_, rn := utf8.DecodeRuneInString(s.Text.String()[right:])
-		for _, candidate := range [][2]int{{left + ln, right}, {left, right + rn}} {
+		other := s.bracketPairs[pair.partner]
+		if other.line < last {
+			continue
+		}
+		left, right := snap.LineStart(pair.line)+pair.column, snap.LineStart(other.line)+other.column
+		for _, candidate := range [][2]int{{left + 1, right}, {left, right + 1}} {
 			x, y := candidate[0], candidate[1]
 			if x <= a && z <= y && (x < a || z < y) && y-x < bestZ-bestA {
 				bestA, bestZ = x, y
 			}
 		}
 	}
-	if bestZ > len(s.Text.String()) {
+	if bestZ > snap.Len() {
 		return 0, 0, false
 	}
 	return snap.RuneOffset(bestA), snap.RuneOffset(bestZ), true

@@ -19,7 +19,13 @@ view, err := state.View("document", source, markdown.Options{
 
 `Options.Image(id, destination, title, alt)` optionally supplies an application-owned element for a standalone image paragraph. Return nil to keep the alt-text placeholder. Unsafe destinations are rejected before this callback. No remote fetch is performed; load/cache images outside the UI goroutine and remount when ready. Mixed inline images still use placeholders.
 
-Unchanged source reuses the AST; changed source reparses the entire document. This is not golet's incremental parser, syntax healing or animated streaming. Also incomplete: cross-block text selection and multi-format clipboard, automatic image loading and inline images, math rendering, mentions, anchors, link context menus, full typography theming, complex shaping and per-link platform accessibility. The capability audit remains partial.
+Unchanged source reuses the AST. When input grows at the end, a conservative
+prefix of paragraphs, ATX headings and closed code fences can be reused. Parsing
+resumes at the first ambiguous block. Replacing earlier text triggers a full
+parse. Reusable controls are bounded to 2,048 top-level blocks and disabled
+when callbacks or custom assets might retain stale state. Cross-block selection,
+automatic image loading, inline images, syntax healing and full typography
+remain outside this path. The capability audit remains partial.
 
 Goldmark's MIT license is preserved in LICENSE.goldmark. Tests cover source changes, limits, links, original-byte code copy, table geometry, alerts, image callbacks, task semantics and light/dark layout. Studio provides a resizable live source/preview split, heading links, append, code wrap, copy Markdown and reset controls.
 

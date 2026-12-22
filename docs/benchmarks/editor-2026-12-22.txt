@@ -1,0 +1,359 @@
+OmniGo editor CPU and allocation investigation, 2026-12-22
+Local working tree from b00c5bd, darwin/arm64. Other development processes
+were active on the machine. Repetitive synthetic input. No native presentation,
+GPU, input dispatch or end-to-end interaction latencies are measured.
+These are intra-project results and do not establish parity with another app.
+go version go1.26.6 darwin/arm64
+CGO_ENABLED=0
+
+A. Single-rune edit plus editor construction + content measurement.
+100k identical Go lines, no wrap, alternating same-length ASCII substitutions
+at offset 10. This is a favorable case for reusing syntax, folds and widths.
+Five samples each for baseline, stage 1 and stage 2. Three per smaller step.
+go test ./omniui/baseui -run '^$' -bench '^BenchmarkEditor100KEdit$' -benchtime=500ms -count=5 -benchmem
+
+Median before 18,379,364 ns and 24,215,474 B per operation.
+Median stage 1   589,033 ns and  5,818,645 B per operation.
+Median stage 2    15,883 ns and     45,340 B per operation.
+Stage 1 still rebuilt the flat string and copied the line
+index. Stage 2 deferred flattening and used paged syntax rows, relative
+bracket columns and the rope for unwrapped viewports. Full-string
+callbacks, native text export, multiline edits, soft wrapping and folding
+can trigger more work. Never assume all edits hit this fast path.
+
+-- baseline --
+goos: darwin
+goarch: arm64
+pkg: github.com/herlanai/omnigo/omniui/baseui
+cpu: Apple M2 Max
+BenchmarkEditor100KEdit-12    	      31	  18457478 ns/op	24214762 B/op	     151 allocs/op
+BenchmarkEditor100KEdit-12    	      30	  20974650 ns/op	24215474 B/op	     157 allocs/op
+BenchmarkEditor100KEdit-12    	      30	  17887365 ns/op	24216127 B/op	     161 allocs/op
+BenchmarkEditor100KEdit-12    	      30	  18379364 ns/op	24214975 B/op	     153 allocs/op
+BenchmarkEditor100KEdit-12    	      28	  18222488 ns/op	24216461 B/op	     166 allocs/op
+PASS
+ok  	github.com/herlanai/omnigo/omniui/baseui	4.845s
+
+-- rope --
+goos: darwin
+goarch: arm64
+pkg: github.com/herlanai/omnigo/omniui/baseui
+cpu: Apple M2 Max
+BenchmarkEditor100KEdit-12    	      33	  17813388 ns/op	10736473 B/op	     137 allocs/op
+BenchmarkEditor100KEdit-12    	      32	  19542638 ns/op	10734918 B/op	     125 allocs/op
+BenchmarkEditor100KEdit-12    	      34	  17449645 ns/op	10734348 B/op	     119 allocs/op
+PASS
+ok  	github.com/herlanai/omnigo/omniui/baseui	4.433s
+
+-- structure --
+goos: darwin
+goarch: arm64
+pkg: github.com/herlanai/omnigo/omniui/baseui
+cpu: Apple M2 Max
+BenchmarkEditor100KEdit-12    	     132	   4502234 ns/op	10734430 B/op	     119 allocs/op
+BenchmarkEditor100KEdit-12    	     133	   4641196 ns/op	10736253 B/op	     135 allocs/op
+BenchmarkEditor100KEdit-12    	     132	   4491598 ns/op	10735135 B/op	     125 allocs/op
+PASS
+ok  	github.com/herlanai/omnigo/omniui/baseui	4.321s
+
+-- width --
+goos: darwin
+goarch: arm64
+pkg: github.com/herlanai/omnigo/omniui/baseui
+cpu: Apple M2 Max
+BenchmarkEditor100KEdit-12    	     367	   1652504 ns/op	 9021889 B/op	     117 allocs/op
+BenchmarkEditor100KEdit-12    	     366	   1875819 ns/op	 9022229 B/op	     120 allocs/op
+BenchmarkEditor100KEdit-12    	     373	   1723451 ns/op	 9021555 B/op	     114 allocs/op
+PASS
+ok  	github.com/herlanai/omnigo/omniui/baseui	3.582s
+
+-- visual --
+goos: darwin
+goarch: arm64
+pkg: github.com/herlanai/omnigo/omniui/baseui
+cpu: Apple M2 Max
+BenchmarkEditor100KEdit-12    	    1284	    607322 ns/op	 5818710 B/op	     116 allocs/op
+BenchmarkEditor100KEdit-12    	    1087	    598258 ns/op	 5818297 B/op	     113 allocs/op
+BenchmarkEditor100KEdit-12    	    1206	    606506 ns/op	 5819475 B/op	     123 allocs/op
+PASS
+ok  	github.com/herlanai/omnigo/omniui/baseui	4.055s
+
+-- stage 1 --
+goos: darwin
+goarch: arm64
+pkg: github.com/herlanai/omnigo/omniui/baseui
+cpu: Apple M2 Max
+BenchmarkEditor100KEdit-12    	    1089	    589033 ns/op	 5818645 B/op	     116 allocs/op
+BenchmarkEditor100KEdit-12    	     975	    586222 ns/op	 5820022 B/op	     128 allocs/op
+BenchmarkEditor100KEdit-12    	     952	    579098 ns/op	 5818175 B/op	     111 allocs/op
+BenchmarkEditor100KEdit-12    	    1150	    615914 ns/op	 5817720 B/op	     107 allocs/op
+BenchmarkEditor100KEdit-12    	    1166	    600990 ns/op	 5819358 B/op	     122 allocs/op
+PASS
+ok  	github.com/herlanai/omnigo/omniui/baseui	5.739s
+
+B. Left + Right keyboard handler only, already loaded, ASCII row near midpoint.
+No rebuilding, measuring or painting. The handler previously converted the
+whole text to runes. It now navigates by grapheme with per-line boundaries.
+go test ./omniui/baseui -run '^$' -bench '^BenchmarkEditor100KHorizontalKeys$' -benchtime=500ms -count=3 -benchmem
+goos: darwin
+goarch: arm64
+pkg: github.com/herlanai/omnigo/omniui/baseui
+cpu: Apple M2 Max
+BenchmarkEditor100KHorizontalKeys-12    	      80	   6904543 ns/op	26411361 B/op	       5 allocs/op
+BenchmarkEditor100KHorizontalKeys-12    	      87	   6818864 ns/op	26411161 B/op	       5 allocs/op
+BenchmarkEditor100KHorizontalKeys-12    	      84	   6792966 ns/op	26411160 B/op	       5 allocs/op
+PASS
+ok  	github.com/herlanai/omnigo/omniui/baseui	2.135s
+goos: darwin
+goarch: arm64
+pkg: github.com/herlanai/omnigo/omniui/baseui
+cpu: Apple M2 Max
+BenchmarkEditor100KHorizontalKeys-12    	 7294404	        77.41 ns/op	      16 B/op	       2 allocs/op
+BenchmarkEditor100KHorizontalKeys-12    	 7843393	        75.35 ns/op	      16 B/op	       2 allocs/op
+BenchmarkEditor100KHorizontalKeys-12    	 7872994	        75.19 ns/op	      16 B/op	       2 allocs/op
+PASS
+ok  	github.com/herlanai/omnigo/omniui/baseui	2.212s
+
+C. Toggle bold on 16 runes of 10,000 identical mixed-language lines and
+export all text spans. This mostly uniform text has 1 or 3 runs. A heavily
+formatted document will need more run operations. No preview layout or paint.
+go test ./omniui/baseui -run '^$' -bench '^BenchmarkRichEditorFormatSelection$' -benchtime=500ms -count=3 -benchmem
+goos: darwin
+goarch: arm64
+pkg: github.com/herlanai/omnigo/omniui/baseui
+cpu: Apple M2 Max
+BenchmarkRichEditorFormatSelection-12    	     277	   2016155 ns/op	 2298158 B/op	       6 allocs/op
+BenchmarkRichEditorFormatSelection-12    	     313	   1882215 ns/op	 2298148 B/op	       6 allocs/op
+BenchmarkRichEditorFormatSelection-12    	     313	   1884211 ns/op	 2298129 B/op	       6 allocs/op
+PASS
+ok  	github.com/herlanai/omnigo/omniui/baseui	2.162s
+goos: darwin
+goarch: arm64
+pkg: github.com/herlanai/omnigo/omniui/baseui
+cpu: Apple M2 Max
+BenchmarkRichEditorFormatSelection-12    	  189139	      3460 ns/op	     408 B/op	       5 allocs/op
+BenchmarkRichEditorFormatSelection-12    	  197596	      3068 ns/op	     408 B/op	       5 allocs/op
+BenchmarkRichEditorFormatSelection-12    	  195018	      3102 ns/op	     408 B/op	       5 allocs/op
+PASS
+ok  	github.com/herlanai/omnigo/omniui/baseui	2.545s
+
+D. Separate profiles for workload A, before and stage 1 (3 seconds).
+go test ./omniui/baseui -run '^$' -bench '^BenchmarkEditor100KEdit$' -benchtime=3s -benchmem -cpuprofile cpu.out -memprofile mem.out
+go tool pprof -top -cum -nodecount=20 cpu.out
+go tool pprof -top -alloc_space -nodecount=14 mem.out
+Includes setup and test driver. Check the flat allocation leader as well as
+cumulative CPU: the initial target was full-document fold scanning, then
+repeated width/visual work. The large remaining allocations bound further
+improvements to uniform edits.
+
+-- base --
+File: base.test
+Type: cpu
+Time: 2026-12-22 21:35:09 CST
+Duration: 5.85s, Total samples = 6.28s (107.42%)
+Showing nodes accounting for 4.56s, 72.61% of 6.28s total
+Dropped 67 nodes (cum <= 0.03s)
+Showing top 20 nodes out of 90
+      flat  flat%   sum%        cum   cum%
+         0     0%     0%      4.53s 72.13%  github.com/herlanai/omnigo/omniui/baseui.BenchmarkEditor100KEdit
+         0     0%     0%      4.53s 72.13%  testing.(*B).runN
+         0     0%     0%      4.49s 71.50%  testing.(*B).launch
+         0     0%     0%      4.43s 70.54%  github.com/herlanai/omnigo/omniui/baseui.BenchmarkEditor100KEdit.func1 (inline)
+         0     0%     0%      4.24s 67.52%  github.com/herlanai/omnigo/omniui/baseui.CodeEditor
+     0.83s 13.22% 13.22%      3.80s 60.51%  github.com/herlanai/omnigo/omniui/baseui.(*CodeEditorState).structure
+     0.61s  9.71% 22.93%      2.47s 39.33%  strings.IndexRune
+     0.01s  0.16% 23.09%      2.30s 36.62%  strings.ContainsAny (inline)
+     0.48s  7.64% 30.73%      2.29s 36.46%  strings.IndexAny
+     0.14s  2.23% 32.96%      2.01s 32.01%  strings.IndexByte (inline)
+     1.98s 31.53% 64.49%      1.98s 31.53%  internal/bytealg.IndexByteString
+         0     0% 64.49%      1.98s 31.53%  internal/stringslite.IndexByte (inline)
+         0     0% 64.49%      1.17s 18.63%  runtime.systemstack
+         0     0% 64.49%      0.54s  8.60%  runtime.gcBgMarkWorker.func2
+         0     0% 64.49%      0.54s  8.60%  runtime.gcDrain
+     0.50s  7.96% 72.45%      0.50s  7.96%  runtime.madvise
+     0.01s  0.16% 72.61%      0.50s  7.96%  strings.ContainsRune (inline)
+         0     0% 72.61%      0.48s  7.64%  runtime.(*mheap).allocSpan
+         0     0% 72.61%      0.47s  7.48%  runtime.(*mheap).alloc.func1
+         0     0% 72.61%      0.47s  7.48%  runtime.sysUsed (inline)
+File: base.test
+Type: alloc_space
+Time: 2026-12-22 21:35:15 CST
+Showing nodes accounting for 7107.78MB, 98.67% of 7203.40MB total
+Dropped 90 nodes (cum <= 36.02MB)
+Showing top 14 nodes out of 24
+      flat  flat%   sum%        cum   cum%
+ 4758.49MB 66.06% 66.06%  4758.49MB 66.06%  strings.(*Builder).WriteString (inline)
+  918.45MB 12.75% 78.81%   918.45MB 12.75%  github.com/herlanai/omnigo/omniui/baseui.codeVisualLines
+  718.40MB  9.97% 88.78%  1449.44MB 20.12%  github.com/herlanai/omnigo/omniui/baseui.incrementalCode
+     453MB  6.29% 95.07%      453MB  6.29%  strings.genSplit
+  200.03MB  2.78% 97.85%   278.04MB  3.86%  github.com/herlanai/omnigo/omniui/baseui.scanCodeLine
+   34.50MB  0.48% 98.33%       55MB  0.76%  go/token.(*FileSet).AddFile
+   24.40MB  0.34% 98.67%  1489.53MB 20.68%  github.com/herlanai/omnigo/omniui/baseui.CodeEditor
+    0.50MB 0.0069% 98.67%  4760.49MB 66.09%  github.com/herlanai/omnigo/omniui/baseui.(*TextBuffer).replace
+         0     0% 98.67%  4758.49MB 66.06%  github.com/herlanai/omnigo/internal/text/rope.Text.Chunks
+         0     0% 98.67%  4758.49MB 66.06%  github.com/herlanai/omnigo/internal/text/rope.Text.Chunks.func1
+         0     0% 98.67%  4758.49MB 66.06%  github.com/herlanai/omnigo/internal/text/rope.Text.Slice
+         0     0% 98.67%  4758.49MB 66.06%  github.com/herlanai/omnigo/internal/text/rope.Text.Slice.func1
+         0     0% 98.67%  4758.49MB 66.06%  github.com/herlanai/omnigo/internal/text/rope.Text.String (inline)
+         0     0% 98.67%  1449.44MB 20.12%  github.com/herlanai/omnigo/omniui/baseui.(*CodeEditorState).prepare
+
+-- post --
+File: post.test
+Type: cpu
+Time: 2026-12-22 21:45:16 CST
+Duration: 4.02s, Total samples = 8210ms (204.20%)
+Showing nodes accounting for 4190ms, 51.04% of 8210ms total
+Dropped 118 nodes (cum <= 41.05ms)
+Showing top 20 nodes out of 103
+      flat  flat%   sum%        cum   cum%
+         0     0%     0%     3560ms 43.36%  runtime.schedule
+         0     0%     0%     3440ms 41.90%  runtime.systemstack
+         0     0%     0%     3430ms 41.78%  runtime.mcall
+         0     0%     0%     3430ms 41.78%  runtime.park_m
+         0     0%     0%     3420ms 41.66%  runtime.findRunnable
+         0     0%     0%     3220ms 39.22%  runtime.semasleep
+         0     0%     0%     3220ms 39.22%  runtime.stopm
+         0     0%     0%     3190ms 38.86%  runtime.mPark (inline)
+         0     0%     0%     3190ms 38.86%  runtime.notesleep
+    3190ms 38.86% 38.86%     3190ms 38.86%  runtime.pthread_cond_wait
+         0     0% 38.86%     1340ms 16.32%  github.com/herlanai/omnigo/omniui/baseui.BenchmarkEditor100KEdit
+         0     0% 38.86%     1340ms 16.32%  testing.(*B).runN
+         0     0% 38.86%     1320ms 16.08%  runtime.gcBgMarkWorker.func2
+         0     0% 38.86%     1320ms 16.08%  runtime.gcDrain
+         0     0% 38.86%     1270ms 15.47%  testing.(*B).launch
+    1000ms 12.18% 51.04%     1000ms 12.18%  runtime.madvise
+         0     0% 51.04%      980ms 11.94%  github.com/herlanai/omnigo/omniui/baseui.BenchmarkEditor100KEdit.func1 (inline)
+         0     0% 51.04%      980ms 11.94%  github.com/herlanai/omnigo/omniui/baseui.CodeEditor
+         0     0% 51.04%      960ms 11.69%  runtime.(*mheap).allocSpan
+         0     0% 51.04%      950ms 11.57%  runtime.(*mheap).alloc.func1
+File: post.test
+Type: alloc_space
+Time: 2026-12-22 21:45:20 CST
+Showing nodes accounting for 32399.46MB, 99.23% of 32650.39MB total
+Dropped 82 nodes (cum <= 163.25MB)
+Showing top 14 nodes out of 21
+      flat  flat%   sum%        cum   cum%
+18377.15MB 56.28% 56.28% 18377.15MB 56.28%  internal/bytealg.MakeNoZero
+13324.18MB 40.81% 97.09% 13324.18MB 40.81%  slices.Clone[go.shape.[][]github.com/herlanai/omnigo/omniui/baseui.codeRun,go.shape.[]github.com/herlanai/omnigo/omniui/baseui.codeRun] (inline)
+  500.66MB  1.53% 98.63%   524.69MB  1.61%  github.com/herlanai/omnigo/omniui/baseui.(*CodeEditorState).measureDocument
+  186.53MB  0.57% 99.20%   251.54MB  0.77%  github.com/herlanai/omnigo/omniui/baseui.scanCodeLine
+    6.94MB 0.021% 99.22%   259.79MB   0.8%  github.com/herlanai/omnigo/omniui/baseui.incrementalCode
+       4MB 0.012% 99.23% 14217.95MB 43.55%  github.com/herlanai/omnigo/omniui/baseui.CodeEditor
+         0     0% 99.23% 18367.68MB 56.26%  github.com/herlanai/omnigo/internal/text/rope.Text.Chunks
+         0     0% 99.23% 18367.68MB 56.26%  github.com/herlanai/omnigo/internal/text/rope.Text.Chunks.func1
+         0     0% 99.23% 18367.68MB 56.26%  github.com/herlanai/omnigo/internal/text/rope.Text.Slice
+         0     0% 99.23% 18367.68MB 56.26%  github.com/herlanai/omnigo/internal/text/rope.Text.Slice.func1
+         0     0% 99.23% 18367.18MB 56.25%  github.com/herlanai/omnigo/internal/text/rope.Text.String (inline)
+         0     0% 99.23% 13587.48MB 41.62%  github.com/herlanai/omnigo/omniui/baseui.(*CodeEditorState).prepare
+         0     0% 99.23% 18379.19MB 56.29%  github.com/herlanai/omnigo/omniui/baseui.(*TextBuffer).Replace
+         0     0% 99.23% 18379.19MB 56.29%  github.com/herlanai/omnigo/omniui/baseui.(*TextBuffer).replace
+
+E. Workload A, stage 2, same command and workload as above.
+The timings varied with machine load. The allocation drop was repeatable.
+goos: darwin
+goarch: arm64
+pkg: github.com/herlanai/omnigo/omniui/baseui
+cpu: Apple M2 Max
+BenchmarkEditor100KEdit-12    	   36872	     15409 ns/op	   45648 B/op	     121 allocs/op
+BenchmarkEditor100KEdit-12    	   36913	     15883 ns/op	   45196 B/op	     117 allocs/op
+BenchmarkEditor100KEdit-12    	   35984	     15765 ns/op	   45340 B/op	     118 allocs/op
+BenchmarkEditor100KEdit-12    	   36548	     39145 ns/op	   46270 B/op	     127 allocs/op
+BenchmarkEditor100KEdit-12    	   32824	     20263 ns/op	   44902 B/op	     114 allocs/op
+PASS
+ok  	github.com/herlanai/omnigo/omniui/baseui	7.707s
+File: lazy.test
+Type: cpu
+Time: 2026-12-22 22:00:38 CST
+Duration: 5.96s, Total samples = 6.13s (102.79%)
+Showing nodes accounting for 1.35s, 22.02% of 6.13s total
+Dropped 177 nodes (cum <= 0.03s)
+Showing top 20 nodes out of 164
+      flat  flat%   sum%        cum   cum%
+     0.01s  0.16%  0.16%      2.86s 46.66%  runtime.systemstack
+         0     0%  0.16%      2.54s 41.44%  github.com/herlanai/omnigo/omniui/baseui.BenchmarkEditor100KEdit
+         0     0%  0.16%      2.54s 41.44%  testing.(*B).runN
+         0     0%  0.16%      2.49s 40.62%  testing.(*B).launch
+         0     0%  0.16%      2.31s 37.68%  github.com/herlanai/omnigo/omniui/baseui.BenchmarkEditor100KEdit.func1 (inline)
+         0     0%  0.16%      1.97s 32.14%  github.com/herlanai/omnigo/omniui/baseui.CodeEditor
+     0.05s  0.82%  0.98%         1s 16.31%  runtime.mallocgc
+         0     0%  0.98%      0.99s 16.15%  runtime.gcBgMarkWorker.func2
+     0.01s  0.16%  1.14%      0.99s 16.15%  runtime.gcDrain
+         0     0%  1.14%      0.90s 14.68%  runtime.gcBgMarkWorker
+         0     0%  1.14%      0.89s 14.52%  runtime.gcStart.func4
+     0.89s 14.52% 15.66%      0.89s 14.52%  runtime.kevent
+         0     0% 15.66%      0.89s 14.52%  runtime.netpoll
+         0     0% 15.66%      0.89s 14.52%  runtime.startTheWorldWithSema
+     0.34s  5.55% 21.21%      0.77s 12.56%  runtime.scanObjectsSmall
+         0     0% 21.21%      0.77s 12.56%  runtime.scanSpan
+     0.02s  0.33% 21.53%      0.76s 12.40%  golang.org/x/image/font.MeasureString
+         0     0% 21.53%      0.74s 12.07%  github.com/herlanai/omnigo/omniui/baseui.(*CodeEditorState).measureDocument
+     0.03s  0.49% 22.02%      0.70s 11.42%  runtime.newobject
+         0     0% 22.02%      0.65s 10.60%  runtime.mcall
+File: lazy.test
+Type: alloc_space
+Time: 2026-12-22 22:00:44 CST
+Showing nodes accounting for 10140.41MB, 97.49% of 10401.19MB total
+Dropped 59 nodes (cum <= 52.01MB)
+Showing top 16 nodes out of 41
+      flat  flat%   sum%        cum   cum%
+ 3479.32MB 33.45% 33.45%  3479.32MB 33.45%  github.com/herlanai/omnigo/omniui/baseui.element (inline)
+ 2984.79MB 28.70% 62.15%  2984.79MB 28.70%  slices.Clone[go.shape.[][]github.com/herlanai/omnigo/omniui/baseui.codeRun,go.shape.[]github.com/herlanai/omnigo/omniui/baseui.codeRun] (inline)
+ 1132.24MB 10.89% 73.03%  1132.24MB 10.89%  slices.Clone[go.shape.[][][]github.com/herlanai/omnigo/omniui/baseui.codeRun,go.shape.[][]github.com/herlanai/omnigo/omniui/baseui.codeRun] (inline)
+  791.85MB  7.61% 80.65%   791.85MB  7.61%  golang.org/x/image/font/opentype.NewFace (inline)
+  603.56MB  5.80% 86.45%   603.56MB  5.80%  github.com/herlanai/omnigo/internal/text/rope.rebuild
+  445.72MB  4.29% 90.73%   445.72MB  4.29%  github.com/herlanai/omnigo/omniui/baseui.(*fallbackFace).Kern
+  372.06MB  3.58% 94.31%   526.57MB  5.06%  github.com/herlanai/omnigo/omniui/baseui.scanCodeLine
+  164.02MB  1.58% 95.89%  9290.84MB 89.32%  github.com/herlanai/omnigo/omniui/baseui.CodeEditor
+   78.50MB  0.75% 96.64%  1558.63MB 14.99%  github.com/herlanai/omnigo/omniui/baseui.FindBar
+   70.51MB  0.68% 97.32%   112.01MB  1.08%  go/token.(*FileSet).AddFile
+    9.80MB 0.094% 97.42%   353.17MB  3.40%  github.com/herlanai/omnigo/omniui/baseui.incrementalCode
+    7.50MB 0.072% 97.49%  4322.05MB 41.55%  github.com/herlanai/omnigo/omniui/baseui.codeEditorCache.patchLine
+    0.54MB 0.0052% 97.49%   860.47MB  8.27%  github.com/herlanai/omnigo/omniui/baseui.(*CodeEditorState).measureDocument
+         0     0% 97.49%   603.56MB  5.80%  github.com/herlanai/omnigo/internal/text/rope.Text.Replace
+         0     0% 97.49%   211.02MB  2.03%  github.com/herlanai/omnigo/internal/text/rope.join
+         0     0% 97.49%    78.51MB  0.75%  github.com/herlanai/omnigo/internal/text/rope.makeNode
+
+F. Insertion + backspace with a view rebuild + measurement after each.
+Same source line as A, caret at document midpoint + 3, no full-string change
+listeners, native export, wrapping, active folds or paint. This comparison
+starts with stage 1 already applied. It is not the original checkout.
+go test ./omniui/baseui -run '^$' -bench '^BenchmarkEditorTypingScale$' -count=3 -benchtime=500ms -benchmem
+
+Median for two edits at 10k / 100k / 1M lines (ns per pair).
+Stage 1    422,584 / 3,157,121 / 30,219,816
+Stage 2     47,194 /    40,877 /     52,497
+These are synthetic hot edits. Initial file loading, syntax scanning and
+full text export still scale with document size. Stage 2 allocates a
+top-level page table proportional to the number of 512-line blocks.
+-- stage 1 --
+goos: darwin
+goarch: arm64
+pkg: github.com/herlanai/omnigo/omniui/baseui
+cpu: Apple M2 Max
+BenchmarkEditorTypingScale/10000-12         	    1192	    422584 ns/op	 2055078 B/op	     255 allocs/op
+BenchmarkEditorTypingScale/10000-12         	    1458	    426011 ns/op	 2050289 B/op	     212 allocs/op
+BenchmarkEditorTypingScale/10000-12         	    1431	    407953 ns/op	 2052866 B/op	     235 allocs/op
+BenchmarkEditorTypingScale/100000-12        	     186	   3157121 ns/op	18046428 B/op	     258 allocs/op
+BenchmarkEditorTypingScale/100000-12        	     184	   3209778 ns/op	18047518 B/op	     268 allocs/op
+BenchmarkEditorTypingScale/100000-12        	     195	   3051731 ns/op	18043417 B/op	     231 allocs/op
+BenchmarkEditorTypingScale/1000000-12       	      16	  35297518 ns/op	178269672 B/op	     294 allocs/op
+BenchmarkEditorTypingScale/1000000-12       	      18	  30135688 ns/op	178270166 B/op	     299 allocs/op
+BenchmarkEditorTypingScale/1000000-12       	      19	  30219816 ns/op	178270310 B/op	     300 allocs/op
+PASS
+ok  	github.com/herlanai/omnigo/omniui/baseui	9.055s
+-- stage 2 --
+goos: darwin
+goarch: arm64
+pkg: github.com/herlanai/omnigo/omniui/baseui
+cpu: Apple M2 Max
+BenchmarkEditorTypingScale/10000-12         	   12404	     48586 ns/op	   83782 B/op	     251 allocs/op
+BenchmarkEditorTypingScale/10000-12         	   12676	     47194 ns/op	   79679 B/op	     215 allocs/op
+BenchmarkEditorTypingScale/10000-12         	   12756	     46454 ns/op	   82865 B/op	     243 allocs/op
+BenchmarkEditorTypingScale/100000-12        	   10000	     54549 ns/op	   92340 B/op	     250 allocs/op
+BenchmarkEditorTypingScale/100000-12        	   14623	     40877 ns/op	   93249 B/op	     258 allocs/op
+BenchmarkEditorTypingScale/100000-12        	   14925	     40359 ns/op	   90347 B/op	     232 allocs/op
+BenchmarkEditorTypingScale/1000000-12       	   10000	     53289 ns/op	  187484 B/op	     308 allocs/op
+BenchmarkEditorTypingScale/1000000-12       	   10000	     52497 ns/op	  186732 B/op	     302 allocs/op
+BenchmarkEditorTypingScale/1000000-12       	   10000	     52076 ns/op	  185865 B/op	     294 allocs/op
+PASS
+ok  	github.com/herlanai/omnigo/omniui/baseui	8.845s

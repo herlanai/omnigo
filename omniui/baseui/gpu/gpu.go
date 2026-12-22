@@ -30,6 +30,7 @@ type renderer interface {
 
 // Device is confined to its owning UI goroutine. Close releases native resources.
 type Device struct {
+	backdrop image.Point
 	backend  renderer
 	closed   bool
 	fills    []fill
@@ -131,4 +132,5 @@ func (d *Device) Trim() {
 	}
 	d.controls = controlScratch{}
 	d.fills = nil
+	d.backdrop = image.Point{}
 }

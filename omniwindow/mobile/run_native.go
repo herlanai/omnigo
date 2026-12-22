@@ -4,19 +4,17 @@ package mobile
 
 import (
 	"errors"
-	"image/draw"
 	"log"
 	"math"
 	"sync/atomic"
 	"time"
 
 	"golang.org/x/mobile/app"
+	"golang.org/x/mobile/event/key"
 	"golang.org/x/mobile/event/lifecycle"
 	"golang.org/x/mobile/event/paint"
 	"golang.org/x/mobile/event/size"
 	"golang.org/x/mobile/event/touch"
-	"golang.org/x/mobile/exp/gl/glutil"
-	"golang.org/x/mobile/geom"
 	"golang.org/x/mobile/gl"
 )
 
@@ -49,9 +47,9 @@ func Run(options Options) error {
 			return
 		}
 		defer c.close()
-		var ctx gl.Context
-		var images *glutil.Images
-		var texture *glutil.Image
+		var keyboard imeSession
+		var screen *presenter
+		defer keyboard.close()
 		var sz size.Event
 		var metrics metrics
 		viewportOK := false
@@ -65,30 +63,33 @@ func Run(options Options) error {
 		start := time.Now()
 		ready := false
 		release := func() {
-			if texture != nil {
-				texture.Release()
-				texture = nil
+			if screen != nil {
+				screen.release()
+				screen = nil
 			}
-			if images != nil {
-				images.Release()
-				images = nil
-			}
-			ctx = nil
 		}
 		defer release()
 		for event := range a.Events() {
 			switch e := a.Filter(event).(type) {
 			case lifecycle.Event:
 				if e.Crosses(lifecycle.StageVisible) == lifecycle.CrossOn {
-					ctx, _ = e.DrawContext.(gl.Context)
+					ctx, _ := e.DrawContext.(gl.Context)
 					if ctx == nil {
 						report(errors.New("mobile: missing native GL context"))
 						continue
 					}
-					images = glutil.NewImages(ctx)
+					screen, err = newPresenter(ctx)
+					if err != nil {
+						report(err)
+						continue
+					}
+					if options.OnGPU != nil {
+						options.OnGPU(screen.info)
+					}
 					report(c.activate(true))
 					requestPaint()
 				} else if e.Crosses(lifecycle.StageVisible) == lifecycle.CrossOff {
+					keyboard.close()
 					report(c.activate(false))
 					release()
 				}
@@ -102,11 +103,25 @@ func Run(options Options) error {
 					metrics = nativeMetrics(float64(e.PixelsPerPt), options.Dark)
 					w := int(math.Floor(float64(e.WidthPx)/metrics.scale - metrics.left - metrics.right))
 					h := int(math.Floor(float64(e.HeightPx)/metrics.scale - metrics.top - metrics.bottom))
+					if options.OnViewport != nil && w > 0 && h > 0 {
+						options.OnViewport(Viewport{Width: w, Height: h, Scale: metrics.scale, Top: metrics.top, Right: metrics.right, Bottom: metrics.bottom, Left: metrics.left})
+					}
 					err := c.resize(w, h, metrics.scale)
 					report(err)
 					viewportOK = err == nil
 					requestPaint()
 				}
+			case imeEvent:
+				report(keyboard.apply(c, e))
+				requestPaint()
+			case key.Event:
+				// An attached native editor also receives hardware keys. Applying
+				// them here would race its authoritative document snapshots.
+				if keyboard.dismiss != nil {
+					continue
+				}
+				report(c.keyEvent(e))
+				requestPaint()
 			case touch.Event:
 				kind := ""
 				switch e.Type {
@@ -123,7 +138,7 @@ func Run(options Options) error {
 				}
 			case paint.Event:
 				pending = false
-				if !viewportOK || ctx == nil || images == nil || !c.active || c.surface == nil || sz.WidthPx < 1 || sz.HeightPx < 1 {
+				if !viewportOK || screen == nil || !c.active || c.surface == nil || sz.WidthPx < 1 || sz.HeightPx < 1 {
 					continue
 				}
 				frame, err := c.render(time.Since(start))
@@ -131,27 +146,12 @@ func Run(options Options) error {
 					report(err)
 					continue
 				}
-				if texture == nil || texture.RGBA.Bounds().Size() != frame.Bounds().Size() {
-					if texture != nil {
-						texture.Release()
-					}
-					texture = images.NewImage(frame.Bounds().Dx(), frame.Bounds().Dy())
+				if err := screen.draw(frame, sz.HeightPx, metrics, options.Dark); err != nil {
+					report(err)
+					continue
 				}
-				draw.Draw(texture.RGBA, texture.RGBA.Bounds(), frame, frame.Bounds().Min, draw.Src)
-				ctx.Viewport(0, 0, sz.WidthPx, sz.HeightPx)
-				if options.Dark {
-					ctx.ClearColor(0.07, 0.07, 0.07, 1)
-				} else {
-					ctx.ClearColor(1, 1, 1, 1)
-				}
-				ctx.Clear(gl.COLOR_BUFFER_BIT)
-				texture.Upload()
-				left := geom.Pt(metrics.left * metrics.scale / float64(sz.PixelsPerPt))
-				top := geom.Pt(metrics.top * metrics.scale / float64(sz.PixelsPerPt))
-				right := left + geom.Pt(float64(frame.Bounds().Dx())/float64(sz.PixelsPerPt))
-				bottom := top + geom.Pt(float64(frame.Bounds().Dy())/float64(sz.PixelsPerPt))
-				texture.Draw(sz, geom.Point{X: left, Y: top}, geom.Point{X: right, Y: top}, geom.Point{X: left, Y: bottom}, texture.RGBA.Bounds())
 				a.Publish()
+				report(keyboard.sync(c, nativeKeyboard, a.Send))
 				if !ready {
 					ready = true
 					if options.OnReady != nil {

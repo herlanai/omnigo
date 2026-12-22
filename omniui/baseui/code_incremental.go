@@ -3,6 +3,7 @@ package baseui
 import (
 	"go/scanner"
 	"go/token"
+	"slices"
 	"strings"
 )
 
@@ -86,9 +87,119 @@ func scanCodeLine(line string, before lexicalState, language string) ([]codeRun,
 	return runs, after
 }
 
+// Preserve old mounted views while editing one line. The top table
+// contains one pointer per 512 lines. Each modified page in turn shares
+// immutable 64-line leaves with all prior versions.
+const codeRunPageSize = 512
+const codeRunLeafSize = 64
+
+type codeRunLeaf [codeRunLeafSize][]codeRun
+type codeRunPage [codeRunPageSize / codeRunLeafSize]*codeRunLeaf
+type codeRunPages []*codeRunPage
+
+func (p codeRunPages) row(base [][]codeRun, i int) []codeRun {
+	if len(p) != 0 {
+		if page := p[i/codeRunPageSize]; page != nil {
+			if leaf := page[(i%codeRunPageSize)/codeRunLeafSize]; leaf != nil {
+				return leaf[i%codeRunLeafSize]
+			}
+		}
+	}
+	return base[i]
+}
+func (c *codeEditorCache) row(i int) []codeRun { return c.pages.row(c.rows, i) }
+func (c *codeEditorCache) setRow(i int, runs []codeRun) {
+	if len(c.rows) <= codeRunPageSize {
+		c.rows = slices.Clone(c.rows)
+		c.rows[i] = runs
+		return
+	}
+	if len(c.pages) == 0 {
+		c.pages = make(codeRunPages, (len(c.rows)+codeRunPageSize-1)/codeRunPageSize)
+	} else {
+		c.pages = slices.Clone(c.pages)
+	}
+	index := i / codeRunPageSize
+	page := new(codeRunPage)
+	if old := c.pages[index]; old != nil {
+		*page = *old
+	}
+	group := (i % codeRunPageSize) / codeRunLeafSize
+	leaf := new(codeRunLeaf)
+	if old := page[group]; old != nil {
+		*leaf = *old
+	} else {
+		start := i - i%codeRunLeafSize
+		copy(leaf[:], c.rows[start:])
+	}
+	leaf[i%codeRunLeafSize] = runs
+	page[group] = leaf
+	c.pages[index] = page
+}
+func (c *codeEditorCache) copyRows(out [][]codeRun, first int) {
+	if len(c.pages) == 0 {
+		copy(out, c.rows[first:])
+		return
+	}
+	for i := range out {
+		out[i] = c.row(first + i)
+	}
+}
+func (c *codeEditorCache) fullSource() string {
+	if c.source == "" && c.snapshot.Len() > 0 {
+		return c.snapshot.String()
+	}
+	return c.source
+}
+
+type codeLineChange struct {
+	before           TextSnapshot
+	line, start, end int
+}
+
+// Common typing edits are local to the caret's line. Prove that the rest
+// of the document is unchanged using the exact replaced range, and verify
+// lexical convergence before reusing the suffix. The full path handles
+// missed edits, undo, buffer replacements and changes spanning lines.
+func (old codeEditorCache) patchLine(b *TextBuffer, language string) (codeEditorCache, bool) {
+	snap := b.Snapshot()
+	if !old.valid || old.lineCount != snap.LineCount() || old.language != language ||
+		language == "python" || language == "yaml" {
+		return codeEditorCache{}, false
+	}
+	edit := b.lastEdit
+	if !edit.direct || !old.snapshot.Same(edit.before) {
+		return codeEditorCache{}, false
+	}
+	i := snap.LineOf(edit.start)
+	start, end := snap.LineStart(i), snap.LineEnd(i)
+	oldEnd := old.snapshot.LineEnd(i)
+	if max(end, oldEnd)-start > 64<<10 || edit.end > oldEnd {
+		return codeEditorCache{}, false
+	}
+	before, after := lexNormal, lexNormal
+	if len(old.states) > 0 {
+		if i > 0 {
+			before = old.states[i-1]
+		}
+		after = old.states[i]
+	}
+	runs, state := scanCodeLine(snap.Slice(start, end), before, language)
+	if state != after {
+		return codeEditorCache{}, false
+	}
+	next := old
+	next.source = ""
+	next.change = &codeLineChange{before: old.snapshot, line: i, start: start, end: end}
+	next.lines = nil // split on demand if a subsequent edit spans lines
+	next.first, next.lexed = i, 1
+	next.setRow(i, runs)
+	return next, true
+}
+
 func incrementalCode(old codeEditorCache, text, language string) codeEditorCache {
 	n := strings.Count(text, "\n") + 1
-	next := codeEditorCache{valid: true, language: language, lineCount: n, rows: make([][]codeRun, n)}
+	next := codeEditorCache{valid: true, source: text, language: language, lineCount: n, rows: make([][]codeRun, n)}
 	// Plain text has no lexical state. A single run arena references only the
 	// current document; rebuilding it avoids one clone/allocation per line and
 	// never retains obsolete snapshots through incrementally reused runs.
@@ -107,15 +218,19 @@ func incrementalCode(old codeEditorCache, text, language string) codeEditorCache
 	next.states = make([]lexicalState, n)
 	prefix, suffix := 0, 0
 	if old.valid && old.language == language {
+		if old.lines == nil {
+			old.lines = strings.Split(old.fullSource(), "\n")
+		}
 		for prefix < min(len(lines), len(old.lines)) && lines[prefix] == old.lines[prefix] {
 			prefix++
 		}
 		for suffix < min(len(lines), len(old.lines))-prefix && lines[len(lines)-1-suffix] == old.lines[len(old.lines)-1-suffix] {
 			suffix++
 		}
-		copy(next.rows, old.rows[:prefix])
+		old.copyRows(next.rows[:prefix], 0)
 		copy(next.states, old.states[:prefix])
 	}
+	next.first = prefix
 	state := lexNormal
 	if prefix > 0 {
 		state = next.states[prefix-1]
@@ -128,7 +243,7 @@ func incrementalCode(old codeEditorCache, text, language string) codeEditorCache
 				oldBefore = old.states[oldIndex-1]
 			}
 			if state == oldBefore {
-				copy(next.rows[i:], old.rows[oldIndex:])
+				old.copyRows(next.rows[i:], oldIndex)
 				copy(next.states[i:], old.states[oldIndex:])
 				break
 			}

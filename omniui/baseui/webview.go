@@ -46,6 +46,22 @@ func (s *Surface) SyncNativeViews() {
 		item := s.entries[i]
 		v := item.element.nativeView
 		next[v] = true
+		if host, ok := v.view.(interface {
+			PlaceWithOverlays(bounds, clip Rect, interactive bool, holes []Rect)
+		}); ok && !s.closed && !item.disabled && !item.element.readOnly && item.clip.W > 0 && item.clip.H > 0 {
+			var holes []Rect
+			if len(s.layers) > 0 || len(s.hoverCandidates) > 0 || len(s.frameCandidates.notifications) > 0 {
+				for _, top := range s.entries[i+1:] {
+					if overlay(top.element) {
+						if r := intersect(item.clip, top.clip); r.W > 0 && r.H > 0 {
+							holes = append(holes, r)
+						}
+					}
+				}
+			}
+			host.PlaceWithOverlays(item.bounds, item.clip, s.inScope(item), holes)
+			continue
+		}
 		visible := !s.closed && item.clip.W > 0 && item.clip.H > 0 && s.inScope(item)
 		v.view.Place(item.bounds, intersect(item.bounds, item.clip), visible, !item.disabled && !item.element.readOnly)
 	}

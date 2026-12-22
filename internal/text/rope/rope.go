@@ -167,8 +167,27 @@ func (t Text) Chunks(start, end int, visit func(string) bool) {
 	walk(t.root, 0)
 }
 func (t Text) Slice(start, end int) string {
+	start = max(0, min(start, t.Len()))
+	end = max(start, min(end, t.Len()))
+	// A single chunk is already immutable and at most ChunkBytes long.
+	// For a spanning slice reserve its exact size once. In particular,
+	// exposing the complete document never grows a succession of buffers.
+	var only string
 	var b strings.Builder
-	t.Chunks(start, end, func(s string) bool { b.WriteString(s); return true })
+	t.Chunks(start, end, func(s string) bool {
+		if len(s) == end-start {
+			only = s
+			return false
+		}
+		if b.Len() == 0 {
+			b.Grow(end - start)
+		}
+		b.WriteString(s)
+		return true
+	})
+	if only != "" {
+		return only
+	}
 	return b.String()
 }
 func (t Text) String() string { return t.Slice(0, t.Len()) }
