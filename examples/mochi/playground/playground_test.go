@@ -5,7 +5,7 @@ import (
 	"time"
 
 	ui "github.com/herlanai/omnigo/omniui/baseui"
-	"github.com/herlanai/omnigo/omniui/plugins/bloub"
+	"github.com/herlanai/omnigo/omniui/plugins/mochi"
 )
 
 func TestAvatarLab(t *testing.T) {
@@ -37,7 +37,7 @@ func TestAvatarLab(t *testing.T) {
 			click(id)
 		}
 		o := l.config()
-		if o.Shape != bloub.Cloud || o.Expression != bloub.Happy || o.Mode != bloub.Notify || o.Color != rgb(0xf05265) {
+		if o.Shape != mochi.Cloud || o.Expression != mochi.Happy || o.Mode != mochi.Notify || o.Color != rgb(0xf05265) {
 			t.Fatalf("inspector failed: %+v", o)
 		}
 		click("follow")
@@ -63,7 +63,7 @@ func TestAvatarLab(t *testing.T) {
 			t.Fatal("theme did not switch")
 		}
 		click("reset")
-		if l.shape != bloub.Ghost || l.mode != bloub.Idle || l.size != 228 || l.paused || l.loop {
+		if l.shape != mochi.Ghost || l.mode != mochi.Idle || l.size != 228 || l.paused || l.loop {
 			t.Fatal("reset")
 		}
 		for _, width := range []int{Width, MinWidth} {

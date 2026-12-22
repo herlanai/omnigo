@@ -1,4 +1,4 @@
-package bloub
+package mochi
 
 import (
 	"image"

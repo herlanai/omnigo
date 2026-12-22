@@ -5,7 +5,7 @@ import (
 	"time"
 
 	ui "github.com/herlanai/omnigo/omniui/baseui"
-	"github.com/herlanai/omnigo/omniui/plugins/bloub"
+	"github.com/herlanai/omnigo/omniui/plugins/mochi"
 )
 
 func tile(p *ui.Painter, s ui.SurfaceAppearance, radius float64) {
@@ -29,7 +29,7 @@ func (l *Lab) inspector() *ui.Element {
 		var cells []*ui.Element
 		for col := range 7 {
 			i := line*7 + col
-			shape := bloub.Shape(i)
+			shape := mochi.Shape(i)
 			b := ui.Toggle("shape/"+shapes[i], "", l.shape == shape, func(bool) { l.shape = shape }).Label(shapes[i])
 			b.Grow(1).Height(36).CornerRadius(10).WithSurfacePainter(func(p *ui.Painter, s ui.SurfaceAppearance) bool {
 				tile(p, s, 10)
@@ -37,7 +37,7 @@ func (l *Lab) inspector() *ui.Element {
 				if s.Selected {
 					c = p.Theme().Accent
 				}
-				l.silhouettes[i].Preview(p, s.Bounds, bloub.Flat, bloub.Options{Size: 26, Shape: shape, Color: c}, 0)
+				l.silhouettes[i].Preview(p, s.Bounds, mochi.Flat, mochi.Options{Size: 26, Shape: shape, Color: c}, 0)
 				return true
 			}, false)
 			cells = append(cells, b)
@@ -80,7 +80,7 @@ func (l *Lab) inspector() *ui.Element {
 		caption("color", "Color", fmt.Sprintf("#%06X", colors[l.palette].hex)), ui.Column("swatches", swatches...).Gap(5),
 		ui.Separator("rule2"),
 		ui.Text("expression/title", "Expression").FontWeight(600),
-		ui.Select("expression", "Expression", &l.expression, choices, func(string) { l.mode, l.loop = bloub.Idle, false }),
+		ui.Select("expression", "Expression", &l.expression, choices, func(string) { l.mode, l.loop = mochi.Idle, false }),
 	).Width(334).Height(384).Gap(11)
 }
 
@@ -89,14 +89,14 @@ func (l *Lab) animations() *ui.Element {
 	o := l.config()
 	o.Size, o.Cycle = 53, nil
 	for i, name := range modes {
-		mode := bloub.Mode(i)
+		mode := mochi.Mode(i)
 		b := ui.Toggle("mode/"+name, "", !l.loop && mode == l.mode, func(bool) { l.loop, l.mode = false, mode }).Label(name)
 		b.Grow(1).Height(83).FontSize(13).FontWeight(500).CornerRadius(12).WithSurfacePainter(func(p *ui.Painter, s ui.SurfaceAppearance) bool {
 			tile(p, s, 12)
 			r := s.Bounds
 			sample := o
 			sample.Mode = mode
-			l.poses[i].Preview(p, ui.Rect{X: r.X, Y: r.Y + 4, W: r.W, H: 53}, bloub.Flat, sample, 80*time.Millisecond)
+			l.poses[i].Preview(p, ui.Rect{X: r.X, Y: r.Y + 4, W: r.W, H: 53}, mochi.Flat, sample, 80*time.Millisecond)
 			p.CenteredText(ui.Rect{X: r.X, Y: r.Y + 55, W: r.W, H: 21}, name, p.Theme().Text)
 			return true
 		}, false)

@@ -1,4 +1,4 @@
-package bloub
+package mochi
 
 import (
 	"bytes"
@@ -93,7 +93,7 @@ func TestCycleSnapshotsAndStillFrames(t *testing.T) {
 	var state State
 	cycle := []Step{{Wink, time.Second}, {Thinking, 2 * time.Second}}
 	o := Options{Cycle: cycle}
-	check(t, s.Mount(BloubBot("bot", "Assistant", &state, o)))
+	check(t, s.Mount(FlatBot("bot", "Assistant", &state, o)))
 	cycle[1].Mode = Notify
 	check(t, s.Advance(0))
 	wink := paint(t, s, 1)
@@ -107,14 +107,14 @@ func TestCycleSnapshotsAndStillFrames(t *testing.T) {
 		t.Fatal("cycle did not wrap")
 	}
 	freeze := time.Duration(0)
-	check(t, s.Mount(BloubBot("bot", "Assistant", &state, Options{Mode: Thinking, FrozenAt: &freeze, Follow: true})))
+	check(t, s.Mount(FlatBot("bot", "Assistant", &state, Options{Mode: Thinking, FrozenAt: &freeze, Follow: true})))
 	freeze = time.Second
 	check(t, s.Advance(11*time.Second))
 	check(t, s.Pointer(ui.PointerEvent{Kind: "move", X: 20, Y: 20}))
 	if s.NeedsAnimation() || !bytes.Equal(thinking.Pix, paint(t, s, 1).Pix) || state.elapsed != 3*time.Second {
 		t.Fatal("frozen pose mutated or changed live position")
 	}
-	check(t, s.Mount(BloubBot("bot", "Assistant", &state, Options{Mode: Wink})))
+	check(t, s.Mount(FlatBot("bot", "Assistant", &state, Options{Mode: Wink})))
 	if !bytes.Equal(wink.Pix, paint(t, s, 1).Pix) {
 		t.Fatal("gesture failed to restart")
 	}
@@ -126,7 +126,7 @@ func TestPointerFollowAndReducedMotion(t *testing.T) {
 	o := Options{Size: 84, Follow: true, Expression: Curious}
 	clicked := false
 	view := func() *ui.Element {
-		return ui.Column("root", BloubBot("face", "Assistant", &state, o), ui.Button("button", "Send", func() { clicked = true })).Gap(0)
+		return ui.Column("root", FlatBot("face", "Assistant", &state, o), ui.Button("button", "Send", func() { clicked = true })).Gap(0)
 	}
 	check(t, s.Mount(view()))
 	original := paint(t, s, 1.25)
@@ -185,7 +185,7 @@ func TestBodyBoundsAndFur(t *testing.T) {
 		var a, b State
 		for mode := Idle; mode <= Burst; mode++ {
 			o := Options{Size: 28, Shape: Cloud, Mode: mode}
-			check(t, s.Mount(ui.Row("both", BloubBot("one", "First", &a, o), PlushBot("two", "Second", &b, o)).Gap(0)))
+			check(t, s.Mount(ui.Row("both", FlatBot("one", "First", &a, o), PlushBot("two", "Second", &b, o)).Gap(0)))
 			img := paint(t, s, scale)
 			if img.RGBAAt(int(60*scale), int(12*scale)) != img.RGBAAt(0, 0) {
 				t.Fatalf("escaped clip mode %d", mode)
@@ -201,7 +201,7 @@ func TestInvalidOptions(t *testing.T) {
 					t.Errorf("accepted invalid options %+v", o)
 				}
 			}()
-			BloubBot("bot", "", new(State), o)
+			FlatBot("bot", "", new(State), o)
 		}()
 	}
 }

@@ -9,7 +9,7 @@ import (
 
 	ui "github.com/herlanai/omnigo/omniui/baseui"
 	"github.com/herlanai/omnigo/omniui/icon/lucide"
-	"github.com/herlanai/omnigo/omniui/plugins/bloub"
+	"github.com/herlanai/omnigo/omniui/plugins/mochi"
 )
 
 const (
@@ -36,15 +36,15 @@ func rgb(n uint32) color.NRGBA {
 
 type Lab struct {
 	Dark                 bool
-	shape                bloub.Shape
+	shape                mochi.Shape
 	expression           ui.SelectState
 	palette              int
 	size                 float64
-	mode                 bloub.Mode
+	mode                 mochi.Mode
 	follow, paused, loop bool
-	flat, plush, mark    bloub.State
-	silhouettes          [len(shapes)]bloub.State
-	poses                [len(modes)]bloub.State
+	flat, plush, mark    mochi.State
+	silhouettes          [len(shapes)]mochi.State
+	poses                [len(modes)]mochi.State
 	scroll               ui.ScrollState
 	applied              ui.Theme
 }
@@ -55,16 +55,16 @@ func New(dark bool) *Lab {
 	return l
 }
 func (l *Lab) reset() {
-	l.shape, l.palette, l.size = bloub.Ghost, 0, 228
-	l.mode, l.follow, l.paused, l.loop = bloub.Idle, true, false, false
+	l.shape, l.palette, l.size = mochi.Ghost, 0, 228
+	l.mode, l.follow, l.paused, l.loop = mochi.Idle, true, false, false
 	l.expression = ui.SelectState{Value: "Curious"}
-	l.flat, l.plush = bloub.State{}, bloub.State{}
+	l.flat, l.plush = mochi.State{}, mochi.State{}
 }
 func (l *Lab) shuffle() {
-	l.shape = bloub.Shape((int(l.shape) + 1 + rand.IntN(len(shapes)-1)) % len(shapes))
+	l.shape = mochi.Shape((int(l.shape) + 1 + rand.IntN(len(shapes)-1)) % len(shapes))
 	l.palette = (l.palette + 1 + rand.IntN(len(colors)-1)) % len(colors)
 	l.expression.Value = expressions[rand.IntN(len(expressions))]
-	l.mode, l.loop = bloub.Idle, false
+	l.mode, l.loop = mochi.Idle, false
 }
 
 func (l *Lab) Theme() ui.Theme {
@@ -103,16 +103,16 @@ func panel(id string, children ...*ui.Element) *ui.Element {
 	})
 }
 
-func (l *Lab) config() bloub.Options {
-	o := bloub.Options{Size: l.size, Shape: l.shape, Color: rgb(colors[l.palette].hex), Follow: l.follow, Paused: l.paused, Mode: l.mode}
+func (l *Lab) config() mochi.Options {
+	o := mochi.Options{Size: l.size, Shape: l.shape, Color: rgb(colors[l.palette].hex), Follow: l.follow, Paused: l.paused, Mode: l.mode}
 	for i, name := range expressions {
 		if l.expression.Value == name {
-			o.Expression = bloub.Expression(i)
+			o.Expression = mochi.Expression(i)
 		}
 	}
 	if l.loop {
 		for i := range modes {
-			o.Cycle = append(o.Cycle, bloub.Step{Mode: bloub.Mode(i), Duration: 2200 * time.Millisecond})
+			o.Cycle = append(o.Cycle, mochi.Step{Mode: mochi.Mode(i), Duration: 2200 * time.Millisecond})
 		}
 	}
 	return o
@@ -124,7 +124,7 @@ func (l *Lab) header() *ui.Element {
 	}
 	return row("header",
 		ui.Canvas("brand", "", func(p *ui.Painter, r ui.Rect) {
-			l.mark.Preview(p, r, bloub.Flat, bloub.Options{Expression: bloub.Curious}, 0)
+			l.mark.Preview(p, r, mochi.Flat, mochi.Options{Expression: mochi.Curious}, 0)
 		}).Width(38).Height(38),
 		ui.Text("heading", "Avatar Lab").FontWeight(700).FontSize(24).Grow(1),
 		ui.MenuButton("shuffle", "Shuffle", lucide.Must("shuffle"), l.shuffle).Variant(ui.Outline).Width(112),
@@ -139,8 +139,8 @@ func (l *Lab) previews() *ui.Element {
 	if l.loop {
 		name = shapes[l.shape] + " · Loop"
 	}
-	flat := bloub.BloubBot("flat", "Flat "+name, &l.flat, o)
-	plush := bloub.PlushBot("plush", "Plush "+name, &l.plush, o)
+	flat := mochi.FlatBot("flat", "Flat "+name, &l.flat, o)
+	plush := mochi.PlushBot("plush", "Plush "+name, &l.plush, o)
 	for i, e := range []*ui.Element{flat, plush} {
 		e.Width(0).Height(302).Grow(1).FontWeight(600).WithSurfacePainter(stage(i == 1), false)
 	}

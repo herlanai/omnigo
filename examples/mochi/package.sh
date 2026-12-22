@@ -7,12 +7,12 @@ test "$(go env GOHOSTARCH)" = arm64
 export CGO_ENABLED=0 GOOS=darwin GOARCH=arm64
 out="$PWD/build/avatar-lab"
 app="$out/Avatar Lab.app"
-assets="$PWD/examples/bloub/assets"
+assets="$PWD/examples/mochi/assets"
 resources="$app/Contents/Resources"
 licenses="$resources/licenses"
 mkdir -p "$app/Contents/MacOS" "$licenses"
 go run ./examples/studio/cmd/appicon -source "$assets/app-icon.svg" -out "$resources/AppIcon.icns" -preview "$assets/app-icon.png"
-go build -trimpath -ldflags '-s -w' -o "$app/Contents/MacOS/avatar-lab" ./examples/bloub
+go build -trimpath -ldflags '-s -w' -o "$app/Contents/MacOS/avatar-lab" ./examples/mochi
 cat > "$app/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -28,7 +28,7 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
 PLIST
-go list -deps -f '{{with .Module}}{{.Path}}|{{.Dir}}{{end}}' ./examples/bloub | sort -u > "$out/modules.txt"
+go list -deps -f '{{with .Module}}{{.Path}}|{{.Dir}}{{end}}' ./examples/mochi | sort -u > "$out/modules.txt"
 while IFS='|' read -r name dir; do
   test -n "$name" || continue
   label=$(printf '%s' "$name" | tr / _)

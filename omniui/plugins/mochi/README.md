@@ -1,4 +1,4 @@
-# Bloub 动态头像
+# Mochi 动态头像
 
 参考 [Bloub Playground](https://bloub.meowsora.com/) 和[上游头像接口](https://github.com/meowsora/bloub/blob/main/docs/avatars.md)，为 OmniUI 提供两个可选 Go 控件。图形、眼睛和毛绒纤维都在本地绘制，不需要 React、浏览器、外部贴图或网络。没有引入上游实现和角色素材。
 
@@ -7,26 +7,26 @@ import (
     "image/color"
 
     ui "github.com/herlanai/omnigo/omniui/baseui"
-    "github.com/herlanai/omnigo/omniui/plugins/bloub"
+    "github.com/herlanai/omnigo/omniui/plugins/mochi"
 )
 
 func avatars() func() *ui.Element {
-    var flat, plush bloub.State
+    var flat, plush mochi.State
     thinking := false
     return func() *ui.Element {
-        o := bloub.Options{
-            Size: 112, Shape: bloub.Cloud, Expression: bloub.Curious,
+        o := mochi.Options{
+            Size: 112, Shape: mochi.Cloud, Expression: mochi.Curious,
             Color: color.NRGBA{R: 125, G: 87, B: 238, A: 255},
             Follow: true,
         }
         label := "Assistant"
         if thinking {
-            o.Mode, label = bloub.Thinking, "Assistant is thinking"
+            o.Mode, label = mochi.Thinking, "Assistant is thinking"
         }
         return ui.Column("chat",
             ui.Row("faces",
-                bloub.BloubBot("flat", label, &flat, o),
-                bloub.PlushBot("plush", label, &plush, o)),
+                mochi.FlatBot("flat", label, &flat, o),
+                mochi.PlushBot("plush", label, &plush, o)),
             ui.Switch("busy", "Thinking", thinking, func(v bool) { thinking = v }),
         )
     }
@@ -51,27 +51,27 @@ func avatars() func() *ui.Element {
 ## 播放与生命周期
 
 ```go
-o.Cycle = []bloub.Step{
-    {Mode: bloub.Idle, Duration: 3 * time.Second},
-    {Mode: bloub.Thinking, Duration: 2 * time.Second},
-    {Mode: bloub.Wink, Duration: time.Second},
+o.Cycle = []mochi.Step{
+    {Mode: mochi.Idle, Duration: 3 * time.Second},
+    {Mode: mochi.Thinking, Duration: 2 * time.Second},
+    {Mode: mochi.Wink, Duration: time.Second},
 }
 ```
 
 - 非空 `Cycle` 循环播放，每段时长必须为正。切换动作或更换序列从头开始。同一配置重建不会重置进度。
 - `Paused` 暂停时钟和视线。将 `FrozenAt` 设为某个 `time.Duration` 的指针，可在指定时间采样静止图，传零时长可取首帧。设回 `nil` 继续原时钟。
-- 自定义按钮内可使用 `state.Preview(p, bounds, bloub.Plush, o, 150*time.Millisecond)` 绘制定格图。它使用显式时间，不改变动画进度。
+- 自定义按钮内可使用 `state.Preview(p, bounds, mochi.Plush, o, 150*time.Millisecond)` 绘制定格图。它使用显式时间，不改变动画进度。
 - 由 `Surface.Advance` 驱动，无独立 goroutine、定时器或全局缓存。隐藏、禁用、只读、窗口挂起和卸载时不再请求帧。开启 `Theme.ReduceMotion` 时使用静态姿态。单个状态最多缓存一张 768×768 的身体位图，超出后按布局缩放。改变颜色、轮廓或像素尺寸会重建纹理。
 
 ## 试用
 
-在 Studio 的插件列表打开 **Bloub · 动态头像**，或在仓库根目录运行以下命令。
+在 Studio 的插件列表打开 **Mochi · 动态头像**，或在仓库根目录运行以下命令。
 
 ```sh
-CGO_ENABLED=0 go run ./examples/bloub
-CGO_ENABLED=0 go run ./examples/bloub -png build/avatar-lab/frames
-CGO_ENABLED=0 go test ./omniui/plugins/bloub ./examples/bloub/...
-sh examples/bloub/package.sh
+CGO_ENABLED=0 go run ./examples/mochi
+CGO_ENABLED=0 go run ./examples/mochi -png build/avatar-lab/frames
+CGO_ENABLED=0 go test ./omniui/plugins/mochi ./examples/mochi/...
+sh examples/mochi/package.sh
 ```
 
 最后一条命令在 macOS arm64 上生成本机签名的 Avatar Lab 和 DMG。演示提供 12 种颜色，调用方可直接传自定义颜色。当前实现未包含上游具名角色、WebGL 变形转场、全部粒子状态及时间轴编辑。

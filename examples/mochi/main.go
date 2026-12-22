@@ -1,4 +1,4 @@
-// Command bloub opens Avatar Lab or writes reproducible preview frames.
+// Command mochi opens Avatar Lab or writes reproducible preview frames.
 package main
 
 import (
@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/herlanai/omnigo"
-	"github.com/herlanai/omnigo/examples/bloub/playground"
+	"github.com/herlanai/omnigo/examples/mochi/playground"
 	ui "github.com/herlanai/omnigo/omniui/baseui"
 )
 

@@ -2,12 +2,12 @@
   {
     "description": "并排试用扁平与毛绒动态头像，切换造型、配色、表情和动画，体验指针跟随和循环播放。",
     "group": "plugins",
-    "id": "plugin/bloub",
-    "implementation": "omniui/plugins/bloub",
+    "id": "plugin/mochi",
+    "implementation": "omniui/plugins/mochi",
     "kind": "plugin",
     "status": "partial",
     "symbol": "PlushBot",
-    "title": "Bloub · 动态头像"
+    "title": "Mochi · 动态头像"
   },
   {
     "description": "编辑视频、字幕和音效，生成四轨配乐，预览 GPU 合成并导出 PNG、WAV 和 MP4。视频编码需 FFmpeg。",

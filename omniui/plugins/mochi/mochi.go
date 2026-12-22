@@ -1,6 +1,6 @@
-// Package bloub provides optional, animated Go avatars for OmniUI.
+// Package mochi provides optional, animated Go avatars for OmniUI.
 // All artwork, including the fibres of a plush body, is generated locally.
-package bloub
+package mochi
 
 import (
 	"image"
@@ -106,8 +106,8 @@ type State struct {
 	key                  bodyKey
 }
 
-// BloubBot shows a flat avatar. The supplied label is its accessible name.
-func BloubBot(id, label string, s *State, o Options) *ui.Element {
+// FlatBot shows a flat avatar. The supplied label is its accessible name.
+func FlatBot(id, label string, s *State, o Options) *ui.Element {
 	return bot(id, label, s, Flat, o)
 }
 
@@ -118,12 +118,12 @@ func PlushBot(id, label string, s *State, o Options) *ui.Element {
 
 func (o Options) validate() time.Duration {
 	if math.IsNaN(o.Size) || o.Size < 0 || o.Size > 1024 || o.Shape > Octopus || o.Expression > Sleepy || o.Mode > Burst {
-		panic("bloub: invalid avatar options")
+		panic("mochi: invalid avatar options")
 	}
 	var total time.Duration
 	for _, step := range o.Cycle {
 		if step.Mode > Burst || step.Duration <= 0 || step.Duration > math.MaxInt64-total {
-			panic("bloub: invalid animation cycle")
+			panic("mochi: invalid animation cycle")
 		}
 		total += step.Duration
 	}
@@ -145,7 +145,7 @@ func (o Options) pose(at, total time.Duration) (Mode, float64) {
 
 func bot(id, label string, s *State, style Style, o Options) *ui.Element {
 	if s == nil {
-		panic("bloub: nil avatar state")
+		panic("mochi: nil avatar state")
 	}
 	if o.Size == 0 {
 		o.Size = 96
@@ -217,7 +217,7 @@ func bot(id, label string, s *State, style Style, o Options) *ui.Element {
 // selection button. The rectangle sets the size. It never advances playback.
 func (s *State) Preview(p *ui.Painter, r ui.Rect, style Style, o Options, at time.Duration) {
 	if style > Plush {
-		panic("bloub: invalid style")
+		panic("mochi: invalid style")
 	}
 	mode, sec := o.pose(max(0, at), o.validate())
 	s.draw(p, r, style, o, mode, sec, 0, 0)
