@@ -88,3 +88,25 @@ jobs:
           name: starter-${{ matrix.template }}-darwin-arm64
           path: ${{ runner.temp }}/starter/releases/0.1.0
           if-no-files-found: error
+      - name: Replay, package and validate the standalone game
+        if: matrix.template == 'go'
+        shell: bash
+        run: |
+          set -euo pipefail
+          CGO_ENABLED=0 go build -o "$RUNNER_TEMP/gameexport" ./tools/cmd/gameexport
+          config=examples/marbledrop/export.json
+          "$RUNNER_TEMP/gameexport" -config "$config" -review examples/marbledrop/review.json -out build/game-review
+          "$RUNNER_TEMP/gameexport" -config "$config" -out build/game-release
+          test -s build/game-release/build.json
+          ditto 'build/game-release/Marble Drop.app' "$RUNNER_TEMP/Marble Drop.app"
+          cd "$RUNNER_TEMP"
+          codesign --verify --strict 'Marble Drop.app'
+          'Marble Drop.app/Contents/MacOS/app' --validate
+      - uses: actions/upload-artifact@v4
+        if: matrix.template == 'go'
+        with:
+          name: game-review-darwin-arm64
+          path: |
+            build/game-review
+            build/game-release/build.json
+          if-no-files-found: error

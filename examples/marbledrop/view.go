@@ -2,7 +2,7 @@ package marbledrop
 
 import (
 	"fmt"
-	"image/color"
+	"image"
 	"math"
 	"time"
 
@@ -17,6 +17,7 @@ type Board struct {
 	level   *level
 	editor  gameui.PlacementEditor
 	active  *run
+	sky     *image.NRGBA
 	data    *ui.TextBuffer
 	message string
 	editing bool
@@ -54,67 +55,6 @@ func (b *Board) hit(n game.Placement, p game.Point) bool {
 		return math.Hypot(x, y) <= d.Radius+.12
 	}
 	return math.Abs(x*cos+y*sin) <= d.Half.X+.08 && math.Abs(y*cos-x*sin) <= d.Half.Y+.12
-}
-func (b *Board) draw(p *ui.Painter, r ui.Rect, nodes []game.Placement, selected int) {
-	if r.W <= 0 || r.H <= 0 {
-		return
-	}
-	k := r.W / size.X
-	p = p.Clipped(r)
-	col := func(v uint32) color.NRGBA {
-		return color.NRGBA{R: uint8(v >> 16), G: uint8(v >> 8), B: uint8(v), A: 255}
-	}
-	disk := func(x, y, rad float64, v uint32) {
-		p.Fill(ui.Rect{X: x - rad, Y: y - rad, W: rad * 2, H: rad * 2}, col(v), rad)
-	}
-	p.Fill(r, col(0x101c32), 12)
-	for i := 1; i < 16; i++ {
-		for j := 1; j < 8; j++ {
-			disk(r.X+float64(i)*k, r.Y+float64(j)*k, 1.25, 0x344664)
-		}
-	}
-	for i, n := range nodes {
-		d := b.level.Resources[n.Resource].Shapes[0]
-		if b.active != nil {
-			body := b.active.world.Body(n.ID)
-			pos := body.GetPosition()
-			n.Offset, n.Angle = game.Point{X: pos.X, Y: pos.Y}, body.GetAngle()
-		}
-		x, y := r.X+n.Offset.X*k, r.Y+n.Offset.Y*k
-		sn, cs := math.Sincos(n.Angle)
-		if d.Radius > 0 {
-			a := d.Radius * k
-			if n.ID == "ball" {
-				disk(x, y, a, 0xff9b37)
-				disk(x-a*.24, y-a*.28, a*.52, 0xffcf60)
-				disk(x+a*.62*cs, y+a*.62*sn, a*.18, 0xfff2bf)
-			} else {
-				disk(x, y, a, 0x6886b4)
-				disk(x, y, a*.52, 0x293c5c)
-			}
-			if i == selected {
-				p.Stroke(ui.Rect{X: x - a - 3, Y: y - a - 3, W: 2*a + 6, H: 2*a + 6}, col(0xffffff), a+3, 1)
-			}
-		} else {
-			dx, dy := cs*k*d.Half.X, sn*k*d.Half.X
-			thickness := 2 * k * d.Half.Y
-			if d.Sensor {
-				p.Line(x-dx, y-dy, x+dx, y+dy, thickness, col(0x4ae2bd))
-				for _, side := range []float64{-1, 1} {
-					a, c := x+side*dx, y+side*dy
-					p.Line(a, c, a+.4*k*sn, c-.4*k*cs, 3, col(0x4ae2bd))
-				}
-			} else {
-				p.Line(x-dx, y-dy, x+dx, y+dy, thickness+4, col(0x405888))
-				p.Line(x-dx, y-dy, x+dx, y+dy, thickness, col(0x9fbaff))
-			}
-			if i == selected {
-				for _, side := range []float64{-1, 1} {
-					disk(x+side*dx, y+side*dy, 5, 0xffffff)
-				}
-			}
-		}
-	}
 }
 
 func (b *Board) start() {
@@ -160,12 +100,11 @@ func (b *Board) View() *ui.Element {
 				a.done = err.Error()
 			}
 		}
-		box := gameui.FitWorld(r, size)
-		b.draw(p, box, b.level.Nodes, -1)
-		if a := b.active; a != nil && a.done != "" {
-			p.Text(box.X+16, box.Y+26, a.done, color.NRGBA{R: 255, G: 255, B: 255, A: 255})
-		}
-	}).Height(324).Animate(b.active != nil && b.active.done == "")
+		b.draw(p, gameui.FitWorld(r, size), b.level.Nodes, -1)
+	}).Height(324).AnimateWhile(func() bool { return b.active != nil && b.active.done == "" })
+	if b.active != nil && b.active.done != "" {
+		stage.Description(b.active.done)
+	}
 	if b.editing {
 		return ui.Column("studio/preview", ui.Row("preview/actions", ui.Button("scene/stop", "返回编辑", func() { b.active = nil }), ui.Button("scene/replay", "重新试玩", b.start)).Gap(8), stage).Gap(12)
 	}
@@ -173,10 +112,20 @@ func (b *Board) View() *ui.Element {
 	angle := int(math.Round(n.Angle * 180 / math.Pi))
 	turn := func(delta float64) { b.active = nil; n.Angle += delta * math.Pi / 36 }
 	return ui.Column("player",
-		ui.Heading("title", "Marble Drop", 1),
-		ui.Text("instructions", "调整轨道，让金色弹珠落入绿色接收槽。"),
-		stage, ui.Row("actions", ui.Button("less", "−5°", func() { turn(-1) }).Disabled(angle <= -45),
-			ui.Text("angle", fmt.Sprintf("轨道   %d°", angle)), ui.Button("more", "+5°", func() { turn(1) }).Disabled(angle >= 45),
-			ui.Button("launch", "释放弹珠", b.start), ui.Button("reset", "收回", func() { b.active = nil })).Gap(12),
-		ui.Text("message", b.message)).Gap(12).Padding(20)
+		ui.Row("header",
+			ui.Canvas("mark", "弹珠", drawMark).Width(42).Height(42),
+			ui.Heading("title", "Marble Drop", 1).FontWeight(700).Height(42).Grow(1),
+			ui.Text("instructions", "调整轨道，让金色弹珠落入绿色接收槽。").Height(42).Muted(true),
+		).Gap(12),
+		stage.Height(360),
+		ui.Row("actions",
+			ui.Text("angle", fmt.Sprintf("轨道    %d°", angle)).FontWeight(600).Width(88).Height(40),
+			ui.Button("less", "−5°", func() { turn(-1) }).Variant(ui.Outline).Size(ui.ControlLarge).Disabled(angle <= -45),
+			ui.Button("more", "+5°", func() { turn(1) }).Variant(ui.Outline).Size(ui.ControlLarge).Disabled(angle >= 45),
+			ui.Text("message", b.message).Height(40).Grow(1),
+			ui.Button("reset", "收回", func() { b.active = nil }).Variant(ui.Ghost).Size(ui.ControlLarge),
+			ui.Button("launch", "释放弹珠", b.start).Size(ui.ControlLarge).Width(132).Variant(ui.Outline).
+				TextColor(rgb(0x332008)).WithSurfacePainter(launchButton, false),
+		).Gap(12),
+	).Gap(22).Padding(20)
 }

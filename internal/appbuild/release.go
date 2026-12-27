@@ -20,6 +20,11 @@ type PackageOptions struct {
 	Sign          string
 	NotaryProfile string
 	WindowsCert   string
+	// Optional local checks cannot be requested by a project file. VerifyBinary
+	// runs on the exact build to be packaged. BeforePublish can add reports to
+	// the staged release after packaging and before the atomic rename.
+	VerifyBinary  func(binary string) error
+	BeforePublish func(release string) error
 }
 
 func (o PackageOptions) validate(target string) error {
@@ -104,6 +109,11 @@ func packageProject(ctx context.Context, dir string, c Config, opts PackageOptio
 	if err != nil {
 		return "", err
 	}
+	if opts.VerifyBinary != nil {
+		if err := opts.VerifyBinary(binary); err != nil {
+			return "", fmt.Errorf("appbuild: verify binary: %w", err)
+		}
+	}
 	switch c.GOOS {
 	case "darwin":
 		err = packageApplicationMac(ctx, dir, stage, release, binary, c, opts, output)
@@ -114,6 +124,11 @@ func packageProject(ctx context.Context, dir string, c Config, opts PackageOptio
 	}
 	if err != nil {
 		return "", fmt.Errorf("appbuild: packaging %s/%s: %w", c.GOOS, c.GOARCH, err)
+	}
+	if opts.BeforePublish != nil {
+		if err := opts.BeforePublish(release); err != nil {
+			return "", fmt.Errorf("appbuild: finalize release: %w", err)
+		}
 	}
 	if err = ctx.Err(); err != nil {
 		return "", err

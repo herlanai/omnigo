@@ -11,11 +11,37 @@
 | `omniui/plugins/game` | 固定步长、暂停、场景树、逐节点更新、2D 摄像机、射线与矩形扫掠、角色滑动、触发区、瓦片寻路、图集动画 |
 | `omniui/plugins/game/scene3d` | 索引网格、实例变换、3D 包围盒、透视相机、屏幕投影、射线拾取、裁剪、深度缓冲和 CPU 三角形绘制 |
 | [game/ui](ui) | 包名 gameui，模型查看器、虚拟摇杆、图集精灵、HUD、场景和地图编辑器 |
+| [game/review](review) | 包名 gamereview，固定时钟回放、明暗双主题截图、游戏状态与 PNG 摘要校验 |
 | [game/gpu](gpu) | 包名 gamegpu，可选 Metal 渲染器 |
 | [game/audio](audio) | 包名 gameaudio，PCM 混音、声像定位和 macOS 设备播放 |
 | [game/scene3d/gltf](scene3d/gltf) | 包名 gltf，静态 glTF 和 GLB 导入 |
 
-### 导入路径迁移
+## 快速试玩与验收
+
+从仓库根目录启动 Marble Drop，或用脚本验证一次通关。后台监听可在 `-play` 后加 `-watch` 开启。脚本输出需要一个新目录。自有项目接入、热重载和打包见[导出指南](../../../docs/game-export.md)。
+
+```sh
+go run ./tools/cmd/gameexport -config examples/marbledrop/export.json -play
+go run ./tools/cmd/gameexport -config examples/marbledrop/export.json \
+  -review examples/marbledrop/review.json -out build/marble-review
+```
+
+## 3D 几何与画质
+
+[圆柱、圆锥与圆环](scene3d/primitives.go)均以原点为中心、Y 轴向上。用 `Cylinder(radius, height, segments, tint)` 或 `Cone(radius, height, segments, tint)` 创建带底面的网格。水平圆环 `Torus(radius, tube, segments, sides, tint)` 的 radius 是中心线半径，tube 是圆管截面半径。两种分段数各为 3–4096，圆环最多 50 万个顶点。初始化时创建一次网格，实例通过 Transform 调整位置与缩放。
+
+用 `camera.ScreenRay(x, y, width, height)` 得到从眼睛出发的射线。随后调用 `ray.AtY(0)` 得到地面交点，可用于点击移动。平行或交点在射线背后时返回 false。射线求交本身不限制在相机的近远裁剪面内。
+
+CPU 路径默认使用 `WorldRenderer.Render`。静帧、低分辨率画布和斜边较多的场景可调用相同签名的 `RenderSupersampled`。它在每个输出像素上采样 2×2 次，逐样本计算深度、天空和雾，按预乘透明度合并后再做泛光。输出每边最多 1024 像素，Stats.Pixels 统计通过深度测试的样本写入次数。两个入口都复用图像缓冲，保留截图时请复制。
+
+Apple M5、macOS arm64、Go 1.26.6，预热后测量。720p 泛光对同一伪随机像素序列做五轮，每轮 20 次，包含重置图像的复制。原版中位耗时 15.38 ms，改为只保留五行后为 5.86 ms，临时缓冲从 3,686,400 字节降到 25,600 字节。[回归测试](scene3d/bloom_test.go)逐像素比对旧算法。640×360 单三角形加雾和泛光，三轮各 50 次，中位耗时从普通采样的 1.83 ms 增至超采样的 3.56 ms。两种模式在此基准预热后均为零堆分配。这些数字不含窗口合成或呈现。
+
+```sh
+CGO_ENABLED=0 go test ./omniui/plugins/game/scene3d -run '^$' -bench Bloom720p -benchtime=20x -count=5
+CGO_ENABLED=0 go test ./omniui/plugins/game/scene3d -run '^$' -bench WorldQuality -benchtime=50x -count=3
+```
+
+## 导入路径迁移
 
 以下路径均相对于 `github.com/herlanai/omnigo/omniui/plugins/`。原有的 `game` 包保持不变。旧的四个同级目录已移入 game，外部项目需要更新导入路径。Go 包名与调用方式不变。
 

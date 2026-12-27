@@ -1,0 +1,9 @@
+{
+  "Steps": [
+    {"Capture": "start"},
+    {"Click": "more"},
+    {"Click": "launch"},
+    {"Frames": 90, "Capture": "roll"},
+    {"Frames": 110, "Expect": {"ID": "play/field", "Description": "命中！"}, "Capture": "finish"}
+  ]
+}

@@ -33,7 +33,7 @@ OmniGo 是一个正在积极开发的 Go 桌面应用框架。通过声明式配
 
 [窗口状态、异步任务与测试](docs/window-state.md) · [类型化信号和派生值缓存](omniui/state) · [无窗口交互测试](apptest/window_test.go)
 
-[2D 与 3D 游戏运行时](omniui/plugins/game) · [游戏控件与 glTF 模型加载](omniui/plugins/game/ui) · [Game Lab 与关卡编辑器](docs/game-lab.md) · [Metal 游戏渲染与性能基准](omniui/plugins/game/gpu)
+[2D 与 3D 游戏运行时](omniui/plugins/game) · [游戏控件与 glTF 模型加载](omniui/plugins/game/ui) · [Game Lab 与关卡编辑器](docs/game-lab.md) · [试玩、热重载、回放验收与导出](docs/game-export.md) · [Metal 游戏渲染与性能基准](omniui/plugins/game/gpu)
 
 <a id="quick-start"></a>
 

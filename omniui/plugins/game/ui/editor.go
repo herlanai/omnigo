@@ -206,11 +206,10 @@ func (e *SceneEditor) View(id string) *ui.Element {
 			return
 		}
 		tr := &e.World.Objects[e.Selected].Transform
-		t := (tr.Origin.Y - ray.Origin.Y) / ray.Direction.Y
-		if t < 0 {
+		point, ok := ray.AtY(tr.Origin.Y)
+		if !ok {
 			return
 		}
-		point := ray.Origin.Add(ray.Direction.Scale(t))
 		if ev.Kind == "down" {
 			e.dragging = true
 			e.start = point

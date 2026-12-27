@@ -3,17 +3,12 @@
 package main
 
 import (
-	"bytes"
-	"encoding/binary"
 	"flag"
-	"image"
-	"image/png"
 	"log"
 	"os"
 	"path/filepath"
 
-	"github.com/srwiley/oksvg"
-	"github.com/srwiley/rasterx"
+	"github.com/herlanai/omnigo/internal/appicon"
 )
 
 func main() {
@@ -25,34 +20,14 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	var payload bytes.Buffer
-	for _, entry := range []struct {
-		tag  string
-		size int
-	}{{"icp4", 16}, {"icp5", 32}, {"icp6", 64}, {"ic07", 128}, {"ic08", 256}, {"ic09", 512}, {"ic10", 1024}, {"ic11", 32}, {"ic12", 64}, {"ic13", 256}, {"ic14", 512}} {
-		svg, err := oksvg.ReadIconStream(bytes.NewReader(data), oksvg.StrictErrorMode)
-		if err != nil {
-			log.Fatal(err)
-		}
-		img := image.NewRGBA(image.Rect(0, 0, entry.size, entry.size))
-		svg.SetTarget(0, 0, float64(entry.size), float64(entry.size))
-		svg.Draw(rasterx.NewDasher(entry.size, entry.size, rasterx.NewScannerGV(entry.size, entry.size, img, img.Bounds())), 1)
-		var encoded bytes.Buffer
-		if err := png.Encode(&encoded, img); err != nil {
-			log.Fatal(err)
-		}
-		payload.WriteString(entry.tag)
-		_ = binary.Write(&payload, binary.BigEndian, uint32(encoded.Len()+8))
-		payload.Write(encoded.Bytes())
-		if entry.size == 1024 && *preview != "" {
-			write(*preview, encoded.Bytes())
-		}
+	icns, png, err := appicon.Render(data)
+	if err != nil {
+		log.Fatal(err)
 	}
-	var result bytes.Buffer
-	result.WriteString("icns")
-	_ = binary.Write(&result, binary.BigEndian, uint32(payload.Len()+8))
-	result.Write(payload.Bytes())
-	write(*output, result.Bytes())
+	if *preview != "" {
+		write(*preview, png)
+	}
+	write(*output, icns)
 }
 func write(path string, data []byte) {
 	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {

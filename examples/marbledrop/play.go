@@ -21,9 +21,13 @@ var size = game.Point{X: 16, Y: 8}
 type run struct {
 	world   *rigid2d.World
 	loop    game.Loop
+	trail   *game.Trail
+	last    game.Point
 	elapsed time.Duration
 	done    string
 }
+
+const hitGoal = "命中！"
 
 func load(data []byte) (*level, error) {
 	l, err := game.DecodeScene[rigid2d.Body](data)
@@ -83,7 +87,10 @@ func launch(l *level) (*run, error) {
 			return nil, err
 		}
 	}
-	return &run{world: world}, nil
+	pos := world.Body("ball").GetPosition()
+	r := &run{world: world, trail: game.NewTrail(128), last: game.Point{X: pos.X, Y: pos.Y}}
+	r.trail.Push(r.last)
+	return r, nil
 }
 func (r *run) tick(dt time.Duration) {
 	if r.done != "" {
@@ -94,14 +101,20 @@ func (r *run) tick(dt time.Duration) {
 		r.done = err.Error()
 		return
 	}
+	// Sample in world space on simulation steps. Slow rolls and sleeping
+	// marbles should not replace a useful shot history with coincident points.
+	pos := r.world.Body("ball").GetPosition()
+	if math.Hypot(pos.X-r.last.X, pos.Y-r.last.Y) >= .22 {
+		r.last = game.Point{X: pos.X, Y: pos.Y}
+		r.trail.Push(r.last)
+	}
+	r.elapsed += dt
 	for _, c := range events {
 		if c.Begin && (c.A == "goal" && c.B == "ball" || c.B == "goal" && c.A == "ball") {
-			r.done = "命中！"
+			r.done = hitGoal
 			return
 		}
 	}
-	r.elapsed += dt
-	pos := r.world.Body("ball").GetPosition()
 	if pos.Y > size.Y+.35 || pos.X < -.35 || pos.X > size.X+.35 || r.elapsed >= 8*time.Second {
 		r.done = "未命中，调整斜坡再试"
 	}

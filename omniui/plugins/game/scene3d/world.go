@@ -37,10 +37,14 @@ type World struct {
 	Fog        *Fog
 	Bloom      float64
 }
+
+// WorldRenderer retains buffers for one view. Its images are borrowed until
+// the next call to Render or RenderSupersampled. Use one renderer per goroutine.
 type WorldRenderer struct {
-	cpu  Renderer
-	tris []Triangle
-	glow []float32
+	cpu      Renderer
+	tris     []Triangle
+	glow     []float32
+	resolved *image.NRGBA
 }
 
 // Terrain builds a centered, Y-up height field from row-major samples.
@@ -63,23 +67,39 @@ func Terrain(cols, rows int, spacing float64, heights []float64, tint color.NRGB
 func channel(x float64) uint8 { return uint8(min(255, max(0, x+.5))) }
 
 func (w *WorldRenderer) Render(world World, c Camera, width, height int) (*image.NRGBA, Stats, error) {
-	bad := errors.New("scene3d: invalid world or render budget")
+	return w.render(world, c, width, height, false)
+}
+
+// RenderSupersampled shades a 2×2 sample grid per output pixel, including
+// depth, fog and sky. It resolves coverage before bloom so the glow radius
+// stays fixed in output pixels. The 2048×2048 raster budget limits output
+// to 1024×1024. Stats.Pixels counts depth-passing samples, including overdraw.
+func (w *WorldRenderer) RenderSupersampled(world World, c Camera, width, height int) (*image.NRGBA, Stats, error) {
+	if width < 1 || height < 1 || width > 1024 || height > 1024 {
+		return nil, Stats{}, errors.New("scene3d: supersampled render budget exceeded")
+	}
+	return w.render(world, c, width*2, height*2, true)
+}
+
+var errWorld = errors.New("scene3d: invalid world or render budget")
+
+func (w *WorldRenderer) render(world World, c Camera, width, height int, supersample bool) (*image.NRGBA, Stats, error) {
 	var light Vec3
 	sun := world.Sun
 	if sun != nil {
 		light = sun.Toward.unit()
 		if !valid(light) || light == (Vec3{}) || !finite(sun.Ambient) || !finite(sun.Diffuse) || min(sun.Ambient, sun.Diffuse) < 0 {
-			return nil, Stats{}, bad
+			return nil, Stats{}, errWorld
 		}
 	}
 	shadow, fog := world.Shadow, world.Fog
 	if shadow != nil && (light.Y <= 1e-6 || !finite(shadow.GroundY)) || fog != nil && (!finite(fog.Near) || !finite(fog.Far) || fog.Far <= fog.Near) || !finite(world.Bloom) || world.Bloom < 0 {
-		return nil, Stats{}, bad
+		return nil, Stats{}, errWorld
 	}
 	w.tris = w.tris[:0]
 	for _, o := range world.Objects {
 		if o.Mesh == nil {
-			return nil, Stats{}, bad
+			return nil, Stats{}, errWorld
 		}
 		cast := shadow != nil && o.CastShadow
 		n := o.Mesh.FaceCount()
@@ -88,7 +108,7 @@ func (w *WorldRenderer) Render(world World, c Camera, width, height int) (*image
 		}
 		start := len(w.tris)
 		if n > 1000000-start {
-			return nil, Stats{}, bad
+			return nil, Stats{}, errWorld
 		}
 		w.tris = o.Mesh.AppendTo(w.tris, o.Transform)
 		end := len(w.tris)
@@ -131,6 +151,9 @@ func (w *WorldRenderer) Render(world World, c Camera, width, height int) (*image
 			}
 		}
 	}
+	if supersample {
+		img = w.resolve(img)
+	}
 	if world.Bloom > 0 {
 		w.bloom(img, world.Bloom)
 	}
@@ -160,31 +183,89 @@ func (s *Skybox) sample(p Vec3, bg color.NRGBA) color.NRGBA {
 	return f.NRGBAAt(f.Rect.Min.X+tex(u, f.Rect.Dx()), f.Rect.Min.Y+tex(v, f.Rect.Dy()))
 }
 
-// Two separable five-tap passes over bright pixels.
-func (w *WorldRenderer) bloom(img *image.NRGBA, strength float64) {
-	n := len(img.Pix) / 4
-	if cap(w.glow) < n {
-		w.glow = make([]float32, n)
+// Resolve four samples per pixel in premultiplied alpha, returning straight
+// NRGBA so transparent backgrounds don't bleed their RGB into silhouettes.
+func (w *WorldRenderer) resolve(src *image.NRGBA) *image.NRGBA {
+	bounds := image.Rect(0, 0, src.Rect.Dx()/2, src.Rect.Dy()/2)
+	if w.resolved == nil || w.resolved.Rect != bounds {
+		w.resolved = image.NewNRGBA(bounds)
 	}
-	a := w.glow[:n]
-	width := img.Rect.Dx()
-	for ch := range 3 {
-		for i := range a {
-			var v float32
-			for k := max(-2, -(i % width)); k <= min(2, width-1-i%width); k++ {
-				v += max(0, float32(img.Pix[4*(i+k)+ch])-180)
-			}
-			a[i] = v / 5
-		}
-		for i := range a {
-			var v float32
-			for j := i - 2*width; j <= i+2*width; j += width {
-				if j >= 0 && j < n {
-					v += a[j]
+	dst := w.resolved.Pix
+	for y := range bounds.Dy() {
+		start := y * 2 * src.Stride
+		top := src.Pix[start : start+src.Stride]
+		bottom := src.Pix[start+src.Stride : start+2*src.Stride]
+		for x := 0; x < len(top); x += 8 {
+			a, b, c, d := int(top[x+3]), int(top[x+7]), int(bottom[x+3]), int(bottom[x+7])
+			alpha := a + b + c + d
+			dst[3] = byte((alpha + 2) / 4)
+			switch {
+			case alpha == 4*255:
+				for ch := range 3 {
+					i := x + ch
+					dst[ch] = byte((int(top[i]) + int(top[i+4]) + int(bottom[i]) + int(bottom[i+4]) + 2) / 4)
+				}
+			case dst[3] == 0:
+				dst[0], dst[1], dst[2] = 0, 0, 0
+			default:
+				for ch := range 3 {
+					i := x + ch
+					v := int(top[i])*a + int(top[i+4])*b + int(bottom[i])*c + int(bottom[i+4])*d
+					dst[ch] = byte((v + alpha/2) / alpha)
 				}
 			}
-			at := 4*i + ch
-			img.Pix[at] = channel(float64(img.Pix[at]) + strength*float64(v)/5)
+			dst = dst[4:]
 		}
+	}
+	return w.resolved
+}
+
+// Two separable five-tap passes over bright pixels. Keep only the five
+// horizontal rows needed for the vertical pass. Missing taps are black.
+func (w *WorldRenderer) bloom(img *image.NRGBA, strength float64) {
+	width, height := img.Rect.Dx(), img.Rect.Dy()
+	if cap(w.glow) < width*5 {
+		w.glow = make([]float32, width*5)
+	}
+	var rows [5][]float32
+	for i := range rows {
+		rows[i] = w.glow[i*width : (i+1)*width]
+	}
+	for ch := range 3 {
+		clear(rows[2])
+		clear(rows[3])
+		for y := -2; y < height; y++ {
+			if y+2 < height {
+				bloomRow(rows[4], img.Pix[(y+2)*img.Stride+ch:])
+			} else {
+				clear(rows[4])
+			}
+			if y >= 0 {
+				dst := img.Pix[y*img.Stride : (y+1)*img.Stride]
+				for x := range width {
+					v := rows[0][x] + rows[1][x] + rows[2][x] + rows[3][x] + rows[4][x]
+					i := x*4 + ch
+					dst[i] = channel(float64(dst[i]) + strength*float64(v)/5)
+				}
+			}
+			rows[0], rows[1], rows[2], rows[3], rows[4] = rows[1], rows[2], rows[3], rows[4], rows[0]
+		}
+	}
+}
+
+// Read each source channel only once. The four previous taps and the next
+// highlight fit in integers; divide in float32 to preserve the original blur.
+func bloomRow(dst []float32, src []byte) {
+	highlight := func(x int) int {
+		if x >= len(dst) {
+			return 0
+		}
+		return max(0, int(src[x*4])-180)
+	}
+	a, b, c, d := 0, 0, highlight(0), highlight(1)
+	for x := range dst {
+		e := highlight(x + 2)
+		dst[x] = float32(a+b+c+d+e) / 5
+		a, b, c, d = b, c, d, e
 	}
 }

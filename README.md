@@ -33,7 +33,7 @@ OmniGo is a Go desktop application framework under active development. Compose w
 
 [Window state and testing](docs/window-state.md) · [Typed signals and lazy memos](omniui/state) · [Headless Go window tests](apptest/window_test.go)
 
-[2D and 3D game runtime](omniui/plugins/game) · [Game controls and glTF loading](omniui/plugins/game/ui) · [Game Lab and level editors](docs/game-lab.md) · [Metal rendering and benchmarks](omniui/plugins/game/gpu)
+[2D and 3D game runtime](omniui/plugins/game) · [Game controls and glTF loading](omniui/plugins/game/ui) · [Game Lab and level editors](docs/game-lab.md) · [Play, reload, review and export](docs/game-export.md) · [Metal rendering and benchmarks](omniui/plugins/game/gpu)
 
 <a id="quick-start"></a>
 

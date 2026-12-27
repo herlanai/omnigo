@@ -16,34 +16,37 @@ import (
 )
 
 type gameLab struct {
-	json       *ui.TextBuffer
-	tab        string
-	assets     game.Assets[*s.Mesh]
-	editor     gameui.SceneEditor
-	tiles      gameui.MapEditor
-	inventory  gameui.Inventory
-	physics    s.Physics
-	controller s.CharacterController
-	animation  s.Animator
-	machine    *s.StateMachine
-	route      []s.Vec3
-	skin       s.Skinner
-	weights    []s.Influence
-	hero       *s.Mesh
-	renderer   s.WorldRenderer
-	loop       game.Loop
-	stick      gameui.Stick
-	profiler   game.Profiler
-	particles  game.Particles
-	trail      *game.Trail
-	jump       bool
-	mixer      gameaudio.Mixer
-	output     gameaudio.Output
-	sound      []float32
-	music      []float32
-	track      gameaudio.Voice
-	tiles3D    [3]*s.Mesh
-	message    string
+	json        *ui.TextBuffer
+	tab         string
+	assets      game.Assets[*s.Mesh]
+	editor      gameui.SceneEditor
+	tiles       gameui.MapEditor
+	inventory   gameui.Inventory
+	physics     s.Physics
+	controller  s.CharacterController
+	animation   s.Animator
+	machine     *s.StateMachine
+	route       []s.Vec3
+	skin        s.Skinner
+	weights     []s.Influence
+	hero        *s.Mesh
+	ring        *s.Mesh
+	fixed       int
+	supersample bool
+	renderer    s.WorldRenderer
+	loop        game.Loop
+	stick       gameui.Stick
+	profiler    game.Profiler
+	particles   game.Particles
+	trail       *game.Trail
+	jump        bool
+	mixer       gameaudio.Mixer
+	output      gameaudio.Output
+	sound       []float32
+	music       []float32
+	track       gameaudio.Voice
+	tiles3D     [3]*s.Mesh
+	message     string
 }
 
 func newLab(files embed.FS) (*gameLab, error) {
@@ -53,13 +56,13 @@ func newLab(files embed.FS) (*gameLab, error) {
 	if err != nil {
 		return nil, err
 	}
-	floor, err := s.Terrain(2, 2, 16, make([]float64, 4), color.NRGBA{19, 46, 65, 255})
+	floor, err := s.Terrain(2, 2, 24, make([]float64, 4), color.NRGBA{16, 31, 55, 255})
 	if err != nil {
 		return nil, err
 	}
-	sky := color.NRGBA{24, 38, 68, 255}
+	sky := color.NRGBA{72, 83, 145, 255}
 	world := &s.World{Background: sky, Sun: &s.Light{Toward: s.Vec3{X: 3, Y: 5, Z: 2}, Ambient: .54, Diffuse: .7},
-		Fog: &s.Fog{Near: 8, Far: 16, Color: sky}, Bloom: .7, Shadow: &s.Shadow{GroundY: .01, Color: color.NRGBA{14, 48, 66, 255}}}
+		Fog: &s.Fog{Near: 7, Far: 15, Color: sky}, Bloom: .7, Shadow: &s.Shadow{GroundY: .01, Color: color.NRGBA{13, 28, 52, 255}}}
 	bounds, _ := mesh.Bounds()
 	for _, x := range []float64{-2, 2} {
 		tr := s.Identity()
@@ -68,6 +71,14 @@ func newLab(files embed.FS) (*gameLab, error) {
 		l.editor.Bounds = append(l.editor.Bounds, bounds)
 	}
 	world.Objects = append(world.Objects, s.Object{Mesh: floor, Transform: s.Identity()})
+	if err := grove(world); err != nil {
+		return nil, err
+	}
+	l.fixed = len(world.Objects)
+	l.ring, err = s.Torus(.47, .035, 24, 6, gold)
+	if err != nil {
+		return nil, err
+	}
 	l.editor.World = world
 	l.editor.Camera = s.DefaultCamera()
 	l.editor.Camera.Position = s.Vec3{Y: 4, Z: 6}
@@ -104,7 +115,7 @@ func newLab(files embed.FS) (*gameLab, error) {
 	l.particles = game.Particles{Limit: 128, Gravity: game.Point{Y: 130}}
 	l.inventory.Bag = []gameui.Item{{Name: "Sunstone", Slot: "Charm", Count: 1}, {Name: "Moonstone", Slot: "Charm", Count: 1}}
 	atlas := image.NewNRGBA(image.Rect(0, 0, 48, 16))
-	for i, c := range []color.NRGBA{{32, 106, 113, 255}, {85, 191, 165, 255}, {235, 188, 99, 255}} {
+	for i, c := range []color.NRGBA{{27, 73, 91, 255}, {54, 153, 153, 255}, {235, 168, 76, 255}} {
 		l.tiles3D[i], err = s.Terrain(2, 2, .72, make([]float64, 4), c)
 		if err != nil {
 			return nil, err
@@ -146,9 +157,48 @@ func newLab(files embed.FS) (*gameLab, error) {
 	}
 	return l, nil
 }
+
+// Non-interactive scenery stays outside the navigable rectangle. Instances
+// reuse three low-poly meshes across both editing and play.
+func grove(w *s.World) error {
+	trunk, err := s.Cylinder(.14, .72, 6, color.NRGBA{69, 69, 99, 255})
+	if err != nil {
+		return err
+	}
+	lower, err := s.Cone(.85, 1.95, 7, color.NRGBA{31, 79, 113, 255})
+	if err != nil {
+		return err
+	}
+	upper, err := s.Cone(.64, 1.75, 7, color.NRGBA{46, 125, 145, 255})
+	if err != nil {
+		return err
+	}
+	tree := func(x, z, scale float64) {
+		tr := s.RotationY(x)
+		tr.X, tr.Y, tr.Z = tr.X.Scale(scale), tr.Y.Scale(scale), tr.Z.Scale(scale)
+		add := func(mesh *s.Mesh, y float64) {
+			tr.Origin = s.Vec3{X: x, Y: y * scale, Z: z}
+			w.Objects = append(w.Objects, s.Object{Mesh: mesh, Transform: tr, CastShadow: true})
+		}
+		add(trunk, .36)
+		add(lower, 1.47)
+		add(upper, 2.18)
+	}
+	for i := -11; i <= 11; i++ {
+		x := float64(i)
+		tree(1.22*x, -4.5-.9*math.Cos(x*2), .88+.34*math.Sin(x*4+1))
+	}
+	for _, side := range []float64{-1, 1} {
+		for i := range 5 {
+			tree(side*(6.55+.5*math.Sin(float64(i))), float64(i)*1.27-2.5, .84+.27*math.Cos(float64(i)*2+side))
+		}
+	}
+	return nil
+}
+
 func (l *gameLab) rebuild() {
 	w := l.editor.World
-	w.Objects = w.Objects[:3]
+	w.Objects = w.Objects[:l.fixed]
 	l.tiles.Map.Visit(image.Rect(0, 0, 16, 8), func(x, y, t int) {
 		tr := s.Identity()
 		tr.Origin = s.Vec3{X: (float64(x) - 7.5) * .75, Y: .01, Z: (float64(y) - 3.5) * .75}
@@ -280,10 +330,18 @@ func (l *gameLab) draw(p *ui.Painter, r ui.Rect) {
 	tr.Z.Z = .32
 	tr.Origin = l.physics.Bodies[1].Position
 	world.Objects = append(world.Objects, s.Object{Mesh: m, Transform: tr, CastShadow: true})
+	marker := s.Identity()
+	marker.Origin = tr.Origin
+	marker.Origin.Y = .05
+	world.Objects = append(world.Objects, s.Object{Mesh: l.ring, Transform: marker})
 	camera := l.editor.Camera
 	w, h := max(1, min(1024, int(r.W))), max(1, min(1024, int(r.H)))
 	submit := time.Now()
-	frame, stats, err := l.renderer.Render(world, camera, w, h)
+	render := l.renderer.Render
+	if l.supersample {
+		render = l.renderer.RenderSupersampled
+	}
+	frame, stats, err := render(world, camera, w, h)
 	if err != nil {
 		l.message = err.Error()
 		return
@@ -366,8 +424,8 @@ func (l *gameLab) view(back func()) *ui.Element {
 				}
 				w, h := max(1, min(1024, int(r.W))), max(1, min(1024, int(r.H)))
 				ray, ok := l.editor.Camera.ScreenRay((e.X-r.X)*float64(w)/r.W, (e.Y-r.Y)*float64(h)/r.H, w, h)
-				if ok && ray.Direction.Y < 0 {
-					l.navigate(ray.Origin.Add(ray.Direction.Scale(-ray.Origin.Y / ray.Direction.Y)))
+				if point, hit := ray.AtY(0); ok && hit {
+					l.navigate(point)
 				}
 			}),
 			ui.Row("lab/actions", l.stick.View("lab/stick", "Move", nil).Width(78).Height(78),
@@ -394,6 +452,10 @@ func (l *gameLab) view(back func()) *ui.Element {
 						return
 					}
 					l.message = ""
+				}),
+				ui.Checkbox("lab/ssaa", "4× SSAA", l.supersample, func(on bool) {
+					l.supersample = on
+					l.profiler = game.Profiler{}
 				}),
 				gameui.MiniMap("lab/mini", "Position", game.Box{Min: game.Point{X: -4, Y: -3}, Size: game.Point{X: 8, Y: 6}}, markers).Width(92).Height(70)).Gap(8),
 			gameui.Profile("lab/stats", &l.profiler, time.Second/60)).Gap(6)

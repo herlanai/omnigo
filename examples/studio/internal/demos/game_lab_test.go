@@ -84,6 +84,15 @@ func TestLab(t *testing.T) {
 	}
 	mount()
 	shot("play")
+	act("lab/ssaa")
+	if !l.supersample || l.profiler.Report(time.Second).Frames != 1 {
+		t.Fatal("enabling SSAA should start a fresh profile")
+	}
+	if err := surf.Advance(280 * time.Millisecond); err != nil {
+		t.Fatal(err)
+	}
+	mount()
+	shot("play-ssaa")
 	if l.message != "" || l.physics.Bodies[1].Position.Y <= .4 || l.profiler.Report(time.Second).Frames == 0 {
 		t.Fatal(l.message, l.physics.Bodies)
 	}

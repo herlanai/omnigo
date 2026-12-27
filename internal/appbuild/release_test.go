@@ -151,3 +151,59 @@ func TestReleaseRequiresUniqueSigningIdentity(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestPackageValidationAndPublication(t *testing.T) {
+	dir := t.TempDir()
+	for name, content := range map[string]string{"go.mod": "module example.com/probe\ngo 1.26\n", "main.go": "package main\nfunc main() {}", "LICENSE": "probe"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("GOWORK", "off")
+	dest := filepath.Join(dir, "release")
+	cfg := Config{Package: "main.go", Output: "bin/probe", GOOS: "linux", GOARCH: "amd64", Bundle: &BundleConfig{Name: "Probe", ID: "com.example.probe", Version: "1.0", Licenses: []string{"LICENSE"}, Destination: dest}}
+	for _, fail := range []string{"verify", "report", ""} {
+		stop := errors.New("intentional failure")
+		var calls []string
+		opts := PackageOptions{
+			VerifyBinary: func(bin string) error {
+				calls = append(calls, "verify")
+				if _, err := os.Stat(bin); err != nil {
+					return err
+				}
+				if fail == "verify" {
+					return stop
+				}
+				return nil
+			},
+			BeforePublish: func(release string) error {
+				calls = append(calls, "report")
+				if _, err := os.Stat(filepath.Join(release, "com.example.probe_1.0_amd64.deb")); err != nil {
+					return err
+				}
+				if fail == "report" {
+					return stop
+				}
+				return os.WriteFile(filepath.Join(release, "report"), []byte("ok"), 0600)
+			},
+		}
+		_, err := packageProject(t.Context(), dir, cfg, opts, io.Discard)
+		want := "verify,report"
+		if fail == "verify" {
+			want = "verify"
+		}
+		if strings.Join(calls, ",") != want {
+			t.Fatal(calls, err)
+		}
+		if fail != "" {
+			if !errors.Is(err, stop) {
+				t.Fatal(fail, err)
+			}
+			if _, err := os.Stat(dest); !os.IsNotExist(err) {
+				t.Fatal("published on failure", fail)
+			}
+		} else if data, e := os.ReadFile(filepath.Join(dest, "report")); err != nil || e != nil || string(data) != "ok" {
+			t.Fatal(err, e)
+		}
+	}
+}

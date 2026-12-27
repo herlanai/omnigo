@@ -69,3 +69,22 @@ func (r Ray) Intersect(b Bounds) (float64, bool) {
 	}
 	return lo, finite(lo)
 }
+
+// AtY intersects the forward ray with a horizontal plane. It also works
+// outside the camera's clipping range, for example when dragging offscreen.
+// Parallel rays, including ones lying in the plane, have no unique hit.
+func (r Ray) AtY(y float64) (Vec3, bool) {
+	if !valid(r.Origin) || !valid(r.Direction) || !finite(y) || r.Direction.Y == 0 {
+		return Vec3{}, false
+	}
+	t := (y - r.Origin.Y) / r.Direction.Y
+	if t < 0 || !finite(t) {
+		return Vec3{}, false
+	}
+	p := r.Origin.Add(r.Direction.Scale(t))
+	if !valid(p) {
+		return Vec3{}, false
+	}
+	p.Y = y
+	return p, true
+}
