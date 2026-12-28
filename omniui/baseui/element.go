@@ -109,6 +109,7 @@ type Element struct {
 	selectableText                        bool
 	inputInset                            *float64
 	backdrop                              *color.NRGBA
+	backdropFilter                        func(*Painter, Rect)
 	overlayScrollbars, autoHideScrollbars bool
 	fontFamily                            string
 	clipContent                           bool
@@ -133,8 +134,12 @@ type Element struct {
 	monospace, captureTab                 bool
 	codeRows                              [][]codeRun
 	onFrame                               func(time.Duration, bool, bool)
+	wakeAfter                             func(time.Duration) time.Duration
 	animating                             func() bool
 	fontSize, controlPadding              float64
+	checkWidth, checkHeight               float64
+	switchThumb                           float64
+	switchDraggable                       bool
 	minHeight                             float64
 	fontWeight                            int
 	mutedText                             bool
@@ -194,6 +199,7 @@ type Element struct {
 	horizontal        bool
 	anchor, autoFocus string
 	placement         Placement
+	overlayLayout     *OverlayLayout
 	dismissOutside    bool
 
 	id, label, description, text, placeholder, focusGroup         string
@@ -306,6 +312,16 @@ func (e *Element) Animate(v bool) *Element { e.animated = v; return e }
 // advance the state on the Surface clock.
 func (e *Element) AnimateWhile(active func() bool) *Element {
 	e.animating = active
+	return e
+}
+
+// WakeAfter requests the next behavioral tick for an ObserveFrame callback.
+// next receives the surface clock and returns a delay, or zero for no request.
+// It must be side-effect free. Positive delays have a 1 ms floor. Behavioral
+// ticks remain enabled under ReduceMotion, but pause while the element is
+// disabled, read-only, offscreen, unmounted or in an inactive window.
+func (e *Element) WakeAfter(next func(now time.Duration) time.Duration) *Element {
+	e.wakeAfter = next
 	return e
 }
 
@@ -504,6 +520,13 @@ func (e *Element) CaptureTab(enabled bool) *Element { e.captureTab = enabled; re
 
 // Backdrop sets this modal window's dimming color.
 func (e *Element) Backdrop(c color.NRGBA) *Element { e.backdrop = &c; return e }
+
+// BackdropFilter draws over the current window contents immediately before a
+// modal's dimming layer and panel. The painter is valid only during fn.
+func (e *Element) BackdropFilter(fn func(*Painter, Rect)) *Element {
+	e.backdropFilter = fn
+	return e
+}
 
 // InputTextInset sets horizontal padding for editable text without adding control chrome.
 func (e *Element) InputTextInset(v float64) *Element {

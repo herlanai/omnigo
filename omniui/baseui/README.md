@@ -1,6 +1,6 @@
 # OmniUI / baseui
 
-**控件只用 Go 实现，统一放在 `omniui/baseui`。** 本包不包含 TSX、React 控件、HTML/CSS 解释器或 WebView 运行时。已有 OmniWeb 默认 Web 项目继续独立工作，但不计入 Go 控件覆盖率。
+**基础控件只用 Go 实现，统一放在 `omniui/baseui`。** 本包不包含 TSX、React 控件、HTML/CSS 解释器或 WebView 运行时。已有 OmniWeb 默认 Web 项目继续独立工作，但不计入 Go 控件覆盖率。
 
 这里开始重写本地参考的 `ui`、`ui/forma` 和控件插件能力，接口、布局与绘制代码为新实现，不是对旧库的导入包装。已逐项阅读基础输入、Forma 主题/导航/日历/弹层/数据组件，以及 loading、borderbeam、glass 的接口与实现边界。
 
@@ -58,6 +58,8 @@ image, err := surface.Render()
 - 宿主可使用 `AppendAccessibility` 复用快照存储。只有同一 Surface 的 `AccessibilityRevision()` 非零且保持不变时才能复用上次快照。存在可独立修改的文本缓冲时返回零。
 
 [Glass](glass/README.md) 是可独立导入的 Go 控件包。圆角边缘会折射已绘制的背景，滑块和开关的玻璃滑钮会放大轨道。可与默认控件共用同一布局。
+
+[Cera UI 素瓷](../ceraui/README.md) 是独立选用的 Go 组件库。它以 baseui 元素组合 82 个组件，支持五种釉色、三种表面效果和明暗主题。运行 `go run ./examples/ceraui-gallery` 可逐项试用。
 
 自定义 `WithSurfacePainter` 可配合 `AnimateSurface(true)` 读取按压弹簧的 `Pressure`、指针的横坐标 `PointerX` 和横排当前选项的移动矩形 `Indicator`。开关和复选标记的 `Selection` 与内置绘制共用过渡进度。所有几何值使用 DIP。通过 `SurfaceTransition(key)` 可在状态键变化时重新启动 `Arrival`。复合控件可使用 `HoverWithin` 和 `PressWithin` 统一绘制。自定义动画使用 `ObserveFrame` 接收窗口时钟和暂停标记，并以无副作用的 `AnimateWhile` 决定是否继续请求动画帧。滚轮回调 `OnWheel` 返回 false 后，事件可继续交给外层滚动区。若控件将完全覆盖自身内部，可在绘制表面前调用 `Painter.RaisedShadow`，投影会受祖先视口剪裁。
 

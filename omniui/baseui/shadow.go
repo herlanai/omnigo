@@ -40,7 +40,7 @@ func (p *Painter) RaisedShadow(r Rect, radius, blur, offset float64, opacity uin
 		return
 	}
 	q := *p
-	if p.decorationClip.W > 0 && p.decorationClip.H > 0 && intersect(r, p.clip) == r {
+	if p.decorationClip.W > 0 && p.decorationClip.H > 0 && containsFace(p.clip, r) {
 		q.clip = p.decorationClip
 	}
 	q.raisedShadow(r, radius, blur, offset, opacity)
@@ -54,4 +54,12 @@ func (p *Painter) raisedShadow(r Rect, radius, blur, offset float64, opacity uin
 	}
 	skip := p.interior(r, radius)
 	p.shadow(r, radius, blur, offset, color.NRGBA{A: opacity}, skip)
+}
+
+// Subtraction in intersect can discard a few low bits of fractional widths.
+// Do not cut off shadows for an otherwise completely visible face.
+func containsFace(clip, face Rect) bool {
+	const epsilon = 1e-8
+	return face.X >= clip.X-epsilon && face.Y >= clip.Y-epsilon &&
+		face.X+face.W <= clip.X+clip.W+epsilon && face.Y+face.H <= clip.Y+clip.H+epsilon
 }

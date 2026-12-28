@@ -8,6 +8,8 @@ import (
 // InputOTP presents one logical text input as digit cells. The shared buffer
 // retains selection/undo/IME semantics; only ASCII digits are accepted on input.
 // Initial content must contain at most length digits. Length is 1..32.
+// WithSurfacePainter paints each cell background separately. Focused marks
+// the caret cell. Placeholder, when set, is drawn in each unoccupied cell.
 func InputOTP(id, label string, buffer *TextBuffer, length int) *Element {
 	if length < 1 || length > 32 {
 		panic("baseui: OTP length must be 1..32")
@@ -92,23 +94,38 @@ func (s *Surface) drawOTP(p *Painter, item entry) {
 		border = t.Danger
 	}
 	baseline := r.Y + (r.H-float64(s.face.Metrics().Height.Ceil()))/2 + float64(s.face.Metrics().Ascent.Ceil())
+	if e.surfacePainter != nil && containsFace(item.clip, r) {
+		p.decorationClip = item.paintClip
+	}
 	for i := range e.otpLength {
 		cell := Rect{r.X + float64(i)*cellW, r.Y, max(0, cellW-gap), r.H}
-		p.Fill(cell, t.Surface, radius)
-		p.Stroke(cell, border, radius, 1)
-		if i >= min(anchor, caret) && i < max(anchor, caret) {
+		selected := i >= min(anchor, caret) && i < max(anchor, caret)
+		focused := s.focus == e.id && !item.disabled && i == min(caret, e.otpLength-1)
+		custom := e.surfacePainter != nil && e.surfacePainter(p, SurfaceAppearance{
+			Kind: e.kind, Part: SurfaceBody, First: i == 0, Bounds: cell, Radius: radius, Fill: t.Surface, Border: border,
+			Focused: focused, Selected: selected, Disabled: item.disabled, ReadOnly: e.readOnly, Invalid: e.invalid,
+		})
+		if !custom {
+			p.Fill(cell, t.Surface, radius)
+			p.Stroke(cell, border, radius, 1)
+		}
+		if selected {
 			p.Fill(cell.inset(2), t.Selection, max(0, radius-2))
 		}
 		if i < len(b.String()) {
 			text := string(b.String()[i])
 			p.Text(cell.X+(cell.W-s.textWidth(text))/2, baseline, text, fg)
+		} else if e.placeholder != "" && !focused {
+			p.CenteredText(cell, e.placeholder, fg)
 		}
-		if s.focus == e.id && !item.disabled && i == min(caret, e.otpLength-1) {
+		if focused {
 			focus := t.Focus
 			if e.invalid {
 				focus = t.Danger
 			}
-			p.Stroke(cell, focus, radius, 2)
+			if !custom || !e.suppressFocusRing {
+				p.Stroke(cell, focus, radius, 2)
+			}
 			if b.composition != "" {
 				old := p.clip
 				p.clip = intersect(p.clip, cell.inset(3))

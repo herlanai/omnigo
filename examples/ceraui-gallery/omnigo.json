@@ -1,0 +1,19 @@
+{
+  "package": ".",
+  "output": "../../build/ceraui-bin/cera-ui",
+  "goos": "darwin",
+  "goarch": "arm64",
+  "bundle": {
+    "name": "Cera UI",
+    "id": "com.herlanai.omnigo.ceraui",
+    "version": "0.1.0",
+    "icon": "../../build/ceraui-bin/AppIcon.icns",
+    "licenses": [
+      "../../LICENSE",
+      "../../omniui/ceraui/LICENSE-CeraUI",
+      "../../omniui/baseui/fonts/inter/OFL.txt",
+      "../../build/ceraui-bin/ThirdParty.txt"
+    ],
+    "destination": "../../build/ceraui-0.1.0"
+  }
+}

@@ -155,6 +155,7 @@ omnigo/                 Application entry points, windows, services, registratio
 - [Repository tools](tools/README.md) · Development commands, audits, and validation probes.
 - [Go controls](omniui/baseui/README.md) · Usage and current limitations.
 - [Glass controls](omniui/baseui/glass/README.md) · Opt-in, translucent Go controls.
+- [Cera UI](omniui/ceraui/README.md) · 82 ceramic-style Go components, five glazes and a [native gallery](examples/ceraui-gallery).
 - [Plugin directory](omniui/plugins/README.md) · Optional plugins and implementation status.
 - [Performance](docs/performance.md) · Measurement methodology and benchmark evidence.
 - [Studio](examples/studio/README.md) · Running, packaging, and exploring demos.

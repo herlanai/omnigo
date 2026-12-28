@@ -21,6 +21,7 @@ type SurfaceAppearance struct {
 	Selection, Pressure, PointerX float64
 	Indicator                     Rect
 	// HoverWithin and PressWithin include interactive descendants.
+	FocusWithin bool
 	HoverWithin bool
 	PressWithin float64
 	// Arrival progresses from 0 to 1 when an animated surface opens or changes.

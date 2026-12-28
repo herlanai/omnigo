@@ -19,7 +19,25 @@ func checkedValue(e *Element) float64 {
 	return 0
 }
 
+func (s *Surface) switchPosition(item entry) float64 {
+	e := item.element
+	distance := e.checkWidth - e.checkHeight
+	if e.checkWidth == 0 {
+		distance = 32 - 18.4
+	}
+	delta := s.pointerX - s.switchStart
+	if item.rtl {
+		delta = -delta
+	}
+	return min(1, max(0, checkedValue(e)+delta/max(1, distance)))
+}
+
 func (s *Surface) selectionPosition(e *Element) float64 {
+	if e.switchDraggable && s.switchMoving && s.pressed == e.id {
+		if item, ok := s.enabled(e.id); ok {
+			return s.switchPosition(item)
+		}
+	}
 	m, ok := s.selections[e.id]
 	if !ok {
 		return checkedValue(e)

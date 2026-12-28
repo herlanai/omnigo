@@ -428,7 +428,12 @@ func (s *Surface) renderScaled(scale float64, suppliedFace font.Face, img *image
 				shade = *entry.element.backdrop
 			}
 			shade.A = uint8(float64(shade.A) * s.arrival(entry.element.id))
-			if err := guarded(func() { p.Fill(p.clip, shade, 0) }); err != nil {
+			if err := guarded(func() {
+				if filter := entry.element.backdropFilter; filter != nil {
+					filter(&p, p.clip)
+				}
+				p.Fill(p.clip, shade, 0)
+			}); err != nil {
 				return nil, err
 			}
 		}
@@ -540,13 +545,14 @@ func (s *Surface) drawElement(p *Painter, item entry) {
 	}
 	radius := controlRadius(t, e)
 	focusRect, focusRadius := r, radius
-	if e.surfacePainter != nil && item.clip == r {
+	if e.surfacePainter != nil && containsFace(item.clip, r) {
 		p.decorationClip = item.paintClip
 	}
 	shape := func(part SurfacePart, bounds Rect, radius float64, fill, border color.NRGBA) {
 		if e.surfacePainter != nil && e.surfacePainter(p, SurfaceAppearance{
 			First:      item.parent == "" || len(s.entries[s.index[item.parent]].element.children) == 0 || s.entries[s.index[item.parent]].element.children[0].id == e.id,
 			Disclosure: e.disclosureMark, Expanded: e.expanded,
+			FocusWithin: s.within(s.focus, e.id),
 			HoverWithin: !item.disabled && s.within(s.hover, e.id), PressWithin: s.pressWithin(e), Arrival: s.arrival(e.id),
 			Selection: s.selectionPosition(e), Pressure: s.pressure(e), PointerX: s.pointerX, Indicator: s.indicator(item),
 			Part: part, Kind: e.kind, Bounds: bounds, Radius: radius, Fill: fill, Border: border,
@@ -812,6 +818,14 @@ func (s *Surface) drawElement(p *Painter, item entry) {
 					trailing = 28
 				}
 			}
+			if e.iconSource != nil && !e.alignStart && e.textIndent > 0 {
+				text := fitLabel(value, max(0, r.W-leading-trailing-e.textIndent), s.textWidth)
+				x := r.X + (r.W-s.textWidth(text)-e.textIndent)/2
+				if !item.rtl {
+					x += e.textIndent
+				}
+				return text, x
+			}
 			text := fitLabel(value, max(0, r.W-leading-trailing), s.textWidth)
 			if e.alignStart || e.inlineLink {
 				if item.rtl {
@@ -909,6 +923,13 @@ func (s *Surface) drawElement(p *Painter, item entry) {
 			corner = 9.2
 			fill = t.Border
 		}
+		if e.checkWidth > 0 {
+			box = Rect{r.X, r.Y + (r.H-e.checkHeight)/2, e.checkWidth, e.checkHeight}
+			corner = box.H / 2
+			if e.kind == CheckboxKind {
+				corner = box.H * .32
+			}
+		}
 		position := s.selectionPosition(e)
 		if item.rtl {
 			box.X = r.X + r.W - box.W
@@ -935,7 +956,12 @@ func (s *Surface) drawElement(p *Painter, item entry) {
 			if item.rtl {
 				travel = 1 - travel
 			}
-			inset := (box.H - 16) / 2
+			diameter := 16.
+			if e.switchThumb > 0 {
+				diameter = e.switchThumb
+			}
+			diameter = min(box.H, diameter)
+			inset := (box.H - diameter) / 2
 			x := box.X + inset + (box.W-box.H)*travel
 			thumb := t.Text
 			if t.Background.R > 127 {
@@ -945,22 +971,23 @@ func (s *Surface) drawElement(p *Painter, item entry) {
 			if item.disabled {
 				thumb = blend(thumb, t.Background, .5)
 			}
-			shape(SurfaceThumb, Rect{x, box.Y + inset, 16, 16}, 8, thumb, color.NRGBA{})
+			shape(SurfaceThumb, Rect{x, box.Y + inset, diameter, diameter}, diameter/2, thumb, color.NRGBA{})
 		case RadioKind:
 			if position > 0 {
 				dot := t.Accent
 				if item.disabled {
 					dot = blend(dot, t.Background, .5)
 				}
-				p.Fill(box.inset(8-4*position), dot, 4)
+				p.Fill(box.inset(box.H*(.5-.25*position)), dot, box.H/4)
 			}
 		default:
 			mark.A = uint8(math.Round(float64(mark.A) * position))
+			unit := box.H / 16
 			if e.mixed || s.selections[e.id].fadingMixed {
-				p.Line(box.X+4, box.Y+8, box.X+12, box.Y+8, 1.5, mark)
+				p.Line(box.X+4*unit, box.Y+8*unit, box.X+12*unit, box.Y+8*unit, 1.5*unit, mark)
 			} else if position > 0 {
-				p.Line(box.X+3, box.Y+8, box.X+6.5, box.Y+11, 1.5, mark)
-				p.Line(box.X+6.5, box.Y+11, box.X+12.5, box.Y+5, 1.5, mark)
+				p.Line(box.X+3*unit, box.Y+8*unit, box.X+6.5*unit, box.Y+11*unit, 1.5*unit, mark)
+				p.Line(box.X+6.5*unit, box.Y+11*unit, box.X+12.5*unit, box.Y+5*unit, 1.5*unit, mark)
 			}
 		}
 		focusRect, focusRadius = box, corner
@@ -1157,6 +1184,14 @@ func (s *Surface) drawElement(p *Painter, item entry) {
 		if e.kind == ButtonKind {
 			size := min(e.iconOptions.Size, r.W, r.H)
 			box = Rect{r.X + (r.W-size)/2, r.Y + (r.H-size)/2, size, size}
+			if !e.alignStart && e.textIndent > 0 {
+				label := fitLabel(e.text, max(0, r.W-4-e.textIndent), s.textWidth)
+				margin := max(0, (r.W-s.textWidth(label)-e.textIndent)/2)
+				box.X = r.X + margin
+				if item.rtl {
+					box.X = r.X + r.W - margin - size
+				}
+			}
 			if e.alignStart && e.text != "" {
 				box.X = r.X + 12
 				if item.rtl {

@@ -4,6 +4,27 @@ package baseui
 // viewport boundary. All positions are logical pixels.
 type Placement uint8
 
+// OverlayLayout configures popover attachment or docks a custom Modal. Gap
+// separates a popup from its anchor. Align positions it on the other axis,
+// respecting the anchor's text direction for Above/Below. A docked modal
+// leaves Inset DIP at the viewport edges. Left and right panels fill the
+// available height, while top and bottom panels keep their measured width.
+type OverlayLayout struct {
+	Align BoxAlignment
+	Gap   float64
+	Sheet bool
+	Side  Side
+	Inset float64
+}
+
+// OverlayLayout opts into explicit overlay sizing. Unconfigured popovers
+// retain their start alignment and 4 DIP gap. Existing Sheet and Drawer
+// controls retain their own edge placement.
+func (e *Element) OverlayLayout(layout OverlayLayout) *Element {
+	e.overlayLayout = &layout
+	return e
+}
+
 const (
 	Below Placement = iota
 	Above
@@ -108,7 +129,26 @@ func (s *Surface) relayout() {
 	s.placing = ""
 }
 func (s *Surface) placeOverlay(e *Element) (Rect, bool) {
-	screen := Rect{W: float64(s.width), H: float64(s.height)}.inset(8)
+	viewport := Rect{W: float64(s.width), H: float64(s.height)}
+	opts := e.overlayLayout
+	if e.kind == ModalKind && !e.sheet && e.notifications == nil && opts != nil && opts.Sheet {
+		inset := min(opts.Inset, min(viewport.W, viewport.H)/2)
+		area := viewport.inset(inset)
+		w, h := s.measure(e, area.W)
+		area.W = min(area.W, w)
+		switch opts.Side {
+		case Right:
+			area.X = viewport.W - area.W - inset
+		case Top, Bottom:
+			area.H = min(area.H, h)
+			area.X = (viewport.W - area.W) / 2
+			if opts.Side == Bottom {
+				area.Y = viewport.H - inset - area.H
+			}
+		}
+		return area, true
+	}
+	screen := viewport.inset(8)
 	w, h := s.measure(e, screen.W)
 	w = min(w, screen.W)
 	h = min(h, screen.H)
@@ -148,10 +188,14 @@ func (s *Surface) placeOverlay(e *Element) (Rect, bool) {
 	if e.role == "listbox" && e.menuStyled {
 		w = min(screen.W, max(w, a.bounds.W))
 	}
-	x, y := a.bounds.X, a.bounds.Y+a.bounds.H+4
-	if a.rtl && e.placement != Beside {
-		x += a.bounds.W - w
+	gap, align := 4., 0.
+	if opts != nil {
+		gap, align = opts.Gap, float64(opts.Align)/2
 	}
+	if a.rtl && e.placement != Beside {
+		align = 1 - align
+	}
+	x, y := a.bounds.X+(a.bounds.W-w)*align, a.bounds.Y+a.bounds.H+gap
 	if e.pointAnchor {
 		x = a.bounds.X + e.pointX
 		y = a.bounds.Y + e.pointY
@@ -159,19 +203,19 @@ func (s *Surface) placeOverlay(e *Element) (Rect, bool) {
 	}
 	switch e.placement {
 	case Above:
-		y = a.bounds.Y - h - 4
+		y = a.bounds.Y - h - gap
 		if y < screen.Y {
-			y = a.bounds.Y + a.bounds.H + 4
+			y = a.bounds.Y + a.bounds.H + gap
 		}
 	case Beside:
-		x = a.bounds.X + a.bounds.W + 4
-		y = a.bounds.Y
+		x = a.bounds.X + a.bounds.W + gap
+		y = a.bounds.Y + (a.bounds.H-h)*align
 		if x+w > screen.X+screen.W {
-			x = a.bounds.X - w - 4
+			x = a.bounds.X - w - gap
 		}
 	default:
-		if y+h > screen.Y+screen.H && a.bounds.Y-h-4 >= screen.Y {
-			y = a.bounds.Y - h - 4
+		if y+h > screen.Y+screen.H && a.bounds.Y-h-gap >= screen.Y {
+			y = a.bounds.Y - h - gap
 		}
 	}
 	return Rect{max(screen.X, min(x, screen.X+screen.W-w)), max(screen.Y, min(y, screen.Y+screen.H-h)), w, h}, true

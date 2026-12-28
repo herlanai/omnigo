@@ -94,3 +94,14 @@ func MenuButton(id, label string, source IconSource, action func()) *Element {
 	e.iconOptions = IconOptions{Size: 20}
 	return e
 }
+
+// ButtonIcon places an icon next to a centered button label. It participates
+// in natural width measurement and follows the layout direction.
+func (e *Element) ButtonIcon(source IconSource, size, gap float64) *Element {
+	if e.kind != ButtonKind || source == nil || !finite(size) || !finite(gap) || size <= 0 || size > 1024 || gap < 0 {
+		panic("baseui: invalid button icon")
+	}
+	e.iconSource, e.iconOptions = source, IconOptions{Size: size}
+	e.textIndent = size + gap
+	return e
+}

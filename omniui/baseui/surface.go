@@ -86,6 +86,8 @@ type Surface struct {
 	syncingHover         bool
 	pointerKnown         bool
 	pointerX, pointerY   float64
+	switchStart          float64
+	switchMoving         bool
 
 	splitDrag                         string
 	splitStart                        float64
@@ -306,6 +308,10 @@ func (s *Surface) Mount(root *Element) error {
 		}
 		if e.placement > Beside {
 			return nil, errors.New("baseui: invalid popup placement")
+		}
+		if o := e.overlayLayout; o != nil && (o.Side > Bottom || o.Align > BoxEnd ||
+			!finite(o.Gap) || o.Gap < 0 || !finite(o.Inset) || o.Inset < 0) {
+			return nil, errors.New("baseui: invalid overlay layout")
 		}
 		if e.kind == ScrollKind && (e.scroll == nil || !finite(e.scroll.X) || !finite(e.scroll.Y)) {
 			return nil, errors.New("baseui: invalid scroll state")
@@ -713,6 +719,12 @@ func (s *Surface) measureNatural(e *Element, width float64) (float64, float64) {
 	case CheckboxKind, RadioKind:
 		if w == 0 {
 			w = s.textWidth(e.text) + 32
+			if e.checkWidth > 0 {
+				w = e.checkWidth
+				if e.text != "" {
+					w += 8 + s.textWidth(e.text)
+				}
+			}
 		}
 		if h == 0 {
 			h = s.theme.Height
@@ -720,6 +732,12 @@ func (s *Surface) measureNatural(e *Element, width float64) (float64, float64) {
 	case SwitchKind:
 		if w == 0 {
 			w = s.textWidth(e.text) + 52
+			if e.checkWidth > 0 {
+				w = e.checkWidth
+				if e.text != "" {
+					w += 8 + s.textWidth(e.text)
+				}
+			}
 		}
 		if h == 0 {
 			h = s.theme.Height
@@ -1186,6 +1204,7 @@ func (s *Surface) Pointer(ev PointerEvent) error {
 			}
 		}
 		s.pressed = target
+		s.switchStart, s.switchMoving = ev.X, false
 		if target == "" {
 			s.cancelRecording()
 		} else if !s.RecordingShortcut() || target != s.focus+"/clear" {
@@ -1226,6 +1245,12 @@ func (s *Surface) Pointer(ev PointerEvent) error {
 		}
 		return s.drag(ev.X, ev.Y, ev.Shift)
 	case "move":
+		if e, ok := s.enabled(s.pressed); ok && e.element.switchDraggable && !e.element.readOnly {
+			if s.switchMoving || math.Abs(ev.X-s.switchStart) >= 4 {
+				s.switchMoving = true
+				s.touch()
+			}
+		}
 		if s.splitDrag != "" {
 			s.dragSplit(ev.X, ev.Y)
 			return nil
@@ -1247,6 +1272,7 @@ func (s *Surface) Pointer(ev PointerEvent) error {
 		s.hover = ""
 		s.touch()
 	case "cancel":
+		s.switchMoving = false
 		s.hover = ""
 		s.touch()
 		s.scrollDrag = ""
@@ -1273,6 +1299,15 @@ func (s *Surface) Pointer(ev PointerEvent) error {
 		}
 		pressed := s.pressed
 		s.pressed = ""
+		if s.switchMoving {
+			s.switchMoving = false
+			if e, ok := s.enabled(pressed); ok && e.element.switchDraggable && !e.element.readOnly {
+				if (s.switchPosition(e) >= .5) != e.element.checked {
+					return guarded(e.element.activate)
+				}
+				return nil
+			}
+		}
 		if pressed != "" && pressed == target {
 			e, ok := s.enabled(pressed)
 			if ok && !e.element.readOnly && e.element.kind != SliderKind {

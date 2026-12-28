@@ -220,6 +220,21 @@ func (s *Surface) NextWakeupForFrame(interval time.Duration) (time.Duration, boo
 			delay, scheduled = next, true
 		}
 	}
+	if !s.inactive {
+		for _, index := range s.frameCandidates.frames {
+			item := s.entries[index]
+			next := item.element.wakeAfter
+			if next == nil || item.disabled || item.element.readOnly || item.clip.W <= 0 || item.clip.H <= 0 {
+				continue
+			}
+			if wait := next(s.now); wait > 0 {
+				wait = max(wait, time.Millisecond)
+				if !scheduled || wait < delay {
+					delay, scheduled = wait, true
+				}
+			}
+		}
+	}
 	for _, state := range s.hoverStates {
 		if state.waiting {
 			next := max(time.Duration(0), state.deadline-s.now)
