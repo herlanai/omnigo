@@ -6,6 +6,7 @@ platform-specific CI adapters. Run repository commands from the checkout root.
 
 | Command | Responsibility |
 | --- | --- |
+| [compare](compare/README.md) | Matched public API benchmarks, CPU frames and native macOS counter probes |
 | `dev` | Studio development, packaging, catalog generation, and Chromium setup |
 | `controlaudit` | Control declaration inventory and coverage checks |
 | `featureaudit` | Feature and framework-internal reference inventories |

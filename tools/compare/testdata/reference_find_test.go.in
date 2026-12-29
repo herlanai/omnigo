@@ -1,0 +1,19 @@
+package compare_test
+
+import "github.com/egoist/mygo/ui/editor"
+
+func prepareFind(source string, fold, word, pattern bool) func(string) (int, string) {
+	st := &editor.State{Buffer: editor.NewBuffer(source)}
+	st.SetFindQuery(editor.FindQuery{CaseSensitive: !fold, WholeWord: word, Regexp: pattern})
+	var last string
+	return func(query string) (int, string) {
+		if last != query {
+			st.Find(query)
+			last = query
+		} else {
+			st.Run(editor.FindNext)
+		}
+		count, _ := st.FindMatches()
+		return count, st.SelectedText()
+	}
+}

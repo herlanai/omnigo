@@ -104,7 +104,7 @@ type Element struct {
 	menuStyled                            bool
 	onCopySelection                       func() string
 	onPaste                               func(string)
-	inputMethod                           bool
+	inputMethod, noInputMethod            bool
 	inputMethodCaret                      Rect
 	selectableText                        bool
 	inputInset                            *float64
@@ -166,6 +166,7 @@ type Element struct {
 	skipTab           bool
 	suppressFocusRing bool
 	focusTarget       string
+	richFocus         *richLinkFocus
 
 	textIndent float64
 	treeLevel  int
@@ -195,7 +196,9 @@ type Element struct {
 	revealChild                  string
 
 	scroll            *ScrollState
-	virtualText       *virtualTextSnapshot
+	virtualList       *virtualListSnapshot
+	optionRows        *optionRows
+	scrollDecor       *scrollDecorations
 	horizontal        bool
 	anchor, autoFocus string
 	placement         Placement
@@ -218,7 +221,7 @@ type Element struct {
 	paint                                                         func(*Painter, Rect)
 	onKey                                                         func(KeyEvent) bool
 	onSubmit                                                      func()
-	onBlur                                                        func()
+	onBlur                                                        func(editable bool)
 	focusInterval                                                 time.Duration
 	animated                                                      bool
 }
@@ -276,11 +279,14 @@ func (e *Element) OnTextChange(fn func(string)) *Element {
 
 // OnBlur runs on the UI goroutine when the control loses focus.
 func (e *Element) OnBlur(fn func()) *Element {
-	previous := e.onBlur
-	if previous == nil {
-		e.onBlur = fn
-	} else if fn != nil {
-		e.onBlur = func() { previous(); fn() }
+	if fn != nil {
+		previous := e.onBlur
+		e.onBlur = func(editable bool) {
+			if previous != nil {
+				previous(editable)
+			}
+			fn()
+		}
 	}
 	return e
 }

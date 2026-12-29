@@ -34,6 +34,10 @@ type TrayOptions struct {
 	RightToLeft        bool
 	Menu               []MenuItem
 	OnEvent            func(TrayEvent)
+	// OnMenuWillOpen supplies a fresh menu when AppKit asks to prepare it.
+	// It runs on the UI goroutine. Return nil to keep the previous menu,
+	// or an empty non-nil slice to clear it. Do not wait for Tray methods.
+	OnMenuWillOpen func() []MenuItem
 }
 type TrayState struct {
 	Bounds        ScreenRect

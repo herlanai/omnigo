@@ -52,6 +52,7 @@ func writeConfig(write projectWriter, kind, name, id string) error {
 		c.Dev.Watch = append(c.Dev.Watch, "ui/src", "ui/package.json", "ui/package-lock.json", "ui/vite.config.ts")
 	} else {
 		c.WebView = kind == "webview"
+		c.GoOnly = kind == "go"
 		if (runtime.GOOS == "windows" || runtime.GOOS == "linux") && (runtime.GOARCH == "amd64" || runtime.GOARCH == "arm64") {
 			c.GOOS, c.GOARCH = runtime.GOOS, runtime.GOARCH
 			if c.GOOS == "windows" {
@@ -147,6 +148,8 @@ Review THIRD_PARTY_NOTICES.md and licenses when adding dependencies.
 `, name, kind, name)
 	if kind == "webview" {
 		readme += "Edit app/web/index.html for the embedded static workspace. The example has local browser interactions; it does not implement an RPC protocol. For Go service calls, use the canonical OmniWebClient/HTTPTransport from omniweb/client/index.ts with a frontend build, and set toolchain to web in omnigo.json if Node is required.\n"
+	} else {
+		readme += "This Go window project uses goOnly in omnigo.json. To build directly use go build -tags omnigo_goonly ./app. Turn off goOnly before adding Web main-window or HTTP APIs from the root package. Debug symbols are kept by default. You can set strip to true for a smaller release.\n"
 	}
 	return write("README.md", []byte(readme))
 }

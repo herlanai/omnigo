@@ -1,48 +1,48 @@
 package baseui
 
+// Keep measurements in child order, excluding hidden and out-of-flow nodes.
+// The common short row fits in the caller's stack buffer.
+type rowSize struct {
+	index          int
+	original, w, h float64
+}
+
 // rowSizes assigns growing children their share of remaining width before
 // measuring wrapped height. Intrinsic flexible children shrink when necessary;
 // explicitly sized children retain their requested width.
-func (s *Surface) rowSizes(e *Element, width float64) map[*Element]Rect {
-	result := map[*Element]Rect{}
+func (s *Surface) rowSizes(e *Element, width float64, result []rowSize) int {
 	fixed, grow := 0., 0.
 	count := 0
-	for _, c := range e.children {
+	for index, c := range e.children {
 		if c.hidden || overlay(c) || isAbsolute(c) || (c.toast != nil && !c.toast.active) {
 			continue
 		}
 		w, h := s.measure(c, width)
+		r := rowSize{index: index, original: w, w: w, h: h}
 		if c.grow > 0 {
 			grow += c.grow
-			w = 0
+			r.w = 0
 		} else {
 			fixed += w
 		}
-		result[c] = Rect{W: w, H: h}
+		result[count] = r
 		count++
 	}
-	available := max(0, width-float64(max(0, count-1))*e.gap)
+	result = result[:count]
+	available := max(0, width-float64(max(0, len(result)-1))*e.gap)
 	if fixed > available {
 		flexible := 0.
-		for _, c := range e.children {
-			r, ok := result[c]
-			if !ok {
-				continue
-			}
-			if c.width == 0 && c.grow == 0 {
-				flexible += r.W
+		for _, r := range result {
+			if e.children[r.index].width == 0 && e.children[r.index].grow == 0 {
+				flexible += r.w
 			}
 		}
 		reduction := min(flexible, fixed-available)
 		if flexible > 0 {
-			for _, c := range e.children {
-				r, ok := result[c]
-				if !ok {
-					continue
-				}
-				if c.width == 0 && c.grow == 0 {
-					r.W = max(0, r.W-reduction*r.W/flexible)
-					result[c] = r
+			for i := range result {
+				r := &result[i]
+				if e.children[r.index].width == 0 && e.children[r.index].grow == 0 {
+					r.w = max(0, r.w-reduction*r.w/flexible)
 				}
 			}
 			fixed -= reduction
@@ -50,19 +50,20 @@ func (s *Surface) rowSizes(e *Element, width float64) map[*Element]Rect {
 	}
 	// Freeze constrained children and redistribute their unused share. Merely
 	// clipping MaxWidth during placement leaves a hole at the end of the row.
-	var pending []*Element
+	var local [8]int
+	pending := local[:0]
 	if grow > 0 {
-		pending = make([]*Element, 0, count)
-	}
-	for _, c := range e.children {
-		if _, ok := result[c]; ok && c.grow > 0 {
-			pending = append(pending, c)
+		for i, r := range result {
+			if e.children[r.index].grow > 0 {
+				pending = append(pending, i)
+			}
 		}
 	}
 	remaining := max(0, available-fixed)
 	for len(pending) > 0 {
 		violation := 0.
-		for _, c := range pending {
+		for _, i := range pending {
+			c := e.children[result[i].index]
 			w := remaining * c.grow / grow
 			clamped := w
 			if b := c.boxLayout; b != nil {
@@ -71,9 +72,7 @@ func (s *Surface) rowSizes(e *Element, width float64) map[*Element]Rect {
 					clamped = min(clamped, b.MaxWidth)
 				}
 			}
-			r := result[c]
-			r.W = clamped
-			result[c] = r
+			result[i].w = clamped
 			violation += clamped - w
 		}
 		if violation > -1e-8 && violation < 1e-8 {
@@ -82,13 +81,14 @@ func (s *Surface) rowSizes(e *Element, width float64) map[*Element]Rect {
 		weight := grow
 		space := remaining
 		next := pending[:0]
-		for _, c := range pending {
-			delta := result[c].W - space*c.grow/weight
+		for _, i := range pending {
+			r := result[i]
+			delta := r.w - space*e.children[r.index].grow/weight
 			if (violation > 0 && delta > 0) || (violation < 0 && delta < 0) {
-				remaining = max(0, remaining-result[c].W)
-				grow -= c.grow
+				remaining = max(0, remaining-r.w)
+				grow -= e.children[r.index].grow
 			} else {
-				next = append(next, c)
+				next = append(next, i)
 			}
 		}
 		if len(next) == len(pending) {
@@ -96,13 +96,11 @@ func (s *Surface) rowSizes(e *Element, width float64) map[*Element]Rect {
 		}
 		pending = next
 	}
-	for _, c := range e.children {
-		r, ok := result[c]
-		if !ok {
-			continue
+	for i := range result {
+		r := &result[i]
+		if r.w != width {
+			_, r.h = s.measure(e.children[r.index], r.w)
 		}
-		_, r.H = s.measure(c, r.W)
-		result[c] = r
 	}
-	return result
+	return count
 }

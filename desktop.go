@@ -51,6 +51,11 @@ type TrayEvent = omniwindow.TrayEvent
 type TrayState = omniwindow.TrayState
 type Tray = host.Tray
 
+var (
+	ErrTrayClosed          = host.ErrTrayClosed
+	ErrTrayItemUnavailable = host.ErrTrayItemUnavailable
+)
+
 // NewTray creates a native status item after readiness. Call from a worker.
 // The application owns its lifetime; Close removes it earlier. macOS-only.
 func (a *Application) NewTray(ctx context.Context, o TrayOptions) (*Tray, error) {

@@ -7,6 +7,7 @@ import (
 )
 
 var ErrTrayClosed = errors.New("host: tray is closed")
+var ErrTrayItemUnavailable = errors.New("host: tray menu item unavailable")
 
 type trayDriver interface {
 	update(omniwindow.TrayOptions) error
@@ -14,6 +15,11 @@ type trayDriver interface {
 	popup() error
 	dismiss()
 	close()
+}
+
+type trayMenuDriver interface {
+	menuSnapshot() ([]omniwindow.MenuItem, error)
+	activateMenuItem(string) error
 }
 
 // Tray is an application-owned status item. Methods are worker-facing. Close is
@@ -131,4 +137,40 @@ func (t *Tray) State(ctx context.Context) (omniwindow.TrayState, error) {
 		return omniwindow.TrayState{}, err
 	}
 	return result, nil
+}
+
+func (t *Tray) withMenu(ctx context.Context, run func(trayMenuDriver) error) error {
+	return t.host.callUI(ctx, func() error {
+		if t.closed {
+			return ErrTrayClosed
+		}
+		d, ok := t.driver.(trayMenuDriver)
+		if !ok {
+			return ErrUnsupported
+		}
+		return run(d)
+	})
+}
+
+// MenuSnapshot returns an owned copy of the last installed menu, including
+// hidden entries. Reading does not open the menu or run OnMenuWillOpen.
+func (t *Tray) MenuSnapshot(ctx context.Context) ([]omniwindow.MenuItem, error) {
+	var items []omniwindow.MenuItem
+	err := t.withMenu(ctx, func(d trayMenuDriver) error {
+		var err error
+		items, err = d.menuSnapshot()
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+// ActivateMenuItem invokes an enabled, visible leaf in this tray's installed
+// menu by its stable ID. It uses the same native action as pointer selection.
+func (t *Tray) ActivateMenuItem(ctx context.Context, id string) error {
+	return t.withMenu(ctx, func(d trayMenuDriver) error {
+		return d.activateMenuItem(id)
+	})
 }

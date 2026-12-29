@@ -18,6 +18,9 @@ omni init --template go --framework "$PWD" --module example.com/notes \
 默认模板是 go（旧默认浏览器模板现在需显式 --template browser）。
 Go 与静态 WebView 模板不需要 Node；浏览器模板需要 Node 24+ 与 npm。
 模板使用本地 go.mod replace，移动框架目录后需更新替换路径。
+新建的纯 Go 桌面项目在 `omnigo.json` 启用 `goOnly`。直接执行 Go 命令时使用
+`go test -tags omnigo_goonly ./...`。引入 Web 主窗口或根包 HTTP API 前先关闭此选项。
+已有项目和 WebView 模板不受影响。发布时可单独设置 `"strip": true` 去掉调试符号。
 
 ## Go / WebView 桌面
 

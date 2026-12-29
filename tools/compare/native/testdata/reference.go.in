@@ -1,0 +1,40 @@
+package main
+
+import (
+	"fmt"
+	"io"
+	"log"
+	"os"
+	"strconv"
+
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
+
+func content() {
+	value := ui.NewSignal(0)
+	controls := func() {
+		ui.Button("Minus").OnClick(func() { value.Set(value.Get() - 1) })
+		ui.Button("Reset").OnClick(func() { value.Set(0) })
+		ui.Button("Plus").OnClick(func() { value.Set(value.Get() + 1) })
+	}
+	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Gap(16)).Children(func() {
+		ui.Text(func() string { return strconv.Itoa(value.Get()) }).Style(style.FontSize(36), style.FontWeight(style.Bold))
+		ui.Row().Style(style.Gap(8)).Children(controls)
+	})
+}
+
+func main() {
+	options := mygo.WindowOptions{Title: "Counter", Width: 360, Height: 260, UseContentSize: true, Content: ui.View(content)}
+	mygo.App.WhenReady(func() {
+		window := mygo.NewWindow(options)
+		window.OnReadyToShow(func() {
+			fmt.Println("ready")
+			go func() { _, _ = io.Copy(io.Discard, os.Stdin); mygo.App.Quit() }()
+		})
+	})
+	if err := mygo.App.Run(); err != nil {
+		log.Fatal(err)
+	}
+}

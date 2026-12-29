@@ -8,11 +8,47 @@ import (
 	"os"
 	"runtime"
 	"testing"
+	"time"
 	"unsafe"
 
 	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
+	ui "github.com/herlanai/omnigo/omniui/baseui"
 )
+
+func TestFrameSuspensionAndResume(t *testing.T) {
+	s, err := ui.NewSurface(80, 60, ui.NewTheme(false))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if err := s.Mount(ui.Column("root").Animate(true)); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Unix(10, 0)
+	w := &window{surface: s, timer: time.NewTimer(time.Hour), frameDeadline: now, cadence: frameCadence{deadline: now, period: time.Second / 60}}
+	defer w.timer.Stop()
+	w.suspendFrames()
+	w.suspendFrames()
+	if !w.framesSuspended || w.timer.Stop() || !w.frameDeadline.IsZero() || w.cadence != (frameCadence{}) {
+		t.Fatal("occlusion left the fallback clock armed")
+	}
+	if !w.resumeFrames() || w.resumeFrames() || w.framesSuspended {
+		t.Fatal("expected exactly one restart for the active animation")
+	}
+	w.suspendFrames()
+	if err := s.Mount(ui.Text("static", "done")); err != nil {
+		t.Fatal(err)
+	}
+	if w.resumeFrames() {
+		t.Fatal("static window requested an extra paint")
+	}
+	w.suspendFrames()
+	w.pendingMount = true
+	if !w.resumeFrames() || !w.pendingMount {
+		t.Fatal("missed a pending rebuild")
+	}
+}
 
 func TestNativePixelOwnership(t *testing.T) {
 	if os.Getenv("OMNIGO_NATIVE_PIXEL_TEST") != "1" {

@@ -30,7 +30,7 @@ err = surface.Mount(build())
 image, err := surface.Render()
 ```
 
-此示例中的 `save` 为应用函数。Surface、TextBuffer 和控件状态由同一 UI goroutine 使用。后台任务通过 `env.RunTask` 返回 UI 回调。应用必须处理返回错误。默认在状态改变后重建并 Mount，固定结构可使用 [BindText、BindValue 和 BindDisabled](../../docs/window-state.md) 合并更新。
+此示例中的 `save` 为应用函数。Surface、TextBuffer 和控件状态由同一 UI goroutine 使用。后台任务通过 `env.RunTask` 返回 UI 回调。应用必须处理返回错误。默认在状态改变后重建并 Mount，固定结构可使用 [文字、数值、禁用状态与尺寸绑定](../../docs/window-state.md) 合并更新。
 
 ## 控件和行为
 
@@ -214,7 +214,13 @@ Studio 采用参考的 1040×840 逻辑画布、32 外边距、24 主间距，�
 
 ## 精确小数与通用树形数据
 
-`DecimalInput` 使用 `math/big.Int` 进行精确十进制运算，`Step` 的小数位数确定精度；支持可选上下限、合法千位分组、输入校验、方向键步进和 Enter/Escape 规范化草稿。输入法组合期间不步进，外部 Value 更新会替换草稿。失焦格式化与本地化小数分隔符仍待补充。
+`DecimalInput` 使用 `math/big.Int` 精确步进，`Step` 的小数位数确定精度。支持上下限、千位分组、输入校验和方向键。按 Enter、Escape 或可编辑状态下失焦时，草稿恢复为最近有效值并补齐小数位。输入法组合期间不步进。外部 Value 更新会替换草稿。小数分隔符仍固定为英文句点。
+
+`NumberInputParts` 与 `DecimalInputParts` 返回 `Root`、`Input`、`Decrease` 和 `Increase`。
+`TimeInputParts` 返回 `Root`、`Hours`、`Minutes`、`Separator` 与 12 小时制下的 `Period`。
+在 Mount 前分别设置样式，只挂载一次 Root。`Surface.FocusWithin(id)` 查询当前控件或其子项是否拥有活动焦点。
+`Input` 和 `Textarea` 可调用 `InputMethodEnabled(false)` 关闭原生组合输入，保留键盘直接输入与粘贴。
+需要软键盘的移动端请保留默认设置。代码编辑器使用 `CodeEditorOptions.NoInputMethod`。
 
 `TreeOutline[K]`（避开既有 `Outline` 按钮样式常量）和 `OutlineTable[K]` 通过 ID、Label、Children 回调接受业务数据，按键保持展开和选择状态。支持父子与同级键盘导航、typeahead、禁用继承、独立展开按钮和激活回调；表格支持固定表头、固定/弹性列宽与自定义 Go 单元格。设置 OutlineOptions.RowHeight（至少 32 DIP）可启用固定行高虚拟化，Height 默认 280；自定义单元格必须适配该高度。仍需遍历展开层级以维护键盘导航；多选、拖拽和列排序/调整宽度仍未实现。
 
@@ -351,3 +357,80 @@ WindowButtons 仅在 macOS 隐藏标题栏时重排，恢复标题栏后返回�
 - `KbdGroup("shortcut", "Ctrl", "Shift", "K")` 组合快捷键键帽。ButtonGroup 默认相邻按钮共用接缝，调用 `.Gap(4)` 可以恢复分离布局。ToggleGroup 中方向键只移动焦点，Enter 或空格切换选项。Accordion 的方向键、Home 和 End 在可用标题之间移动。
 
 [shadcn 对照记录及复测方式](../../docs/compatibility/controls/shadcn.md)
+
+### 文档查找、补全与差异
+
+`CodeEditorState` 的查找栏和程序调用共用 `FindOptions`。默认按字面量区分大小写。可组合
+`IgnoreCase`、`WholeWord`、`Regexp` 和 `Within`。范围按从零开始的 rune 计数，采用左闭右开区间。
+整词边界识别 Unicode 字母、数字、组合标记及下划线。匹配不会从字素簇或 CRLF 中间截断。
+Go 正则中的锚点仍能看到整个文档，范围只过滤完整匹配。
+
+```go
+editor := &ui.CodeEditorState{
+    Text: ui.NewTextBuffer("x-12 x-34"),
+    FindOptions: ui.CodeFindOptions{Regexp: true},
+}
+count, err := editor.FindMatchCount("x-([0-9]+)")
+if err == nil && count > 0 {
+    _, err = editor.ReplaceAll("x-([0-9]+)", "item-$1")
+}
+```
+
+主快捷键加 F 打开查找，加 Option/Alt 和 F 定位替换输入框，加 G 或 F3 跳到下一处，
+配合 Shift 反向跳转。Esc 关闭。只读视图保留查找并隐藏替换控件。程序调用
+`FindNext(query, backward)`、`ReplaceNext` 或 `ReplaceAll` 时，由调用方执行编辑权限检查。
+正则替换支持 Go 捕获组展开。文档版本、范围或条件发生变化时会重建匹配索引。
+替换在同一次撤销中提交，输入法尚未提交、无效表达式或超过 `TextBuffer.Limit` 时不做部分写入。
+`Within` 在替换成功时更新为新范围。外部改动、撤销或切换文档后，应用应重新设置需要保留的范围。
+
+`CompletionState.Begin` 捕获文档快照和默认替换区间。单个候选的
+`CompletionItem.Range = &ui.CodeSelection{Anchor: start, Caret: end}` 可覆盖默认区间。
+起止相同表示插入。通过 `BeginProvider` 接入语言服务时，服务负责整组编辑，包括
+[额外导入和 UTF-16 转换](../plugins/lsp/README.md)。
+
+`DiffState.RevertHunks(0, 3)` 可一次还原多个片段，索引须属于同一个当前差异，且不能重复。
+`Undo` 和 `Redo` 以整次操作为单位。直接更换输入或调用 `SetText` 会清除旧历史。
+`ToggleLayout` 切换并排与统一布局，并尽量保留滚动锚点。长行可横向滚动，行号保持固定。
+大规模重复文本超出精确算法预算时，`Coarse()` 报告粗略区间。应用应在还原前提示用户。
+
+### 大列表与绘制
+
+- `Select` 和 `Combobox` 的 Go 弹层超过 32 项时仅构造可见行、少量预取行及需要保留焦点的行。
+  支持方向键、Home、End、PageUp 和 PageDown。原地修改选项也会被识别，每次重建仍需比较输入。
+  原生菜单的呈现由系统控制。未挂载行不会同时出现在辅助功能树中。
+- 已挂载的固定高度 `VirtualList` 与 `VirtualTextList` 支持 `Surface.ScrollVirtualList(id, y)`。
+  滚轮和 `ScrollTo` 也会更新范围。滚动过程中保留仍可用的行，数据或回调变化时重新构建并 Mount。
+  自定义行应使用传入的 ID 前缀。变高列表和网格仍按原接口重建。
+- `RichTextOptions.FocusLink` 可在一次 Mount 时聚焦指定的链接并显示所在片段。多次传入同一目标会重复定位。
+  [Markdown 插件](../plugins/markdown/README.md) 使用它在脚注和引用之间往返。
+- 文本缓冲区在输入有效且较大时可以共享初始字符串的底层存储。从较大字符串截取少量文本并希望立即释放
+  大字符串时，调用方可在交给缓冲区前使用 `strings.Clone`。快照及撤销历史也会保留被引用的内容。
+- `TextSnapshot.WriteTo(w)` 流式写出 UTF-8 内容并保留换行符。保存到文件时可配合
+  `bufio.Writer` 并检查写入及 Flush 错误。`Slice` 返回的字符串可能引用原文。
+
+### 源行标记与滚动概览
+
+`CodeEditorOptions.Gutter`、`DiffState.OldGutter` 和 `DiffState.NewGutter` 接受
+`*LineGutter`。按各自文档的零基源行号索引。折行只显示首行的标记，折叠行和组合输入期间的
+编辑器标记不参与交互。每次构建会复制标记表，源文件变化后由应用更新行号。
+只给可见行创建控件。带标签的标记提供提示和辅助功能名称。传入 `OnClick` 后，
+空白行也支持点击，焦点所在的列用上下键移动到相邻的可见行，回车或空格触发操作。
+
+```go
+bookmarks := &ui.LineGutter{Marks: make(map[int]ui.GutterMark)}
+bookmarks.OnClick = func(line int) {
+    if _, ok := bookmarks.Marks[line]; ok {
+        delete(bookmarks.Marks, line)
+    } else {
+        bookmarks.Marks[line] = ui.GutterMark{Label: "Bookmark"}
+    }
+}
+// 在 View 中复用 bookmarks 和 editor，避免重建状态。
+view := ui.CodeEditor("source", editor, ui.CodeEditorOptions{Gutter: bookmarks})
+```
+
+可指定 `GutterMark.Icon` 与 `Color`，默认绘制圆点。行标记使用 `<滚动区 ID>/gutter/`
+前缀。独立的 `ScrollArea.ScrollMarks`、`CodeEditorOptions.ScrollMarks` 与
+`DiffState.ScrollMarks` 接受 `[]ScrollMark`，按完整内容高度的 0 到 1 比例标记位置或跨度。
+`DiffView` 与 `DiffReview` 默认把新增、删除和修改标在同一条竖向滚动条，切换布局重新对齐。
+设置 `HideOverview` 可隐藏自动标记。应用标记显示在其上层，滚动条仍可点击、拖拽。

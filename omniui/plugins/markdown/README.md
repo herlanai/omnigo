@@ -30,3 +30,13 @@ remain outside this path. The capability audit remains partial.
 Goldmark's MIT license is preserved in LICENSE.goldmark. Tests cover source changes, limits, links, original-byte code copy, table geometry, alerts, image callbacks, task semantics and light/dark layout. Studio provides a resizable live source/preview split, heading links, append, code wrap, copy Markdown and reset controls.
 
 `Options.CopyIcon` 可传入 `baseui.IconSource`，使代码块使用图标复制按钮和 Copy 提示；未设置时保留默认文字动作。复制回调仍收到原始代码字节，不受显示样式影响。
+
+## Footnote navigation
+
+Keep one `State` per document. Activating a footnote reference scrolls to its
+backlink on the next build. The return action selects that same reference,
+even when several references occur in one wrapped paragraph. Use Left and
+Right to choose among links, Home or End to reach an edge, and Enter to follow.
+The enclosing scroll area reveals the selected fragment. Local footnote jumps
+work without `Options.OnLink`. Ordinary links still use the application callback.
+A changed document or a different root ID discards pending navigation.

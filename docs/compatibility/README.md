@@ -2,6 +2,8 @@
 
 > 本文保留按日期的历史过程与证据；旧条目中的“当前/尚未”仅指当批次。最新能力以 [当前状态](../status.md) 为准，历史缺口的关闭需要后续证据。
 
+[MyGo 同机实测与能力差距](mygo.md) 单独记录参考版本、公开接口对照、原始样本和未验收项目，原有 Golet 审计的分母保持不变。
+
 审计按职责分为 [控件](controls/README.md)、[平台](platform/README.md)、
 [服务](services/README.md)、[专项功能](features/README.md) 和
 [框架内部契约](framework/README.md)。`reference.json` 保存只读参考快照，

@@ -68,6 +68,19 @@ func TestEditorStructurePropagatesLexicalEdits(t *testing.T) {
 	}
 }
 
+// Search controls are mounted only while the bar is open. Locate the editor
+// by its stable ID rather than its sibling index in the current toolbar.
+func testEditorInput(t *testing.T, root *Element) *Element {
+	t.Helper()
+	for _, child := range root.children {
+		if child.id == root.id+"/scroll" && len(child.children) == 1 && child.children[0].id == root.id+"/input" {
+			return child.children[0]
+		}
+	}
+	t.Fatal("missing editor input")
+	return nil
+}
+
 func TestEditorVisualAndWidthDifferential(t *testing.T) {
 	for _, language := range []string{"go", "text"} {
 		for _, wrap := range []bool{false, true} {
@@ -77,7 +90,7 @@ func TestEditorVisualAndWidthDifferential(t *testing.T) {
 			replacements := []string{"", "A", "😀", "\n", "\r\n", "\t", "中文", "e\u0301", "👨‍👩‍👧‍👦", "/*", "*/", "(abc)", "duplicate", "long long long line"}
 			check := func(st *CodeEditorState) {
 				root := CodeEditor("editor", st, options)
-				input := root.children[2].children[0]
+				input := testEditorInput(t, root)
 				input.measureContent(92)
 				if !options.SoftWrap {
 					source, _ := codeVirtualDocument(st.Text)
@@ -163,7 +176,7 @@ func TestEditorPagedSyntaxAndLazyDocument(t *testing.T) {
 	o := CodeEditorOptions{Language: "go", Height: 160}
 	build := func() {
 		e := CodeEditor("editor", st, o)
-		e.children[2].children[0].measureContent(500)
+		testEditorInput(t, e).measureContent(500)
 	}
 	build()
 	compare := func() {

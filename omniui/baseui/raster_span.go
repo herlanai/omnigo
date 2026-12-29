@@ -7,6 +7,44 @@ import (
 	"math"
 )
 
+// fillOpaqueRect handles opaque fills whose visible edges lie exactly on the
+// pixel grid. Fractional coverage and rounded corners stay on rasterSpans.
+func (p *Painter) fillOpaqueRect(r Rect, c color.NRGBA) bool {
+	if !finite(r.X) || !finite(r.Y) || !finite(r.W) || !finite(r.H) || r.W <= 0 || r.H <= 0 {
+		return true
+	}
+	scale := p.Scale()
+	left := max(r.X, p.clip.X) * scale
+	top := max(r.Y, p.clip.Y) * scale
+	right := min(r.X+r.W, p.clip.X+p.clip.W) * scale
+	bottom := min(r.Y+r.H, p.clip.Y+p.clip.H) * scale
+	if left >= right || top >= bottom {
+		// Adjacent fractional edges can still share a coverage pixel.
+		return false
+	}
+	if left != math.Floor(left) || top != math.Floor(top) || right != math.Floor(right) || bottom != math.Floor(bottom) {
+		return false
+	}
+	bounds := p.image.Bounds()
+	x0, y0 := max(bounds.Min.X, int(left)), max(bounds.Min.Y, int(top))
+	x1, y1 := min(bounds.Max.X, int(right)), min(bounds.Max.Y, int(bottom))
+	if x0 >= x1 || y0 >= y1 {
+		return true
+	}
+	base := p.image.PixOffset(x0, y0)
+	size := (x1 - x0) * 4
+	line := p.image.Pix[base : base+size]
+	pixel := uint32(c.R) | uint32(c.G)<<8 | uint32(c.B)<<16 | 0xff000000
+	for i := 0; i < size; i += 4 {
+		binary.LittleEndian.PutUint32(line[i:], pixel)
+	}
+	for y := y0 + 1; y < y1; y++ {
+		base += p.image.Stride
+		copy(p.image.Pix[base:base+size], line)
+	}
+	return true
+}
+
 // wholePixels returns only pixels entirely inside the rectangle and the clip.
 // Conservative rounding keeps fractional boundary coverage on the scalar path.
 func (p *Painter) wholePixels(r Rect) image.Rectangle {

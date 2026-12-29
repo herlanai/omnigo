@@ -1,16 +1,14 @@
 package baseui
 
-import (
-	"strings"
-	"time"
-)
+import "time"
 
 // SelectState stores application selection plus the scroll/typeahead state.
 type SelectState struct {
-	Value  string
-	Open   bool
-	scroll ScrollState
-	search typeSearch
+	Value   string
+	Open    bool
+	scroll  ScrollState
+	search  typeSearch
+	options optionCache
 }
 
 func Select(id, label string, state *SelectState, options []Option, onChange ...func(string)) *Element {
@@ -27,17 +25,12 @@ func selectControl(id, label string, state *SelectState, options []Option, nativ
 	if state == nil {
 		panic("baseui: nil selection state")
 	}
-	options = append([]Option(nil), options...)
-	validateOptions(options)
+	set := state.options.snapshot(options)
+	options = set.items
 	shown := "Select..."
-	selected := -1
-	for i, o := range options {
-		if o.ID == state.Value {
-			shown = o.Label
-			if !o.Disabled {
-				selected = i
-			}
-		}
+	selected := set.enabled(state.Value)
+	if i, ok := set.index[state.Value]; ok {
+		shown = options[i].Label
 	}
 	first := selected
 	if first < 0 {
@@ -69,8 +62,8 @@ func selectControl(id, label string, state *SelectState, options []Option, nativ
 		// Closed lists do not need row elements, callbacks or a scroll viewport.
 		return Column(id, trigger).Gap(2)
 	}
-	children := []*Element{}
-	for i, o := range options {
+	value := state.Value
+	viewport := optionViewport(id, &state.scroll, set, "No options", func(i int, o Option) *Element {
 		row := Button(id+"/option/"+o.ID, o.Label, func() {
 			state.Value = o.ID
 			state.Open = false
@@ -80,13 +73,13 @@ func selectControl(id, label string, state *SelectState, options []Option, nativ
 				}
 			}
 		}).Variant(Ghost).Disabled(o.Disabled).Role("option")
-		row.selected = o.ID == state.Value
+		row.selected = o.ID == value
 		row.optionMark = true
 		row.menuStyled = true
 		row.alignStart = true
 		row.FontWeight(400)
 		row.OnKey(func(ev KeyEvent) bool {
-			n := optionKey(ev, i, options)
+			n := listOptionKey(ev, i, options)
 			if n >= 0 {
 				ev.RequestFocus(id + "/option/" + options[n].ID)
 				return true
@@ -100,13 +93,8 @@ func selectControl(id, label string, state *SelectState, options []Option, nativ
 			}
 			return ""
 		}
-		children = append(children, row)
-	}
-	if len(children) == 0 {
-		children = append(children, Text(id+"/empty", "No options"))
-	}
-	viewport := ScrollArea(id+"/scroll", &state.scroll, children...).Height(min(280, float64(max(1, len(options)))*40)).Gap(2)
-	viewport.menuStyled = true
+		return row
+	})
 	popup := Popover(id+"/popup", trigger.id, state.Open, func() { state.Open = false }, viewport).Padding(6).Role("listbox")
 	popup.menuStyled = true
 	if first >= 0 {
@@ -122,6 +110,7 @@ type ComboboxState struct {
 	active     string
 	lastActive string
 	scroll     ScrollState
+	options    optionCache
 }
 
 // Combobox filters by label without changing Value until a result is selected.
@@ -133,21 +122,12 @@ func Combobox(id, label string, state *ComboboxState, options []Option, change f
 	if state.Query == nil {
 		state.Query = NewTextBuffer("")
 	}
-	options = append([]Option(nil), options...)
-	validateOptions(options)
-	filtered := []Option{}
-	query := strings.ToLower(state.Query.String())
-	for _, o := range options {
-		if strings.Contains(strings.ToLower(o.Label), query) {
-			filtered = append(filtered, o)
-		}
+	set := state.options.snapshot(options)
+	if state.Open {
+		set = state.options.filter(state.Query.String())
 	}
-	active := -1
-	for i, o := range filtered {
-		if o.ID == state.active && !o.Disabled {
-			active = i
-		}
-	}
+	filtered := set.items
+	active := set.enabled(state.active)
 	if active < 0 {
 		active = nextOption(filtered, len(filtered)-1, 1)
 	}
@@ -169,13 +149,13 @@ func Combobox(id, label string, state *ComboboxState, options []Option, change f
 			return false
 		}
 		switch ev.Key {
-		case "Down", "Up":
+		case "Down", "Up", "PageDown", "PageUp":
 			wasOpen := state.Open
 			state.Open = true
-			n := active
-			if wasOpen {
-				n = optionKey(ev, active, filtered)
+			if !wasOpen {
+				return true
 			}
+			n := listOptionKey(ev, active, filtered)
 			if n >= 0 {
 				state.active = filtered[n].ID
 			}
@@ -188,20 +168,18 @@ func Combobox(id, label string, state *ComboboxState, options []Option, change f
 		}
 		return false
 	})
-	rows := []*Element{}
-	for i, o := range filtered {
+	if !state.Open {
+		state.lastActive = ""
+		return Column(id, input)
+	}
+	viewport := optionViewport(id, &state.scroll, set, "No results found.", func(i int, o Option) *Element {
 		row := Button(id+"/option/"+o.ID, o.Label, func() { selectOption(o) }).Variant(Ghost).Disabled(o.Disabled).Role("option")
 		row.selected = i == active
 		row.menuStyled = true
 		row.alignStart = true
 		row.FontWeight(400)
-		rows = append(rows, row)
-	}
-	if len(rows) == 0 {
-		rows = append(rows, Text(id+"/empty", "No results found."))
-	}
-	viewport := ScrollArea(id+"/scroll", &state.scroll, rows...).Height(min(280, float64(max(1, len(rows)))*40)).Gap(2)
-	viewport.menuStyled = true
+		return row
+	})
 	popup := Popover(id+"/popup", input.id, state.Open, func() { state.Open = false }, viewport).Padding(6).Role("listbox").AutoFocus(input.id)
 	popup.menuStyled = true
 	popup.allowAnchorFocus = true

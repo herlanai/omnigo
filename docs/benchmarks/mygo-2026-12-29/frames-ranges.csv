@@ -1,0 +1,6 @@
+workload,rounds,omni_min_ns,omni_median_ns,omni_max_ns,mygo_min_ns,mygo_median_ns,mygo_max_ns,omni_faster_rounds,tied_rounds,omni_slower_rounds
+Frame/Grid,9,801726,860409,954880,1890209,2084084,2409163,9,0,0
+Frame/GridSingle,9,733743,774750,872352,1388504,1497684,1737694,9,0,0
+Frame/List,9,234582,253540,301597,783410,840032,972873,9,0,0
+Frame/ListJump,9,417277,451564,525005,1412972,1520705,1845098,9,0,0
+Frame/Wrap,9,524071,537650,620292,1468376,1506186,1724004,9,0,0

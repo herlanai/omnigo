@@ -25,7 +25,8 @@ func lines(s string) []string {
 }
 
 // Compare preserves CRLF and trailing newline bytes. Unmatched interiors that
-// exceed the Myers budget become one coarse replacement, indicated by Coarse.
+// exceed both edit-distance and matching-pair budgets become one coarse
+// replacement, indicated by Coarse.
 func Compare(old, next string) Result {
 	a, b := lines(old), lines(next)
 	r := Result{OldLines: a, NewLines: b, Rows: make([]Row, 0, max(len(a), len(b)))}
@@ -58,7 +59,28 @@ func Compare(old, next string) Result {
 		}
 	}
 	n, m := ae-prefix, be-prefix
-	if n > 0 && m > 0 && n <= 1000000/m {
+	var runs []matchRun
+	exact := false
+	if n > 0 && m > 0 && n > 65536/m {
+		left, right := a[prefix:ae], b[prefix:be]
+		runs, exact = myersRuns(left, right)
+		if !exact && n > 1000000/m {
+			runs, exact = sparseRuns(left, right)
+		}
+	}
+	if exact {
+		r.Hunks = make([]Hunk, 0, len(runs)+1)
+		os, ns := prefix, prefix
+		for _, run := range runs {
+			x, y := prefix+run.old, prefix+run.next
+			add(os, x, ns, y)
+			for i := 0; i < run.length; i++ {
+				r.Rows = append(r.Rows, Row{x + i, y + i})
+			}
+			os, ns = x+run.length, y+run.length
+		}
+		add(os, ae, ns, be)
+	} else if n > 0 && m > 0 && n <= 1000000/m {
 		width := m + 1
 		table := make([]uint32, (n+1)*width)
 		for i := n - 1; i >= 0; i-- {
@@ -86,22 +108,8 @@ func Compare(old, next string) Result {
 			}
 		}
 		add(os, ae, ns, be)
-	} else if n > 0 && m > 0 {
-		matches, exact := myersMatches(a[prefix:ae], b[prefix:be])
-		if !exact {
-			r.Coarse = true
-			add(prefix, ae, prefix, be)
-		} else {
-			os, ns := prefix, prefix
-			for _, pair := range matches {
-				old, next := prefix+pair.Old, prefix+pair.New
-				add(os, old, ns, next)
-				r.Rows = append(r.Rows, Row{old, next})
-				os, ns = old+1, next+1
-			}
-			add(os, ae, ns, be)
-		}
 	} else {
+		r.Coarse = n > 0 && m > 0
 		add(prefix, ae, prefix, be)
 	}
 	for ae < len(a) && be < len(b) {

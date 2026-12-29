@@ -3,6 +3,8 @@
 package rope
 
 import (
+	"encoding/binary"
+	"math/bits"
 	"strings"
 	"sync/atomic"
 	"unicode/utf8"
@@ -16,7 +18,14 @@ type node struct {
 	chunk       string
 	priority    uint64
 	sum         Summary
-	local       Summary
+	// Local counts fit in 16 bits because chunks are at most 2 KiB.
+	// Aggregate counts above still use int for the entire document.
+	runes, utf16, newlines uint16
+	lines                  atomic.Pointer[[]uint16]
+	units                  atomic.Pointer[unitIndex]
+	// Nonempty only when the whole subtree occupies a single immutable
+	// span of the original string. Path copies cannot inherit this field.
+	source string
 }
 type Text struct{ root *node }
 
@@ -26,18 +35,32 @@ func add(a, b Summary) Summary {
 	return Summary{a.Bytes + b.Bytes, a.Runes + b.Runes, a.UTF16 + b.UTF16, a.Newlines + b.Newlines}
 }
 func count(s string) Summary {
-	v := Summary{Bytes: len(s)}
-	for _, r := range s {
-		v.Runes++
-		v.UTF16++
-		if r > 0xffff {
-			v.UTF16++
-		}
-		if r == '\n' {
-			v.Newlines++
+	runes, utf16 := countUnits(s)
+	return Summary{Bytes: len(s), Runes: runes, UTF16: utf16, Newlines: strings.Count(s, "\n")}
+}
+
+// Count leading bytes, even when an index block cuts through a valid rune.
+// Only four-byte leads add a second UTF-16 unit.
+func countUnits(s string) (int, int) {
+	const high = 0x8080808080808080
+	runes := len(s)
+	extra := 0
+	for len(s) >= 8 {
+		w := binary.LittleEndian.Uint64([]byte(s))
+		s = s[8:]
+		if w&high != 0 {
+			runes -= bits.OnesCount64((w &^ (w << 1)) & high)
+			extra += bits.OnesCount64(w & (w << 1) & (w << 2) & (w << 3) & high)
 		}
 	}
-	return v
+	for i := 0; i < len(s); i++ {
+		if !utf8.RuneStart(s[i]) {
+			runes--
+		} else if s[i] >= 0xf0 {
+			extra++
+		}
+	}
+	return runes, runes + extra
 }
 func summary(n *node) Summary {
 	if n == nil {
@@ -46,14 +69,39 @@ func summary(n *node) Summary {
 	return n.sum
 }
 func makeNode(l *node, s string, r *node, priority uint64) *node {
-	n := &node{chunk: s, priority: priority, local: count(s)}
-	return rebuild(n, l, r)
+	local := count(s)
+	n := &node{left: l, right: r, chunk: s, priority: priority,
+		runes: uint16(local.Runes), utf16: uint16(local.UTF16), newlines: uint16(local.Newlines)}
+	n.sum = add(add(summary(l), local), summary(r))
+	return n
+}
+func (n *node) local() Summary {
+	return Summary{len(n.chunk), int(n.runes), int(n.utf16), int(n.newlines)}
+}
+func (n *node) update() {
+	n.sum = add(add(summary(n.left), n.local()), summary(n.right))
+}
+
+// The rightmost subtree being sealed during construction ends exactly
+// at the current input position. No extra string data is allocated.
+func (n *node) seal(prefix string) {
+	n.update()
+	n.source = prefix[len(prefix)-n.sum.Bytes:]
 }
 func rebuild(n, l, r *node) *node {
-	copy := *n
-	copy.left, copy.right = l, r
-	copy.sum = add(add(summary(l), copy.local), summary(r))
-	return &copy
+	if l == n.left && r == n.right {
+		return n
+	}
+	next := &node{left: l, right: r, chunk: n.chunk, priority: n.priority,
+		runes: n.runes, utf16: n.utf16, newlines: n.newlines}
+	if lines := n.lines.Load(); lines != nil {
+		next.lines.Store(lines)
+	}
+	if units := n.units.Load(); units != nil {
+		next.units.Store(units)
+	}
+	next.update()
+	return next
 }
 func leaf(s string) *node {
 	if s == "" {
@@ -92,29 +140,62 @@ func split(n *node, at int) (*node, *node) {
 		return rebuild(n, n.left, a), b
 	}
 	at -= left
-	a, b := n.left, n.right
-	if at > 0 {
-		a = makeNode(n.left, n.chunk[:at], nil, n.priority)
+	if at == 0 {
+		return n.left, rebuild(n, nil, n.right)
 	}
-	if at < len(n.chunk) {
-		b = makeNode(nil, n.chunk[at:], n.right, n.priority)
+	if at == len(n.chunk) {
+		return rebuild(n, n.left, nil), n.right
 	}
-	return a, b
+	return makeNode(n.left, n.chunk[:at], nil, n.priority), makeNode(nil, n.chunk[at:], n.right, n.priority)
 }
 func New(s string) Text {
+	t, _ := FromString(s)
+	return t
+}
+
+// FromString also returns the normalized source for callers that keep a
+// contiguous copy. Validate only once, before building the immutable tree.
+func FromString(s string) (Text, string) {
 	if !utf8.ValidString(s) {
 		s = strings.ToValidUTF8(s, "�")
 	}
-	var root *node
+	if len(s) <= ChunkBytes {
+		s = strings.Clone(s)
+		return Text{leaf(s)}, s
+	}
+	source := s
+	// Until publication the right spine is private. Pop each node once,
+	// after both children are known, instead of persistently joining and
+	// copying the spine for every successive chunk.
+	var stack [32]*node
+	spine := stack[:0]
 	for len(s) > 0 {
 		end := min(ChunkBytes, len(s))
+		if end < len(s) {
+			// Keep short lines together and leave room for local typing.
+			if i := strings.LastIndexByte(s[end-128:end-16], '\n'); i >= 0 {
+				end = end - 128 + i + 1
+			}
+		}
 		for end < len(s) && !utf8.RuneStart(s[end]) {
 			end--
 		}
-		root = join(root, leaf(strings.Clone(s[:end])))
+		n := leaf(s[:end])
+		for len(spine) > 0 && spine[len(spine)-1].priority < n.priority {
+			n.left = spine[len(spine)-1]
+			n.left.seal(source[:len(source)-len(s)])
+			spine = spine[:len(spine)-1]
+		}
+		if len(spine) > 0 {
+			spine[len(spine)-1].right = n
+		}
+		spine = append(spine, n)
 		s = s[end:]
 	}
-	return Text{root}
+	for i := len(spine) - 1; i >= 0; i-- {
+		spine[i].seal(source)
+	}
+	return Text{spine[0]}, source
 }
 func (t Text) Summary() Summary { return summary(t.root) }
 func (t Text) Len() int         { return summary(t.root).Bytes }
@@ -138,6 +219,9 @@ func (t Text) ByteAt(at int) byte {
 }
 func (t Text) boundary(at int) int {
 	at = max(0, min(at, t.Len()))
+	if t.Len() == t.Summary().Runes {
+		return at
+	}
 	for at > 0 && at < t.Len() && !utf8.RuneStart(t.ByteAt(at)) {
 		at--
 	}
@@ -149,10 +233,17 @@ func (t Text) boundary(at int) int {
 func (t Text) Chunks(start, end int, visit func(string) bool) {
 	start = max(0, min(start, t.Len()))
 	end = max(start, min(end, t.Len()))
+	t.walk(start, end, false, visit)
+}
+
+func (t Text) walk(start, end int, combine bool, visit func(string) bool) {
 	var walk func(*node, int) bool
 	walk = func(n *node, base int) bool {
 		if n == nil || base >= end || base+n.sum.Bytes <= start {
 			return true
+		}
+		if combine && n.source != "" {
+			return visit(n.source[max(0, start-base):min(len(n.source), end-base)])
 		}
 		pos := base + summary(n.left).Bytes
 		if !walk(n.left, base) {
@@ -169,12 +260,14 @@ func (t Text) Chunks(start, end int, visit func(string) bool) {
 func (t Text) Slice(start, end int) string {
 	start = max(0, min(start, t.Len()))
 	end = max(start, min(end, t.Len()))
-	// A single chunk is already immutable and at most ChunkBytes long.
-	// For a spanning slice reserve its exact size once. In particular,
-	// exposing the complete document never grows a succession of buffers.
+	if start == end {
+		return ""
+	}
+	// Borrow a single immutable span. A range crossing an edit allocates
+	// exactly once, even when exposing the complete document.
 	var only string
 	var b strings.Builder
-	t.Chunks(start, end, func(s string) bool {
+	t.walk(start, end, true, func(s string) bool {
 		if len(s) == end-start {
 			only = s
 			return false
@@ -197,12 +290,51 @@ func (t Text) Replace(start, end int, s string) Text {
 	if !utf8.ValidString(s) {
 		s = strings.ToValidUTF8(s, "�")
 	}
+	if root, ok := replaceLocal(t.root, start, end, s); ok {
+		if root == t.root {
+			return t
+		}
+		return Text{root}
+	}
 	if end-start == len(s) && t.Slice(start, end) == s {
 		return t
 	}
 	a, rest := split(t.root, start)
 	_, b := split(rest, end-start)
 	return Text{join(join(a, New(s).root), b)}
+}
+
+// replaceLocal path-copies just the ancestors of one changed chunk. Growing
+// past the chunk limit, deleting a whole node and crossing chunks use split.
+func replaceLocal(n *node, start, end int, s string) (*node, bool) {
+	if n == nil || len(s) > ChunkBytes {
+		return nil, false
+	}
+	left := summary(n.left).Bytes
+	if end < left {
+		child, ok := replaceLocal(n.left, start, end, s)
+		if !ok {
+			return nil, false
+		}
+		return rebuild(n, child, n.right), true
+	}
+	start, end = start-left, end-left
+	if start > len(n.chunk) {
+		child, ok := replaceLocal(n.right, start-len(n.chunk), end-len(n.chunk), s)
+		if !ok {
+			return nil, false
+		}
+		return rebuild(n, n.left, child), true
+	}
+	size := len(n.chunk) - (end - start) + len(s)
+	if start < 0 || end > len(n.chunk) || size <= 0 || size > ChunkBytes {
+		return nil, false
+	}
+	if n.chunk[start:end] == s {
+		return n, true
+	}
+	chunk := n.chunk[:start] + s + n.chunk[end:]
+	return makeNode(n.left, chunk, n.right, n.priority), true
 }
 func (t Text) prefix(at int) Summary {
 	at = t.boundary(at)
@@ -218,17 +350,44 @@ func (t Text) prefix(at int) Summary {
 		if at <= len(n.chunk) {
 			return add(out, count(n.chunk[:at]))
 		}
-		out = add(out, n.local)
+		out = add(out, n.local())
 		at -= len(n.chunk)
 		n = n.right
 	}
 	return out
 }
-func (t Text) UTF16(at int) int      { return t.prefix(at).UTF16 }
-func (t Text) LineOf(at int) int     { return t.prefix(at).Newlines }
-func (t Text) RuneOffset(at int) int { return t.prefix(at).Runes }
+func (t Text) UTF16(at int) int { return t.unitsAt(at, true) }
+func (t Text) LineOf(at int) int {
+	if at <= 0 {
+		return 0
+	}
+	if at >= t.Len() {
+		return t.Summary().Newlines
+	}
+	lines := 0
+	for n := t.root; n != nil; {
+		left := summary(n.left)
+		if at < left.Bytes {
+			n = n.left
+			continue
+		}
+		at -= left.Bytes
+		lines += left.Newlines
+		if at <= len(n.chunk) {
+			return lines + strings.Count(n.chunk[:at], "\n")
+		}
+		lines += int(n.newlines)
+		at -= len(n.chunk)
+		n = n.right
+	}
+	return lines
+}
+func (t Text) RuneOffset(at int) int { return t.unitsAt(at, false) }
 func (t Text) unitOffset(units int, utf16 bool) int {
 	units = max(0, units)
+	if t.Len() == t.Summary().Runes {
+		return min(units, t.Len())
+	}
 	pos := 0
 	value := func(s Summary) int {
 		if utf16 {
@@ -244,19 +403,40 @@ func (t Text) unitOffset(units int, utf16 bool) int {
 		}
 		units -= value(left)
 		pos += left.Bytes
-		if units >= value(n.local) {
-			units -= value(n.local)
+		if units >= value(n.local()) {
+			units -= value(n.local())
 			pos += len(n.chunk)
 			n = n.right
 			continue
 		}
-		for at, r := range n.chunk {
+		if int(n.runes) == len(n.chunk) {
+			return pos + units
+		}
+		begin := 0
+		if units >= unitBlock && len(n.chunk) >= 2*unitBlock {
+			idx := n.unitIndex()
+			lo, hi := 0, (len(n.chunk)-1)/unitBlock+1
+			for lo+1 < hi {
+				mid := (lo + hi) / 2
+				if idx[mid].value(utf16) <= units {
+					lo = mid
+				} else {
+					hi = mid
+				}
+			}
+			units -= idx[lo].value(utf16)
+			begin = lo * unitBlock
+			for begin < len(n.chunk) && !utf8.RuneStart(n.chunk[begin]) {
+				begin++
+			}
+		}
+		for at, r := range n.chunk[begin:] {
 			size := 1
 			if utf16 && r > 0xffff {
 				size = 2
 			}
 			if units < size {
-				return pos + at
+				return pos + begin + at
 			}
 			units -= size
 		}
@@ -281,11 +461,15 @@ func (t Text) RuneBefore(at int) (rune, int) {
 }
 func (t Text) LineCount() int { return summary(t.root).Newlines + 1 }
 func (t Text) LineStart(line int) int {
+	pos, _ := t.lineStart(line)
+	return pos
+}
+func (t Text) lineStart(line int) (int, string) {
 	if line <= 0 {
-		return 0
+		return 0, ""
 	}
 	if line >= t.LineCount() {
-		return t.Len()
+		return t.Len(), ""
 	}
 	pos := 0
 	for n := t.root; n != nil; {
@@ -296,24 +480,40 @@ func (t Text) LineStart(line int) int {
 		}
 		line -= left.Newlines
 		pos += left.Bytes
-		if line > n.local.Newlines {
-			line -= n.local.Newlines
+		if line > int(n.newlines) {
+			line -= int(n.newlines)
 			pos += len(n.chunk)
 			n = n.right
 			continue
 		}
-		for i := 0; i < len(n.chunk); i++ {
-			if n.chunk[i] == '\n' {
-				line--
-				if line == 0 {
-					return pos + i + 1
-				}
-			}
-		}
-		pos += len(n.chunk)
-		n = n.right
+		i := n.afterNewline(line)
+		return pos + i, n.chunk[i:]
 	}
-	return pos
+	return pos, ""
+}
+
+// Line offsets fit in uint16 because each chunk is bounded by ChunkBytes.
+// Build the index only for chunks queried by a reader, never during open or
+// a single-character edit. Concurrent readers can build identical indexes.
+func (n *node) afterNewline(line int) int {
+	if int(n.newlines) <= 8 {
+		i := 0
+		for ; line > 0; line-- {
+			i += strings.IndexByte(n.chunk[i:], '\n') + 1
+		}
+		return i
+	}
+	if offsets := n.lines.Load(); offsets != nil {
+		return int((*offsets)[line-1])
+	}
+	offsets := make([]uint16, int(n.newlines))
+	i := 0
+	for j := range offsets {
+		i += strings.IndexByte(n.chunk[i:], '\n') + 1
+		offsets[j] = uint16(i)
+	}
+	n.lines.Store(&offsets)
+	return int(offsets[line-1])
 }
 func (t Text) LineEnd(line int) int {
 	if line < 0 {
@@ -324,7 +524,13 @@ func (t Text) LineEnd(line int) int {
 	}
 	return t.LineStart(line+1) - 1
 }
-func (t Text) Line(line int) string { return t.Slice(t.LineStart(line), t.LineEnd(line)) }
+func (t Text) Line(line int) string {
+	start, s := t.lineStart(line)
+	if at := strings.IndexByte(s, '\n'); at >= 0 {
+		return s[:at]
+	}
+	return t.Slice(start, t.LineEnd(line))
+}
 func (t Text) EachLine(from, to int, visit func(line, start int, s string) bool) {
 	for i := max(0, from); i < min(to, t.LineCount()); i++ {
 		if !visit(i, t.LineStart(i), t.Line(i)) {

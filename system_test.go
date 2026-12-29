@@ -3,11 +3,10 @@ package omnigo
 import (
 	"errors"
 	"testing"
-	"testing/fstest"
 )
 
 func TestDesktopQueriesRequireReadyHost(t *testing.T) {
-	app, err := New(Options{Assets: fstest.MapFS{"index.html": {Data: []byte("test")}}})
+	app, err := New(Options{GoWindow: func(WindowEnvironment) (ContentWindowOptions, error) { return ContentWindowOptions{}, nil }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -23,7 +22,7 @@ func TestDesktopQueriesRequireReadyHost(t *testing.T) {
 }
 
 func TestDesktopServicesBeforeReadiness(t *testing.T) {
-	app, err := New(Options{Assets: fstest.MapFS{"index.html": {Data: []byte("test")}}})
+	app, err := New(Options{GoWindow: func(WindowEnvironment) (ContentWindowOptions, error) { return ContentWindowOptions{}, nil }})
 	if err != nil {
 		t.Fatal(err)
 	}

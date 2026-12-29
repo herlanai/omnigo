@@ -124,3 +124,96 @@ func TestDiffToolbarOptionalIconsAndTooltip(t *testing.T) {
 		t.Fatal("icon lost action")
 	}
 }
+
+func TestDiffBatchRevertHistory(t *testing.T) {
+	const old = "start\r\nold\r\nmid\r\nsecond\nend\ntail"
+	const next = "start\r\nNEW\r\nmid\r\nend\nadded\ntail"
+	s := &DiffState{Old: old, New: next, Current: 1}
+	if s.Coarse() || len(s.Hunks()) != 3 {
+		t.Fatal(s.Hunks())
+	}
+	for _, indices := range [][]int{nil, {1, 3}, {0, 0}, {0, -1}} {
+		if s.RevertHunks(indices...) || s.New != next || s.Undo() || s.Redo() {
+			t.Fatal("invalid transaction", indices)
+		}
+	}
+	indices := []int{2, 0}
+	if !s.RevertHunks(indices...) || indices[0] != 2 || s.New != "start\r\nold\r\nmid\r\nend\ntail" {
+		t.Fatal(s.New)
+	}
+	partial := s.New
+	if !s.Undo() || s.Current != 1 || s.New != next || s.Undo() {
+		t.Fatal("undo", s.New, s.Current)
+	}
+	if s.RevertHunks(0, 0) || !s.Redo() || s.New != partial || s.Redo() {
+		t.Fatal("redo", s.New)
+	}
+	if !s.Undo() || !s.RevertHunks(2, 0, 1) || s.New != old || s.Redo() || !s.Undo() {
+		t.Fatal(s.New)
+	}
+	s.New = "external replacement"
+	if s.Redo() || s.Undo() || s.New != "external replacement" {
+		t.Fatal("stale history")
+	}
+	s.SetText(strings.Repeat("x\n", 2000), strings.Repeat("y\n", 2000))
+	if !s.Coarse() || !s.Revert(0) || s.Coarse() || !s.Undo() || !s.Coarse() {
+		t.Fatal("coarse indicator")
+	}
+}
+
+func TestDiffScrollAndLayoutAnchor(t *testing.T) {
+	left := strings.Repeat("left\n", 20) + "one\nkeep\ntwo\n" + strings.Repeat("line\n", 25) + strings.Repeat("中", 140)
+	right := strings.ReplaceAll(strings.ReplaceAll(left, "one", "ONE"), "two", "TWO")
+	for _, dark := range []bool{false, true} {
+		s, _ := NewSurface(610, 420, NewTheme(dark))
+		st := &DiffState{Old: left, New: right}
+		var changed []string
+		build := func() *Element { return DiffView("v", st, 160, func(text string) { changed = append(changed, text) }) }
+		mount(t, s, build())
+		xmax, ymax := st.Scroll.Limits()
+		if xmax < 100 || ymax < 200 {
+			t.Fatal(xmax, ymax)
+		}
+		if err := s.ScrollTo("v/scroll", 20, 21*24+7); err != nil {
+			t.Fatal(err)
+		}
+		click(t, s, "v/layout")
+		mount(t, s, build())
+		if !st.Unified || st.Scroll.X != 20 || st.Scroll.Y != 22*24+7 {
+			t.Fatal(st.Scroll)
+		}
+		click(t, s, "v/layout")
+		mount(t, s, build())
+		if st.Unified || st.Scroll.Y != 21*24+7 {
+			t.Fatal(st.Scroll)
+		}
+		st.ToggleLayout()
+		st.move(1)
+		if st.Current != 1 || st.Scroll.Y != 23*24 {
+			t.Fatal(st.Current, st.Scroll)
+		}
+		mount(t, s, build())
+		click(t, s, "v/revert")
+		mount(t, s, build())
+		click(t, s, "v/undo")
+		mount(t, s, DiffReview("v", st, 160))
+		click(t, s, "v/redo")
+		if st.New != right || len(changed) != 2 {
+			t.Fatal("review allowed redo")
+		}
+		mount(t, s, build())
+		click(t, s, "v/redo")
+		if len(changed) != 3 || changed[0] != changed[2] || st.New != changed[2] {
+			t.Fatal(changed)
+		}
+		mount(t, s, build())
+		xmax, ymax = st.Scroll.Limits()
+		if err := s.ScrollTo("v/scroll", xmax, ymax); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.RenderScaled(2, nil); err != nil {
+			t.Fatal(err)
+		}
+		s.Close()
+	}
+}

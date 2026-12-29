@@ -71,6 +71,14 @@ func (b *TextBuffer) snapGrapheme(at int) int {
 	if at >= b.document.Summary().Runes {
 		return b.document.Summary().Runes
 	}
+	if b.document.Summary().Runes == b.document.Len() {
+		// In ASCII only CRLF spans more than one rune. Resolve ties to
+		// the right, as for the general grapheme segments below.
+		if b.document.ByteAt(at-1) == '\r' && b.document.ByteAt(at) == '\n' {
+			return at + 1
+		}
+		return at
+	}
 	c := b.lineAtRune(at)
 	if len(c.offsets) == 0 {
 		return at

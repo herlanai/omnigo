@@ -1,10 +1,11 @@
 package terminal
 
 import (
-	ui "github.com/herlanai/omnigo/omniui/baseui"
 	"image/color"
 	"math"
 	"time"
+
+	ui "github.com/herlanai/omnigo/omniui/baseui"
 )
 
 type ViewOptions struct {
@@ -14,6 +15,7 @@ type ViewOptions struct {
 	// InputBuffer is persistent UI-owned IME preedit state; committed text goes only to OnInput.
 	InputBuffer *ui.TextBuffer
 	Selection   *SelectionState
+	Links       *LinkState
 	ScrollState *ui.ScrollState
 	FontSize    float64
 	FontFamily  string
@@ -39,50 +41,15 @@ func View(id string, screen *Screen, o ViewOptions) *ui.Element {
 	}
 	applicationCursor, bracketedPaste := screen.applicationCursor, screen.bracketedPaste
 	columns, rows := screen.Size()
-	cells := screen.Cells()
+	g := screen.viewGrid(o.ScrollState != nil)
 	cx, cy, cursor := screen.Cursor()
 	cursorShape, cursorBlink := screen.CursorStyle()
 	const blinkInterval = 600 * time.Millisecond
 	viewportRows := rows
-	var history [][]Cell
-	if o.ScrollState != nil && !screen.alternateActive {
-		if screen.historyView == nil && len(screen.history) > 0 {
-			screen.historyView = append([][]Cell(nil), screen.history...)
-		}
-		history = screen.historyView
-		cy += len(history)
-	}
-	rows += len(history)
-	rowAt := func(y int) []Cell {
-		if y < len(history) {
-			return history[y]
-		}
-		y -= len(history)
-		return cells[y*columns : (y+1)*columns]
-	}
-	// Selection only needs row references while copying or handling a pointer;
-	// idle frames do not allocate a 10,000-row reference array.
-	selectionRows := func() [][]Cell {
-		result := make([][]Cell, rows)
-		for y := range result {
-			result[y] = rowAt(y)
-		}
-		return result
-	}
+	cy += len(g.history)
+	rows = g.rows
 	if o.Selection != nil && o.Selection.active {
-		o.Selection.update(selectionRows(), columns)
-	}
-
-	cellAt := func(y, x int) Cell {
-		row := rowAt(y)
-		if x >= len(row) {
-			return Cell{Rune: ' '}
-		}
-		c := row[x]
-		if c.Width == 2 && x+1 >= columns {
-			return Cell{Rune: ' '}
-		}
-		return c
+		o.Selection.update(g)
 	}
 
 	e := ui.Canvas(id, "Terminal screen", func(p *ui.Painter, r ui.Rect) {
@@ -99,7 +66,7 @@ func View(id string, screen *Screen, o ViewOptions) *ui.Element {
 		last := min(rows, int(math.Ceil((clip.Y+clip.H-r.Y)/height)))
 		for y := first; y < last; y++ {
 			for x := 0; x < columns; {
-				cell := cellAt(y, x)
+				cell := g.at(y, x)
 				if cell.Continuation {
 					x++
 					continue
@@ -107,18 +74,23 @@ func View(id string, screen *Screen, o ViewOptions) *ui.Element {
 				fg, bg := terminalColors(cell, foreground, background)
 				end := x + max(1, cell.Width)
 				for end < columns {
-					next := cellAt(y, end)
+					next := g.at(y, end)
 					if next.Foreground != cell.Foreground || next.Background != cell.Background || next.Bold != cell.Bold || next.Italic != cell.Italic || next.Underline != cell.Underline || next.Inverse != cell.Inverse {
 						break
 					}
 					end++
 				}
 				run := ui.Rect{X: r.X + float64(x)*advance, Y: r.Y + float64(y)*height, W: float64(end-x) * advance, H: height}
-				p.Fill(run, bg, 0)
+				if bg != background {
+					p.Fill(run, bg, 0)
+				}
 				p.WithMonospaceFont(o.FontFamily, cell.Bold, cell.Italic, o.FontSize, func(q *ui.Painter) {
 					for col := x; col < end; col++ {
-						glyph := cellAt(y, col)
-						if glyph.Continuation {
+						glyph := g.at(y, col)
+						if glyph.Continuation || glyph.Concealed {
+							continue
+						}
+						if !glyph.Underline && (glyph.Rune == ' ' || glyph.Rune == 0) && glyph.Combining == "" {
 							continue
 						}
 						box := ui.Rect{X: r.X + float64(col)*advance, Y: run.Y, W: float64(max(1, glyph.Width)) * advance, H: height}
@@ -135,6 +107,16 @@ func View(id string, screen *Screen, o ViewOptions) *ui.Element {
 			}
 		}
 
+		if o.Links != nil && o.Links.OnOpen != nil {
+			if x, y, ok := p.PointerPosition(); ok && clip.Contains(x, y) {
+				link := o.Links.at(g, r, advance, height, x, y)
+				for _, span := range link.Spans {
+					if span.Row >= first && span.Row < last {
+						p.Fill(ui.Rect{X: r.X + advance*float64(span.Start), Y: r.Y + height*float64(span.Row) + min(height-1, baseline+1), W: float64(span.End-span.Start) * advance, H: 1}, p.Theme().Focus, 0)
+					}
+				}
+			}
+		}
 		if o.Selection != nil && o.Selection.active {
 			start, end := o.Selection.rangeOffsets(columns)
 			for y := first; y < last; y++ {
@@ -160,7 +142,7 @@ func View(id string, screen *Screen, o ViewOptions) *ui.Element {
 			p.Fill(ui.Rect{X: box.X, Y: box.Y + box.H - 1, W: box.W, H: 1}, foreground, 0)
 		}
 		if cursor && cy >= first && cy < last && !(o.InputBuffer != nil && o.InputBuffer.Composition() != "") {
-			glyph := cellAt(cy, cx)
+			glyph := g.at(cy, cx)
 			box := ui.Rect{X: r.X + float64(cx)*advance, Y: r.Y + float64(cy)*height, W: float64(max(1, glyph.Width)) * advance, H: height}
 			cursorColor := foreground
 			if !p.Focused() {
@@ -175,6 +157,9 @@ func View(id string, screen *Screen, o ViewOptions) *ui.Element {
 					fg, bg := terminalColors(glyph, foreground, background)
 					p.Fill(box, fg, 0)
 					p.WithMonospaceFont(o.FontFamily, glyph.Bold, glyph.Italic, o.FontSize, func(q *ui.Painter) {
+						if glyph.Concealed || glyph.Continuation {
+							return
+						}
 						q = q.Clipped(box)
 						if !paintTerminalSymbol(q, box, glyph.Rune, bg) {
 							q.Text(box.X, box.Y+baseline, glyph.Text(), bg)
@@ -183,14 +168,22 @@ func View(id string, screen *Screen, o ViewOptions) *ui.Element {
 				}
 			}
 		}
-	}).Width(float64(columns) * advance).Height(float64(rows) * height).Role("terminal").Description(screen.Text()).CornerRadius(0).FocusRing(false)
+	}).Width(float64(columns) * advance).Height(float64(rows) * height).Role("terminal").Description(screen.viewText).CornerRadius(0).FocusRing(false)
 	if cursor && cursorBlink && (o.InputBuffer == nil || o.InputBuffer.Composition() == "") {
 		e.FocusInterval(blinkInterval)
 	}
-	if o.Selection != nil {
+	if o.Selection != nil || o.Links != nil {
 		e.OnPointer(func(ev ui.PointerEvent, r ui.Rect) {
-			o.Selection.pointer(ev, r, advance, height, selectionRows(), columns)
-		}).OnCopySelection(o.Selection.Text)
+			if o.Links != nil && o.Links.pointer(g, ev, r, advance, height) {
+				return
+			}
+			if o.Selection != nil {
+				o.Selection.pointer(ev, r, advance, height, g)
+			}
+		})
+	}
+	if o.Selection != nil {
+		e.OnCopySelection(o.Selection.Text)
 	}
 	if o.OnInput != nil {
 		e.OnTextInput(func(value string) {

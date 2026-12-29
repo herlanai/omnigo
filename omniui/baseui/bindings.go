@@ -14,6 +14,8 @@ type bindingSpec struct {
 	text     state.Value[string]
 	disabled state.Value[bool]
 	value    state.Value[float64]
+	width    state.Value[float64]
+	height   state.Value[float64]
 }
 
 func (e *Element) editBindings() *bindingSpec {
@@ -45,10 +47,25 @@ func (e *Element) BindValue(source state.Value[float64]) *Element {
 	return e
 }
 
+// BindWidth follows a nonnegative width in logical pixels. Zero has the
+// same automatic sizing behavior as Width(0). Pass nil to remove the binding.
+func (e *Element) BindWidth(source state.Value[float64]) *Element {
+	e.editBindings().width = source
+	return e
+}
+
+// BindHeight follows a nonnegative height in logical pixels. Zero has the
+// same automatic sizing behavior as Height(0). Pass nil to remove the binding.
+func (e *Element) BindHeight(source state.Value[float64]) *Element {
+	e.editBindings().height = source
+	return e
+}
+
 type bindingValues struct {
-	text     string
-	disabled bool
-	value    float64
+	text          string
+	disabled      bool
+	value         float64
+	width, height float64
 }
 
 func (e *Element) readBindings() (v bindingValues, err error) {
@@ -58,7 +75,7 @@ func (e *Element) readBindings() (v bindingValues, err error) {
 		}
 	}()
 	b := e.bindings
-	v = bindingValues{text: e.text, disabled: e.disabled, value: e.value}
+	v = bindingValues{text: e.text, disabled: e.disabled, value: e.value, width: e.width, height: e.height}
 	if b.text != nil {
 		switch e.kind {
 		case TextKind, ButtonKind, BadgeKind:
@@ -69,6 +86,18 @@ func (e *Element) readBindings() (v bindingValues, err error) {
 	}
 	if b.disabled != nil {
 		v.disabled = b.disabled.Get()
+	}
+	if b.width != nil {
+		v.width = b.width.Get()
+		if !finite(v.width) || v.width < 0 {
+			return v, fmt.Errorf("baseui: invalid bound width (%s)", e.id)
+		}
+	}
+	if b.height != nil {
+		v.height = b.height.Get()
+		if !finite(v.height) || v.height < 0 {
+			return v, fmt.Errorf("baseui: invalid bound height (%s)", e.id)
+		}
 	}
 	if b.value != nil {
 		v.value = b.value.Get()
@@ -93,6 +122,7 @@ func (e *Element) applyBindings(v bindingValues) {
 		e.label = v.text
 	}
 	e.text, e.disabled, e.value = v.text, v.disabled, v.value
+	e.width, e.height = v.width, v.height
 }
 
 type bindingSet struct {
@@ -146,6 +176,12 @@ func (s *Surface) replaceBindings(bound []*Element) {
 		if b.value != nil {
 			set.stop = append(set.stop, state.Subscribe(b.value, notify))
 		}
+		if b.width != nil {
+			set.stop = append(set.stop, state.Subscribe(b.width, notify))
+		}
+		if b.height != nil {
+			set.stop = append(set.stop, state.Subscribe(b.height, notify))
+		}
 	}
 }
 
@@ -196,8 +232,9 @@ func (s *Surface) FlushBindings() error {
 	layout, dirty := false, false
 	for n := set.head; n != nil; {
 		e, v := n.element, n.staged
-		if e.text != v.text || e.value != v.value {
-			if e.text != v.text && !s.captionFits(e, v.text) {
+		resized := e.width != v.width || e.height != v.height
+		if resized || e.text != v.text || e.value != v.value {
+			if resized || (e.text != v.text && !s.captionFits(e, v.text)) {
 				layout = true
 			}
 			e.applyBindings(v)

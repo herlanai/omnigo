@@ -63,6 +63,8 @@ func packageProject(ctx context.Context, dir string, c Config, opts PackageOptio
 	if err := b.validateDeclarations(dir, c.Output); err != nil {
 		return "", err
 	}
+	b = b.forPlatform(c.GOOS)
+	c.Bundle = b
 	destination := resolve(dir, b.Destination)
 	if _, err := os.Lstat(destination); err == nil {
 		return "", errors.New("appbuild: release destination exists; choose a new destination")

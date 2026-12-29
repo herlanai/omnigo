@@ -1,0 +1,31 @@
+// Standalone reference-side driver. Run only inside the reference module.
+package compare_test
+
+import (
+	"io/fs"
+
+	"github.com/egoist/mygo/i18n"
+	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
+)
+
+type document = editor.Snapshot
+type edit = editor.Edit
+
+func newBuffer(s string) *editor.Buffer                   { return editor.NewBuffer(s) }
+func prepareEdit(buf *editor.Buffer, batch []edit) func() { return func() { buf.Edit(batch...) } }
+func differences(a, b string) []editor.DiffHunk {
+	return (&editor.DiffState{Old: editor.NewBuffer(a), New: editor.NewBuffer(b)}).Hunks()
+}
+func counter() (func(int), func() int) {
+	s := ui.NewSignal(0)
+	m := ui.NewMemo(func() int { return s.Get() * 2 })
+	return s.Set, m.Get
+}
+func catalog(fsys fs.FS) func(string, string, map[string]any) string {
+	c, err := i18n.NewCatalog(fsys, "en")
+	if err != nil {
+		panic(err)
+	}
+	return c.Format
+}

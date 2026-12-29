@@ -30,6 +30,9 @@ type CodeEditorState struct {
 	Text                                  *TextBuffer
 	Scroll                                ScrollState
 	Find                                  FindBarState
+	FindOptions                           CodeFindOptions
+	findIndex                             *codeFindIndex
+	replaceError                          error
 	cache                                 codeEditorCache
 	measuredSnapshot                      TextSnapshot
 	measuredFont                          textFaceKey
@@ -91,10 +94,13 @@ type CodeDiagnostic struct {
 	Message              string
 }
 type CodeEditorOptions struct {
+	Gutter        *LineGutter
+	ScrollMarks   []ScrollMark
 	Diagnostics   []CodeDiagnostic
 	Appearance    *CodeEditorAppearance
 	HideStatus    bool
 	foldState     *CodeEditorState
+	find          *codeFindIndex
 	pages         codeRunPages
 	Selections    []CodeSelection
 	Height        float64
@@ -163,31 +169,6 @@ func codeLines(source, language string) [][]codeRun {
 	}
 	return out
 }
-func (s *CodeEditorState) FindNext(query string, backward bool) bool {
-	if s.Text == nil || query == "" {
-		return false
-	}
-	r := []rune(s.Text.String())
-	q := []rune(query)
-	a, c := s.Text.Selection()
-	start := max(a, c)
-	direction := 1
-	if backward {
-		start = min(a, c) - 1
-		direction = -1
-	}
-	for n := 0; n <= len(r); n++ {
-		i := (start + n*direction) % (len(r) + 1)
-		if i < 0 {
-			i += len(r) + 1
-		}
-		if i+len(q) <= len(r) && string(r[i:i+len(q)]) == query {
-			s.Text.Select(i, i+len(q))
-			return true
-		}
-	}
-	return false
-}
 func CodeEditor(id string, state *CodeEditorState, o CodeEditorOptions) *Element {
 	if state == nil {
 		panic("baseui: nil code editor")
@@ -212,6 +193,7 @@ func CodeEditor(id string, state *CodeEditorState, o CodeEditorOptions) *Element
 	}
 	o.foldState = state
 	o.pages = cache.pages
+	o.Gutter = o.Gutter.snapshot()
 	if o.FontSize == 0 {
 		o.FontSize = 14
 	}
@@ -279,24 +261,14 @@ func CodeEditor(id string, state *CodeEditorState, o CodeEditorOptions) *Element
 		edit.height = 0
 	}
 	edit.onChange = o.OnChange
-	insert := func(value string) {
-		if o.ReadOnly {
-			return
-		}
-		var before string
-		if o.OnChange != nil {
-			before = state.Text.String()
-		}
-		state.Text.Replace(value)
-		if o.OnChange != nil && before != state.Text.String() {
-			o.OnChange(state.Text.String())
-		}
-	}
 	edit.onKey = func(ev KeyEvent) bool {
 		if state.Text.Composition() != "" {
 			return false
 		}
 		if o.OnKey != nil && o.OnKey(ev) {
+			return true
+		}
+		if state.findKey(id, ev, o.ReadOnly) {
 			return true
 		}
 		if (ev.Command && ev.Alt || ev.Ctrl && ev.Shift) && (ev.Key == "[" || ev.Key == "]") {
@@ -329,57 +301,11 @@ func CodeEditor(id string, state *CodeEditorState, o CodeEditorOptions) *Element
 		return state.codeKey(ev, o, edit, layoutWidth, lineHeight, o.Height)
 	}
 
-	matches := 0
-	if state.Find.Query != nil && state.Find.Query.String() != "" {
-		matches = strings.Count(state.Text.String(), state.Find.Query.String())
+	children := state.findControls(id, &o)
+	scroll := ScrollArea(id+"/scroll", &state.Scroll, edit).Height(o.Height).HorizontalScroll(!o.SoftWrap).OverlayScrollbars(true).AutoHideScrollbars(true).ScrollMarks(o.ScrollMarks)
+	if o.Gutter != nil {
+		scroll.lineGutter(layoutCodeGutter)
 	}
-	selectMatch := func(index int) {
-		if state.Find.Query == nil || state.Find.Query.String() == "" {
-			return
-		}
-		source, query := state.Text.String(), state.Find.Query.String()
-		at := 0
-		for i := 0; i <= index; i++ {
-			n := strings.Index(source[at:], query)
-			if n < 0 {
-				return
-			}
-			at += n
-			if i < index {
-				at += len(query)
-			}
-		}
-		state.revealFoldedOffset(at)
-		state.Text.Select(len([]rune(source[:at])), len([]rune(source[:at+len(query)])))
-		state.Scroll.Y = max(0, float64(strings.Count(source[:at], "\n"))*lineHeight)
-	}
-	find := FindBar(id+"/find", &state.Find, FindBarOptions{Matches: matches, OnQuery: func(string) { selectMatch(0) }, OnSelect: selectMatch})
-	if state.Replace == nil {
-		state.Replace = NewTextBuffer("")
-	}
-	replace := Row(id+"/replace", Input(id+"/replace/value", "Replace with", state.Replace).Grow(1), Button(id+"/replace/one", "Replace", func() {
-		query := state.Find.Query.String()
-		if query == "" {
-			return
-		}
-		if state.Text.Selected() != query && !state.FindNext(query, false) {
-			return
-		}
-		insert(state.Replace.String())
-	}), Button(id+"/replace/all", "Replace all", func() {
-		query := state.Find.Query.String()
-		if query == "" {
-			return
-		}
-		before := state.Text.String()
-		next := strings.ReplaceAll(before, query, state.Replace.String())
-		if next != before {
-			state.Text.Set(next)
-			if o.OnChange != nil {
-				o.OnChange(next)
-			}
-		}
-	})).Hidden(!state.Find.Open || o.ReadOnly)
-
-	return Column(id, find, replace, ScrollArea(id+"/scroll", &state.Scroll, edit).Height(o.Height).HorizontalScroll(!o.SoftWrap).OverlayScrollbars(true).AutoHideScrollbars(true), Text(id+"/status", fmt.Sprintf("%d lines · %s · Ctrl/Cmd+F find · Ctrl/Cmd+Tab leave editor", cache.lineCount, o.Language)).FontSize(12).Muted(true).Hidden(o.HideStatus)).Gap(0)
+	children = append(children, scroll, Text(id+"/status", fmt.Sprintf("%d lines · %s · Ctrl/Cmd+F find · Ctrl/Cmd+Tab leave editor", cache.lineCount, o.Language)).FontSize(12).Muted(true).Hidden(o.HideStatus))
+	return Column(id, children...).Gap(0)
 }

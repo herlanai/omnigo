@@ -1,6 +1,6 @@
 # OmniGo 当前能力与支持状态
 
-更新于 2026-12-23。本文是当前能力状态的唯一汇总入口；docs/compatibility 和 validation
+更新于 2026-12-29（UTC）。本文是当前能力状态的唯一汇总入口。docs/compatibility 和 validation
 中的带日期记录是历史证据，不覆盖本页。实现变化时同时更新本页与对应验收记录。
 CLI `doctor` 输出的是当前构建启用的后端和本机工具检查，不等同于以下实机验收。
 
@@ -53,7 +53,10 @@ Android 已接入系统 WebView 和 EditText。两个移动平台的 GL 验收�
 
 - 桌面 Go 主窗口和子窗口默认启用[GPU 控件后端](../omniui/baseui/gpu)，覆盖控件形状、线条与图表、阴影、图片及文字遮罩合成。macOS arm64 的 Metal 与 OpenCL 通过控件像素对照，AppKit 窗口使用 Metal 验证。字形和 Go 着色函数仍在 CPU 采样，macOS 自动选择的 Metal 设备将普通窗口帧提交给 CAMetalLayer，保留上一帧合成结果并重算变化分块的包围矩形。使用三组输入缓冲和异步提交，回收使用中的槽、读回和关闭时才等待。截图屏障、离屏和无法获取 drawable 的帧保留 RGBA 路径。自动管理的设备支持提交失败后 CPU 回退、后续绘制重试和 30 秒空闲缓冲回收。设备丢失通过注入错误验证，未模拟物理拔卡。Windows 11 ARM64 虚拟机上验证了 D3D11 + DXGI 双缓冲直呈、清理后重建和硬件设备/WARP 的控件像素。Linux ARM64 临时虚拟机在 Alpine 3.22、Xvfb、Mesa 25.1.9 软件渲染下通过 EGL + OpenGL 4.3 直呈、控件像素和清理后重建测试。Windows 和 Linux 均保留位图回退，物理 GPU 仍待验证。见[GPU 后端说明](../omniui/baseui/gpu/README.md)。
 - [统一着色器](../omniui/baseui/shader) 和受限的玻璃材质路径已在 Metal、OpenCL、D3D11 和 Linux Mesa 上进行像素对照，详见[材质基准](../omniui/baseui/gpu/benchmarks/materials.md)。
-- 86 个参考目录项维持 partial；这是参考能力对齐状态，不是生产质量认证。
+- 86 个参考目录项仍为 partial。历史审计与本次 [MyGo 同机对比](compatibility/mygo.md)分别记录，基准领先不会自动提高控件完成度。
+- 长选项列表按可见范围创建选项。自定义虚拟列表可用 `ScrollVirtualList` 保留仍然可见的行。固定结构支持[绑定文本、尺寸、禁用状态和数值](window-state.md)。
+- 编辑器支持查找、替换、行标记和滚动条标记。Diff 支持按组恢复和双侧标记，超出精确计算预算时会标出粗粒度结果。快照可用 `WriteTo` 流式写出。LSP 补全可为每个候选项指定替换范围。
+- 终端增加隐藏文本过滤和显式链接激活。Markdown 支持从脚注返回多处引用。数字、小数和时间输入可单独配置组成控件。
 - 文本已有持久化 rope、按需物化、字素移动与删除、组合输入和增量词法高亮。
   普通无折行编辑可复用视觉行与语法索引，全文回调、复杂折叠等仍有额外开销。
   编辑器支持混排视觉光标、跨软折行的段落重排、多选区、行内富文本、可选联写整形和 LSP 跨文档重命名。见[编辑器测试](editor-workspace.md)。
@@ -69,13 +72,13 @@ Android 已接入系统 WebView 和 EditText。两个移动平台的 GL 验收�
 
 | 流程 | 当前可用 | 边界 |
 | --- | --- | --- |
-| `omni init --template go`（默认） | Go 内容窗口、独立状态、图标、omnigo.json | macOS 默认 arm64，Windows/Linux 使用本机架构，无需 Node |
+| `omni init --template go`（默认） | Go 内容窗口、独立状态、图标、omnigo.json | 新项目默认启用 `goOnly`，保留调试符号。macOS 默认 arm64，Windows/Linux 使用本机架构，无需 Node |
 | `omni init --template webview` | 嵌入静态 HTML 的桌面工作区、图标、omnigo.json | Windows/Linux 自动选择 Web 后端标签，另需运行库。示例本地交互，无 RPC，无需 Node |
 | `omni init --template browser` | TanStack/React/TypeScript、标准 SDK、Go HTTP 服务 | 前端构建需要 Node 24+ 和 npm。运行 `omni generate -package ./app -out ui/src/lib/generated.ts` 只需 Go |
 | `omni doctor` | 自动读取配置的 toolchain；也可显式选择 go/web/studio | 检查工具/库存在，不启动原生窗口；无配置默认 go |
 | `omni dev` | 按文件元数据跳过未变内容，成功重建时同步更新启动参数和监视路径 | Windows 使用 Job Object。仍为轮询和进程重启，未集成前端 HMR |
 | `omni build` | CGO_ENABLED=0、准备步骤、暂存后发布可执行文件 | 跨编译不代表目标平台可运行 |
-| `omni package` | macOS .app 和 DMG、Windows NSIS、Linux Debian 包，支持[文件关联、URL 协议和额外资源](distribution.md#open-documents-url-schemes-and-resources) | macOS 通过 `OnOpenFile` 和 `OnOpenURL` 接收事件，Windows 和 Linux 通过启动参数接收。签名和公证按需启用，CEF 另行打包 |
+| `omni package` | macOS .app 和 DMG、Windows NSIS、Linux Debian 包，支持[按平台筛选文件关联、URL 协议和额外资源](distribution.md#open-documents-url-schemes-and-resources) | macOS 通过 `OnOpenFiles`、`OnOpenFile` 和 `OnOpenURL` 接收事件，Windows 和 Linux 通过启动参数接收。签名和公证按需启用，CEF 另行打包 |
 | 更新器 | 签名验证、增量补丁、单文件/.app 安装、恢复/回滚、重启确认 | 应用负责更新入口和业务健康检查，见[更新器](../omniui/plugins/updater) |
 
 完整起步流程见 [应用开发](getting-started.md)。本地开发使用 `--framework`，

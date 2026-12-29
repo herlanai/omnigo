@@ -210,6 +210,21 @@ func CheckWindowInteractions() error {
 						return e
 					}
 				}
+				// An ordered but occluded window can report isVisible even
+				// while its display link is suspended. Exercise the native
+				// visibility signal and the timer fallback in that state.
+				w.native.Send(sel("orderOut:"), objc.ID(0))
+				w.surface.SetActive(true)
+				if err := w.surface.Mount(ui.Column("animation").Animate(true)); err != nil {
+					return err
+				}
+				w.content.AnimationFrame = func(*ui.Surface) error { return nil }
+				if err := paintFrame(w, h, true); err != nil {
+					return err
+				}
+				if !w.framesSuspended || !w.frameDeadline.IsZero() || w.displayLink != 0 {
+					return fmt.Errorf("hidden window retained its animation clock")
+				}
 				return nil
 			})
 		}()

@@ -4,6 +4,7 @@ import (
 	"image"
 	"image/color"
 	"image/draw"
+	"sort"
 	"unicode/utf8"
 )
 
@@ -29,6 +30,56 @@ func (l *editorLine) background(p *Painter, x, y, h float64) {
 
 func (l *editorLine) highlight(p *Painter, x, y, h float64, a, c int, ink color.NRGBA) {
 	l.spans(a, c, func(start, w float64) { p.Fill(Rect{x + start, y, w, h}, ink, 0) })
+}
+
+// Project the visible search hits once onto logical runes, then walk the
+// visual cells in paint order. Dense queries must not rescan a long line
+// once per match. Disjoint bidi runs retain their visual positions.
+func (l *editorLine) highlightFind(p *Painter, f *codeFindIndex, origin, first, last int, x, y, h float64, ink color.NRGBA) {
+	n := f.count()
+	i := sort.Search(n, func(i int) bool { _, z := f.bytes(i); return z > first })
+	if i >= n || l.n == 0 {
+		return
+	}
+	if a, _ := f.bytes(i); a >= last {
+		return
+	}
+	if i+1 == n {
+		m := f.selection(i)
+		l.highlight(p, x, y, h, m.Anchor-origin, m.Caret-origin, ink)
+		return
+	}
+	if next, _ := f.bytes(i + 1); next >= last {
+		m := f.selection(i)
+		l.highlight(p, x, y, h, m.Anchor-origin, m.Caret-origin, ink)
+		return
+	}
+	hits := make([]bool, l.n)
+	for ; i < n; i++ {
+		a, z := f.bytes(i)
+		if a >= last {
+			break
+		}
+		from, to := max(0, f.doc.RuneOffset(a)-origin), min(l.n, f.doc.RuneOffset(z)-origin)
+		for j := from; j < to; j++ {
+			hits[j] = true
+		}
+	}
+	start, width := 0., 0.
+	for _, cell := range l.cells {
+		if cell.start >= 0 && cell.start < len(hits) && hits[cell.start] {
+			if width == 0 {
+				start = cell.x
+			}
+			width += cell.w
+		} else if width > 0 {
+			p.Fill(Rect{x + start, y, width, h}, ink, 0)
+			width = 0
+		}
+	}
+	if width > 0 {
+		p.Fill(Rect{x + start, y, width, h}, ink, 0)
+	}
 }
 
 func (l *editorLine) underline(p *Painter, x, y float64, a, c int, ink color.NRGBA) {
@@ -129,6 +180,13 @@ func (s *Surface) drawVisualCode(p *Painter, item entry, l *editorLine, source s
 	origin := 0
 	if ma < 0 {
 		origin = b.document.RuneOffset(offset + v.Start)
+		if f := e.codeConfig.find; f != nil && f.doc.Same(b.document) {
+			// Only intersecting matches need to be projected onto this
+			// visual line, including in wrapped and bidirectional text.
+			tint := s.theme.Chart[3]
+			tint.A = 68
+			l.highlightFind(p, f, origin, offset+v.Start, offset+v.End, x, y, h, tint)
+		}
 		if v.Line < len(e.codeRows) {
 			for _, run := range e.codeConfig.pages.row(e.codeRows, v.Line) {
 				if physical >= v.End {

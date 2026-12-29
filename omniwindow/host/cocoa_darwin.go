@@ -76,6 +76,8 @@ type window struct {
 	start           time.Time
 	timer           *time.Timer
 	frameDeadline   time.Time
+	framesSuspended bool
+	resumeQueued    bool
 	pendingMount    bool
 	cadence         frameCadence
 }
@@ -400,6 +402,23 @@ func runNative(ctx context.Context, options Options) error {
 		return err
 	}
 	delegateClass, err := objc.RegisterClass("OmniGoUIAppWindowDelegate", objc.GetClass("NSObject"), nil, nil, []objc.MethodDef{
+		{Cmd: sel("windowDidChangeOcclusionState:"), Fn: func(_ objc.ID, _ objc.SEL, n objc.ID) {
+			guard(func() {
+				if w := windows[n.Send(sel("object")).Send(sel("contentView"))]; w != nil {
+					w.frameVisibilityChanged(h, repaint)
+				}
+			})
+		}},
+		// Activation can move the standard buttons after the content view's
+		// layout pass. Reapply their origins after AppKit updates the window
+		// without requesting a paint or changing the current responder.
+		{Cmd: sel("windowDidUpdate:"), Fn: func(_ objc.ID, _ objc.SEL, n objc.ID) {
+			guard(func() {
+				if w := windows[n.Send(sel("object")).Send(sel("contentView"))]; w != nil {
+					w.positionWindowButtons()
+				}
+			})
+		}},
 		{Cmd: sel("windowDidResize:"), Fn: func(_ objc.ID, _ objc.SEL, n objc.ID) {
 			guard(func() {
 				native := n.Send(sel("object"))
@@ -443,12 +462,8 @@ func runNative(ctx context.Context, options Options) error {
 				}
 				for id, w := range windows {
 					if w.native == native {
-						if w.timer != nil {
-							w.timer.Stop()
-							w.timer = nil
-						}
-						w.frameDeadline = time.Time{}
-						w.stopDisplayLink()
+						w.suspendFrames()
+						w.timer = nil
 						w.cancel()
 						closeNativeText(w)
 						closeAccessibility(w)
@@ -697,8 +712,9 @@ func runNative(ctx context.Context, options Options) error {
 		}
 		return nil
 	}
-	if options.OnOpenFile != nil || options.OnOpenURL != nil {
+	if options.OnOpenFiles != nil || options.OnOpenFile != nil || options.OnOpenURL != nil {
 		callbacks := desktopCallbacks
+		callbacks.OpenFiles = options.OnOpenFiles
 		callbacks.OpenFile, callbacks.OpenURL = options.OnOpenFile, options.OnOpenURL
 		callbacks.Quit = options.OnQuit
 		if err := ConfigureDesktop(callbacks); err != nil {
@@ -820,12 +836,16 @@ func paintFrame(w *window, h *Controller, animation bool) error {
 	if windows[w.view] != w {
 		return nil
 	}
-	visible := w.visibleForPaint()
+	if !w.visibleForPaint() {
+		w.suspendFrames()
+		return nil
+	}
+	w.framesSuspended = false
 	var delay time.Duration
 	var scheduled bool
-	if visible && w.surface.NeedsAnimation() && w.startDisplayLink() {
-		// AppKit can suspend a link on display changes or occlusion. Keep
-		// one bounded fallback deadline, cancelled by the next real tick.
+	if w.surface.NeedsAnimation() && w.startDisplayLink() {
+		// A visible window can miss ticks during display changes. Keep a
+		// bounded fallback deadline, cancelled by the next real tick.
 		period := w.framePeriod()
 		interval := w.cadence.delay(began, time.Now(), period)
 		if !w.lastTick.IsZero() && began.Sub(w.lastTick) < period {
@@ -834,9 +854,7 @@ func paintFrame(w *window, h *Controller, animation bool) error {
 		delay, scheduled = w.surface.NextWakeupForFrame(interval)
 	} else {
 		w.stopDisplayLink()
-		if visible {
-			delay, scheduled = w.surface.NextWakeupForFrame(w.cadence.delay(began, time.Now(), w.framePeriod()))
-		}
+		delay, scheduled = w.surface.NextWakeupForFrame(w.cadence.delay(began, time.Now(), w.framePeriod()))
 	}
 	if scheduled {
 		w.frameDeadline = time.Now().Add(delay)
@@ -853,6 +871,7 @@ func paintFrame(w *window, h *Controller, animation bool) error {
 				}
 				w.frameDeadline = time.Time{}
 				if !w.visibleForPaint() {
+					w.suspendFrames()
 					return nil
 				}
 				return paintFrame(w, h, w.surface.NeedsAnimation())

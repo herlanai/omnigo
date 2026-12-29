@@ -17,10 +17,32 @@ func (s *Surface) Resize(width, height int) error {
 	oldWidth, oldHeight := s.width, s.height
 	s.width, s.height = width, height
 	if s.root != nil {
-		if err := s.Mount(s.root); err != nil {
+		var err error
+		if canResizeSnapshot(s.root) {
+			// An immutable retained snapshot needs geometry and interaction
+			// reconciliation only. Keep external state validation on Mount.
+			err = s.commitMount(s.root, nil, nil, nil)
+		} else {
+			err = s.Mount(s.root)
+		}
+		if err != nil {
 			s.width, s.height = oldWidth, oldHeight
 			return err
 		}
 	}
 	return nil
+}
+
+func canResizeSnapshot(e *Element) bool {
+	if e.bindings != nil || e.buffer != nil || e.split != nil || e.nativeSelect != nil ||
+		e.hoverOptions != nil || e.animateSurface || e.notifications != nil || e.toast != nil ||
+		e.scroll != nil && (!finite(e.scroll.X) || !finite(e.scroll.Y)) {
+		return false
+	}
+	for _, c := range e.children {
+		if !canResizeSnapshot(c) {
+			return false
+		}
+	}
+	return true
 }

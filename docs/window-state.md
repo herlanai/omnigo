@@ -92,7 +92,7 @@ func TestRefresh(t *testing.T) {
 
 ## 用信号局部刷新 Go 窗口
 
-对于常更新的文本、进度或禁用状态，可以给窗口开启 `RetainOnBindingChange`。绑定接收 `state.New` 的信号或 `state.Memo` 的派生值。所有读写均在窗口的 UI goroutine 进行。
+对于常更新的文本、尺寸、进度或禁用状态，可以给窗口开启 `RetainOnBindingChange`。绑定接收 `state.New` 的信号或 `state.Memo` 的派生值。所有读写均在窗口的 UI goroutine 进行。
 
 ```go
 func Counter(env omnigo.WindowEnvironment) (omnigo.ContentWindowOptions, error) {
@@ -119,6 +119,7 @@ func Counter(env omnigo.WindowEnvironment) (omnigo.ContentWindowOptions, error) 
 - 桌面宿主合并通知，在刷新时读取有变化的绑定。此路径跳过 `View` 和 `AfterMount`，仍执行 `BeforeRender`。没有待更新绑定的帧沿用原有流程。回调中通过 `Get` 读取最新值，避免捕获旧快照。
 - 如果同一操作还改变了树结构、虚拟列表数据、弹层或其他未绑定属性，更新全部状态后调用 `env.Invalidate()` 请求完整重建。已有 `Scope{Invalidate: env.Invalidate}` 继续发起完整重建。只绑定属性的信号可传 nil，或使用不设置 Invalidate 的 Scope。
 - `BindText` 可用于 Text、Button 和 Badge。文本几何可证明稳定（例如单行 Text 在 Row 中设置 Grow）时只标记重绘，换行或自然尺寸变化可触发重新布局。手动指定的 Label 保留原值。Slider 和 Progress 支持 `BindValue`，滑块仍通过回调更新模型。禁用状态变化会重新挂载已有树以检查继承、焦点和输入法。
+- `BindWidth` 和 `BindHeight` 接受 `state.Value[float64]`。单位为逻辑像素，零沿用自动尺寸，传入 nil 解除绑定。宽高和文本变化在一批内校验和布局。负数、无穷大或 NaN 会使整批刷新失败，保留原有几何和文本。修正信号后可重试。
 - 自定义宿主在 UI 线程调用 `Surface.FlushBindings()`。可用 `SetBindingInvalidator` 安排后续刷新，回调内不能同步挂载或刷新。组件卸载及 Surface 关闭时取消订阅。`apptest.Window.Render` 走相同的刷新分支。
 
 ### 可复测的挂载成本

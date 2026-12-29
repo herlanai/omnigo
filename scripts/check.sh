@@ -3,6 +3,7 @@ set -eu
 cd "$(dirname "$0")/.."
 
 go test ./...
+CGO_ENABLED=0 go test -tags omnigo_goonly . ./internal/apphost ./omniui/baseui
 # Exercise resolved embedding levels and visual order against the pinned Unicode fixtures.
 OMNIGO_BIDI_CORPUS="$(go list -m -f '{{.Dir}}' github.com/go-text/typesetting)/bidi/test" \
   go test -count=1 -run '^TestEditorUnicodeOrder$' ./omniui/baseui
@@ -17,6 +18,7 @@ for target in darwin/arm64 darwin/amd64 linux/amd64 linux/arm64 windows/amd64 wi
   target_os=${target%/*}
   target_arch=${target#*/}
   CGO_ENABLED=0 GOOS="$target_os" GOARCH="$target_arch" go build ./...
+  CGO_ENABLED=0 GOOS="$target_os" GOARCH="$target_arch" go build -tags omnigo_goonly . ./examples/desktop-counter
 done
 
 # Cross-compilation checks core portability, not working desktop drivers.

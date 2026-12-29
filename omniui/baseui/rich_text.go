@@ -22,7 +22,13 @@ type RichTextState struct {
 	layoutCache *richLayoutCache
 	Link        int
 	pressed     int
+	pressedLink string
 	armed       bool
+}
+
+type richLinkFocus struct {
+	request bool
+	bounds  func(Rect) Rect
 }
 
 // Cached geometry contains immutable data only: no handlers or native faces.
@@ -46,6 +52,9 @@ type RichTextOptions struct {
 	Size   float64
 	State  *RichTextState
 	OnLink func(string)
+	// FocusLink selects and reveals this destination on mount. Supply it for
+	// the navigation frame only. The enclosing scroll area may be nested.
+	FocusLink string
 	// LineHeight is a multiplier of Size; zero keeps the default 1.55.
 	LineHeight float64
 	Align      TextAlignment
@@ -137,21 +146,29 @@ func RichText(id string, spans []TextSpan, o RichTextOptions) *Element {
 	}
 	var plain strings.Builder
 	var links []string
+	var byLink map[string]int
 	indices := make([]int, len(spans))
 	for i, s := range spans {
 		plain.WriteString(s.Text)
 		indices[i] = -1
 		if s.Link != "" {
-			found := -1
-			for j, v := range links {
-				if v == s.Link {
-					found = j
-					break
+			found, ok := byLink[s.Link]
+			if byLink == nil {
+				found = slices.Index(links, s.Link)
+				ok = found >= 0
+				if !ok && len(links) >= 8 {
+					byLink = make(map[string]int)
+					for j, link := range links {
+						byLink[link] = j
+					}
 				}
 			}
-			if found < 0 {
+			if !ok {
 				found = len(links)
 				links = append(links, s.Link)
+				if byLink != nil {
+					byLink[s.Link] = found
+				}
 			}
 			indices[i] = found
 		}
@@ -341,6 +358,9 @@ func RichText(id string, spans []TextSpan, o RichTextOptions) *Element {
 			}
 			if fragment.link >= 0 {
 				fg = p.theme.Accent
+				if p.Focused() && state.Link == fragment.link {
+					p.Fill(b, p.theme.Selection, 2)
+				}
 			}
 			baseline := b.Y + o.Size*1.15
 			q.Text(b.X, baseline, fragment.text, fg)
@@ -355,6 +375,25 @@ func RichText(id string, spans []TextSpan, o RichTextOptions) *Element {
 	e.cullPaint = true
 	e.measureContent = func(width float64) (float64, float64) { layout(width); return measuredW, measuredH }
 	if len(links) > 0 && o.OnLink != nil {
+		state.Link = max(0, min(len(links)-1, state.Link))
+		e.richFocus = &richLinkFocus{bounds: func(r Rect) Rect {
+			layout(max(1, r.W))
+			for _, f := range fragments {
+				if f.link == state.Link && f.link >= 0 {
+					box := f.box
+					box.X += r.X
+					box.Y += r.Y
+					return box
+				}
+			}
+			return r
+		}}
+		if o.FocusLink != "" {
+			if i := slices.Index(links, o.FocusLink); i >= 0 {
+				e.richFocus.request = true
+				state.Link = i
+			}
+		}
 		e.description = "Links: " + strings.Join(links, ", ") + ". Left/Right selects; Enter opens."
 		e.onKey = func(ev KeyEvent) bool {
 			if ev.Up {
@@ -389,14 +428,20 @@ func RichText(id string, spans []TextSpan, o RichTextOptions) *Element {
 			switch ev.Kind {
 			case "down":
 				state.pressed = hit
-				state.armed = true
+				state.armed = hit >= 0
+				state.pressedLink = ""
+				if state.armed {
+					state.pressedLink = links[hit]
+				}
 			case "cancel":
 				state.armed = false
+				state.pressedLink = ""
 				state.pressed = -1
 			case "up":
 				pressed := state.pressed
-				armed := state.armed
+				armed := state.armed && hit >= 0 && state.pressedLink == links[hit]
 				state.armed = false
+				state.pressedLink = ""
 				state.pressed = -1
 				if armed && hit >= 0 && hit == pressed {
 					state.Link = hit

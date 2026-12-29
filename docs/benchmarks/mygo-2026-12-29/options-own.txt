@@ -1,0 +1,132 @@
+round: 1  target: before
+goos: darwin
+goarch: arm64
+pkg: github.com/herlanai/omnigo/omniui/baseui
+cpu: Apple M2 Max
+BenchmarkOptionsMount/1000/combo=false         	     361	   1143903 ns/op	      1004 mounted/op	 2828880 B/op	    6073 allocs/op
+BenchmarkOptionsMount/1000/combo=true          	     375	   1108666 ns/op	      1004 mounted/op	 2782626 B/op	    5084 allocs/op
+BenchmarkOptionsMount/10000/combo=false        	      16	  23837008 ns/op	     10004 mounted/op	27908944 B/op	   60198 allocs/op
+BenchmarkOptionsMount/10000/combo=true         	      16	  24187344 ns/op	     10004 mounted/op	28463780 B/op	   50217 allocs/op
+PASS
+round: 1  target: omni
+goos: darwin
+goarch: arm64
+pkg: github.com/herlanai/omnigo/omniui/baseui
+cpu: Apple M2 Max
+BenchmarkOptionsMount/1000/combo=false         	   33912	     10933 ns/op	        13.00 mounted/op	   24704 B/op	      75 allocs/op
+BenchmarkOptionsMount/1000/combo=true          	   41682	     10074 ns/op	        13.00 mounted/op	   23344 B/op	      57 allocs/op
+BenchmarkOptionsMount/10000/combo=false        	   10000	     41622 ns/op	        13.00 mounted/op	   24704 B/op	      75 allocs/op
+BenchmarkOptionsMount/10000/combo=true         	    9950	     40845 ns/op	        13.00 mounted/op	   23344 B/op	      57 allocs/op
+BenchmarkOptionsMount/100000/combo=false       	    1212	    334957 ns/op	        13.00 mounted/op	   24704 B/op	      75 allocs/op
+BenchmarkOptionsMount/100000/combo=true        	    1143	    336735 ns/op	        13.00 mounted/op	   23344 B/op	      57 allocs/op
+PASS
+round: 2  target: omni
+goos: darwin
+goarch: arm64
+pkg: github.com/herlanai/omnigo/omniui/baseui
+cpu: Apple M2 Max
+BenchmarkOptionsMount/1000/combo=false         	   40734	     10302 ns/op	        13.00 mounted/op	   24704 B/op	      75 allocs/op
+BenchmarkOptionsMount/1000/combo=true          	   41767	     10061 ns/op	        13.00 mounted/op	   23344 B/op	      57 allocs/op
+BenchmarkOptionsMount/10000/combo=false        	    9979	     42147 ns/op	        13.00 mounted/op	   24704 B/op	      75 allocs/op
+BenchmarkOptionsMount/10000/combo=true         	   10000	     41375 ns/op	        13.00 mounted/op	   23344 B/op	      57 allocs/op
+BenchmarkOptionsMount/100000/combo=false       	    1246	    336156 ns/op	        13.00 mounted/op	   24704 B/op	      75 allocs/op
+BenchmarkOptionsMount/100000/combo=true        	    1093	    340651 ns/op	        13.00 mounted/op	   23344 B/op	      57 allocs/op
+PASS
+round: 2  target: before
+goos: darwin
+goarch: arm64
+pkg: github.com/herlanai/omnigo/omniui/baseui
+cpu: Apple M2 Max
+BenchmarkOptionsMount/1000/combo=false         	     366	   1141208 ns/op	      1004 mounted/op	 2828880 B/op	    6073 allocs/op
+BenchmarkOptionsMount/1000/combo=true          	     382	   1099058 ns/op	      1004 mounted/op	 2782626 B/op	    5084 allocs/op
+BenchmarkOptionsMount/10000/combo=false        	      21	  23336065 ns/op	     10004 mounted/op	27908944 B/op	   60198 allocs/op
+BenchmarkOptionsMount/10000/combo=true         	      16	  23812380 ns/op	     10004 mounted/op	28463781 B/op	   50217 allocs/op
+PASS
+round: 3  target: before
+goos: darwin
+goarch: arm64
+pkg: github.com/herlanai/omnigo/omniui/baseui
+cpu: Apple M2 Max
+BenchmarkOptionsMount/1000/combo=false         	     333	   1172325 ns/op	      1004 mounted/op	 2828880 B/op	    6073 allocs/op
+BenchmarkOptionsMount/1000/combo=true          	     385	   1095993 ns/op	      1004 mounted/op	 2782626 B/op	    5084 allocs/op
+BenchmarkOptionsMount/10000/combo=false        	      16	  24196414 ns/op	     10004 mounted/op	27914068 B/op	   60198 allocs/op
+BenchmarkOptionsMount/10000/combo=true         	      16	  24177302 ns/op	     10004 mounted/op	28463780 B/op	   50217 allocs/op
+PASS
+round: 3  target: omni
+goos: darwin
+goarch: arm64
+pkg: github.com/herlanai/omnigo/omniui/baseui
+cpu: Apple M2 Max
+BenchmarkOptionsMount/1000/combo=false         	   41056	     10157 ns/op	        13.00 mounted/op	   24704 B/op	      75 allocs/op
+BenchmarkOptionsMount/1000/combo=true          	   42684	      9891 ns/op	        13.00 mounted/op	   23344 B/op	      57 allocs/op
+BenchmarkOptionsMount/10000/combo=false        	    9798	     41324 ns/op	        13.00 mounted/op	   24704 B/op	      75 allocs/op
+BenchmarkOptionsMount/10000/combo=true         	   10000	     40458 ns/op	        13.00 mounted/op	   23344 B/op	      57 allocs/op
+BenchmarkOptionsMount/100000/combo=false       	    1286	    336213 ns/op	        13.00 mounted/op	   24704 B/op	      75 allocs/op
+BenchmarkOptionsMount/100000/combo=true        	    1104	    332966 ns/op	        13.00 mounted/op	   23344 B/op	      57 allocs/op
+PASS
+round: 4  target: omni
+goos: darwin
+goarch: arm64
+pkg: github.com/herlanai/omnigo/omniui/baseui
+cpu: Apple M2 Max
+BenchmarkOptionsMount/1000/combo=false         	   42316	      9898 ns/op	        13.00 mounted/op	   24704 B/op	      75 allocs/op
+BenchmarkOptionsMount/1000/combo=true          	   42277	     10008 ns/op	        13.00 mounted/op	   23344 B/op	      57 allocs/op
+BenchmarkOptionsMount/10000/combo=false        	   10000	     41440 ns/op	        13.00 mounted/op	   24704 B/op	      75 allocs/op
+BenchmarkOptionsMount/10000/combo=true         	   10000	     40743 ns/op	        13.00 mounted/op	   23344 B/op	      57 allocs/op
+BenchmarkOptionsMount/100000/combo=false       	    1287	    330130 ns/op	        13.00 mounted/op	   24704 B/op	      75 allocs/op
+BenchmarkOptionsMount/100000/combo=true        	    1128	    332452 ns/op	        13.00 mounted/op	   23344 B/op	      57 allocs/op
+PASS
+round: 4  target: before
+goos: darwin
+goarch: arm64
+pkg: github.com/herlanai/omnigo/omniui/baseui
+cpu: Apple M2 Max
+BenchmarkOptionsMount/1000/combo=false         	     366	   1129550 ns/op	      1004 mounted/op	 2828880 B/op	    6073 allocs/op
+BenchmarkOptionsMount/1000/combo=true          	     388	   1085075 ns/op	      1004 mounted/op	 2782626 B/op	    5084 allocs/op
+BenchmarkOptionsMount/10000/combo=false        	      15	  24139072 ns/op	     10004 mounted/op	27908944 B/op	   60198 allocs/op
+BenchmarkOptionsMount/10000/combo=true         	      15	  25000819 ns/op	     10004 mounted/op	28469246 B/op	   50217 allocs/op
+PASS
+round: 5  target: before
+goos: darwin
+goarch: arm64
+pkg: github.com/herlanai/omnigo/omniui/baseui
+cpu: Apple M2 Max
+BenchmarkOptionsMount/1000/combo=false         	     364	   1145847 ns/op	      1004 mounted/op	 2828880 B/op	    6073 allocs/op
+BenchmarkOptionsMount/1000/combo=true          	     364	   1110670 ns/op	      1004 mounted/op	 2782626 B/op	    5084 allocs/op
+BenchmarkOptionsMount/10000/combo=false        	      21	  23318095 ns/op	     10004 mounted/op	27908944 B/op	   60198 allocs/op
+BenchmarkOptionsMount/10000/combo=true         	      16	  24292688 ns/op	     10004 mounted/op	28463782 B/op	   50217 allocs/op
+PASS
+round: 5  target: omni
+goos: darwin
+goarch: arm64
+pkg: github.com/herlanai/omnigo/omniui/baseui
+cpu: Apple M2 Max
+BenchmarkOptionsMount/1000/combo=false         	   41317	     10236 ns/op	        13.00 mounted/op	   24704 B/op	      75 allocs/op
+BenchmarkOptionsMount/1000/combo=true          	   42172	      9944 ns/op	        13.00 mounted/op	   23344 B/op	      57 allocs/op
+BenchmarkOptionsMount/10000/combo=false        	   10000	     41435 ns/op	        13.00 mounted/op	   24704 B/op	      75 allocs/op
+BenchmarkOptionsMount/10000/combo=true         	   10000	     40679 ns/op	        13.00 mounted/op	   23344 B/op	      57 allocs/op
+BenchmarkOptionsMount/100000/combo=false       	    1279	    330037 ns/op	        13.00 mounted/op	   24704 B/op	      75 allocs/op
+BenchmarkOptionsMount/100000/combo=true        	    1119	    336954 ns/op	        13.00 mounted/op	   23344 B/op	      57 allocs/op
+PASS
+round: 6  target: omni
+goos: darwin
+goarch: arm64
+pkg: github.com/herlanai/omnigo/omniui/baseui
+cpu: Apple M2 Max
+BenchmarkOptionsMount/1000/combo=false         	   40884	     10305 ns/op	        13.00 mounted/op	   24704 B/op	      75 allocs/op
+BenchmarkOptionsMount/1000/combo=true          	   41570	     10038 ns/op	        13.00 mounted/op	   23344 B/op	      57 allocs/op
+BenchmarkOptionsMount/10000/combo=false        	   10000	     41526 ns/op	        13.00 mounted/op	   24704 B/op	      75 allocs/op
+BenchmarkOptionsMount/10000/combo=true         	   10000	     40676 ns/op	        13.00 mounted/op	   23344 B/op	      57 allocs/op
+BenchmarkOptionsMount/100000/combo=false       	    1279	    328771 ns/op	        13.00 mounted/op	   24704 B/op	      75 allocs/op
+BenchmarkOptionsMount/100000/combo=true        	    1124	    334351 ns/op	        13.00 mounted/op	   23344 B/op	      57 allocs/op
+PASS
+round: 6  target: before
+goos: darwin
+goarch: arm64
+pkg: github.com/herlanai/omnigo/omniui/baseui
+cpu: Apple M2 Max
+BenchmarkOptionsMount/1000/combo=false         	     370	   1134227 ns/op	      1004 mounted/op	 2828880 B/op	    6073 allocs/op
+BenchmarkOptionsMount/1000/combo=true          	     386	   1087210 ns/op	      1004 mounted/op	 2782626 B/op	    5084 allocs/op
+BenchmarkOptionsMount/10000/combo=false        	      16	  23588401 ns/op	     10004 mounted/op	27908944 B/op	   60198 allocs/op
+BenchmarkOptionsMount/10000/combo=true         	      18	  24286312 ns/op	     10004 mounted/op	28472890 B/op	   50217 allocs/op
+PASS

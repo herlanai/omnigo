@@ -9,8 +9,9 @@ type NativeMenuItem struct {
 	Action                                      func()
 }
 type DesktopCallbacks struct {
-	OpenFile func(string)
-	OpenURL  func(string)
-	CanQuit  func() bool
-	Quit     func()
+	OpenFiles func([]string)
+	OpenFile  func(string)
+	OpenURL   func(string)
+	CanQuit   func() bool
+	Quit      func()
 }

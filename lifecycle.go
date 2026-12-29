@@ -69,7 +69,7 @@ func (a *Application) run(ctx context.Context, native func(context.Context, host
 	}
 	err = a.lifecycle.Run(runCtx, driverFunc(func(ctx context.Context) error {
 		options := host.Options{Icon: a.options.Icon, CreateWindow: a.options.CreateWindow, InitialWindow: a.options.InitialWindow,
-			OnOpenFile: a.options.OnOpenFile, OnOpenURL: a.options.OnOpenURL,
+			OnOpenFiles: a.options.OnOpenFiles, OnOpenFile: a.options.OnOpenFile, OnOpenURL: a.options.OnOpenURL,
 		}
 		options.OnReady = func(h *host.Controller) {
 			a.host.Store(h)
@@ -104,7 +104,7 @@ func (a *Application) run(ctx context.Context, native func(context.Context, host
 // main thread. Embedded hosts can continue to use Run with their own context.
 func (a *Application) RunMain() error {
 	if output := os.Getenv("OMNIGO_GENERATE"); output != "" {
-		return a.WriteTypeScript(output)
+		return a.generate(output)
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

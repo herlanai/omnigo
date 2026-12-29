@@ -1,79 +1,55 @@
-//go:build !ios && !android
+//go:build !ios && !android && !omnigo_goonly
 
 package omnigo
 
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
 
 	"github.com/herlanai/omnigo/internal/apphost"
 	"github.com/herlanai/omnigo/internal/codegen"
-	"github.com/herlanai/omnigo/internal/runtime/rpc"
 	"github.com/herlanai/omnigo/omniweb"
 	"github.com/herlanai/omnigo/omniwindow"
 	"github.com/herlanai/omnigo/omniwindow/host"
 )
 
-// Registration registers an application's typed RPC methods and routes before Run.
-// Registration must not allocate live resources; use Services for those.
-type Registration func(*Application) error
-
-// Group groups registrations and returns the first configuration error. Like
-// New, it performs no resource startup; a failed application should be discarded.
-func Group(modules ...Registration) Registration {
-	return func(app *Application) error {
-		for _, module := range modules {
-			if module == nil {
-				return fmt.Errorf("omnigo: nil registration")
-			}
-			if err := module(app); err != nil {
-				return err
-			}
-		}
-		return nil
+// ConfigureMainWindow configures the primary Web UI window. URL is an application-relative
+// path, resolved against the framework's private loopback resource server.
+// Additional Go content windows are opened through OpenContentWindow after startup.
+func (a *Application) ConfigureMainWindow(options WindowOptions) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.used {
+		return errors.New("omnigo: configure the primary window before Run")
 	}
-}
-
-// Bind registers a typed service before Run. Existing RPC validation, concurrency
-// limits and permission checks are shared with OmniWeb.
-func Bind[Request, Response any](app *Application, name, permission string, handler func(context.Context, Request) (Response, error)) error {
-	if app == nil {
-		return errors.New("omnigo: nil application")
+	if a.options.GoWindow != nil {
+		return errors.New("omnigo: choose Window or GoWindow for the primary window")
 	}
-	app.mu.Lock()
-	defer app.mu.Unlock()
-	if app.used {
-		return errors.New("omnigo: configure services before Run")
+	if a.window != nil {
+		return errors.New("omnigo: primary window already configured")
 	}
-	return rpc.Bind(app.router, name, permission, handler)
-}
-
-// Method binds one explicitly named, statically typed RPC method. No reflection
-// or automatic export of an object's other methods is involved.
-func Method[Request, Response any](name string, handler func(context.Context, Request) (Response, error), permission ...string) Registration {
-	return func(app *Application) error {
-		if len(permission) > 1 {
-			return fmt.Errorf("omnigo: %s accepts one permission", name)
-		}
-		grant := ""
-		if len(permission) == 1 {
-			grant = permission[0]
-		}
-		return Bind(app, name, grant, handler)
+	if a.options.Assets == nil {
+		return errors.New("omnigo: Web UI window requires assets")
 	}
-}
-
-// Query binds a read operation with an empty JSON object request.
-func Query[Response any](name string, read func() Response, permission ...string) Registration {
-	return func(app *Application) error {
-		if read == nil {
-			return fmt.Errorf("omnigo: %s requires a reader", name)
-		}
-		return Method(name, func(_ context.Context, _ struct{}) (Response, error) { return read(), nil }, permission...)(app)
+	if options.URL == "" {
+		options.URL = "/"
 	}
+	u, err := url.Parse(options.URL)
+	if err != nil || u.IsAbs() || u.Host != "" || !strings.HasPrefix(options.URL, "/") || strings.HasPrefix(options.URL, "//") {
+		return errors.New("omnigo: window URL must be an application-relative path")
+	}
+	if err = options.Validate(); err != nil {
+		return err
+	}
+	if p := options.TrafficLightPosition; p != nil {
+		copy := *p
+		options.TrafficLightPosition = &copy
+	}
+	a.window = &options
+	return nil
 }
 
 func (a *Application) Handle(pattern string, handler http.Handler) (err error) {

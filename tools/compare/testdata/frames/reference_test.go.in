@@ -1,0 +1,38 @@
+package main
+
+import (
+	"image"
+	"testing"
+
+	"github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
+
+func newTester(b *testing.B, view func()) *ui.Tester {
+	t := ui.NewTester(view, frameW, frameH)
+	b.Cleanup(t.Close)
+	return t
+}
+
+func listView(b *testing.B, jump bool) render {
+	return changingView(b, func() func(int) { return makeList(jump) })
+}
+func gridView(b *testing.B, sparse bool) render {
+	return changingView(b, func() func(int) { return makeGrid(sparse) })
+}
+func changingView(b *testing.B, makeScene func() func(int)) render {
+	var change func(int)
+	t := newTester(b, func() { change = makeScene() })
+	return func(n int) *image.RGBA {
+		change(n)
+		t.Frame()
+		return t.Image()
+	}
+}
+func wrapView(b *testing.B) render {
+	t := newTester(b, func() { makeDocument(style.Width(style.Fill)) })
+	return func(n int) *image.RGBA {
+		t.Resize(float32(width(n)), frameH)
+		return t.Image()
+	}
+}

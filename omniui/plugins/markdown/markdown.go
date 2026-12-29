@@ -88,6 +88,7 @@ type State struct {
 	rich   map[string]*ui.RichTextState
 	code   map[string]*ui.CodeBlockState
 	blocks map[ast.Node]cachedBlock
+	jump   footnoteJump
 }
 
 // Keep only framework-built leaf blocks. Application callbacks can capture
@@ -99,7 +100,13 @@ type cachedBlock struct {
 	view             *ui.Element
 }
 
-func (s *State) Reset() { s.doc = nil; s.rich = nil; s.code = nil; s.blocks = nil }
+func (s *State) Reset() {
+	s.doc = nil
+	s.rich = nil
+	s.code = nil
+	s.blocks = nil
+	s.jump = footnoteJump{}
+}
 
 // View reuses independent paragraphs, headings and closed fences and reparses
 // the potentially changing suffix, including lists and global references.
@@ -168,13 +175,35 @@ func (s *State) Build(id string, d *Document, o Options) *ui.Element {
 	}
 	usedRich := map[string]*ui.RichTextState{}
 	usedCode := map[string]*ui.CodeBlockState{}
+	_, notes := d.root.LastChild().(*ext.FootnoteList)
+	target := ""
+	if s.jump.doc == d && s.jump.id == id {
+		target = s.jump.link
+	}
+	s.jump = footnoteJump{}
+	activate := func(destination string) {
+		if next := footnoteDestination(destination); next != "" {
+			s.jump = footnoteJump{d, id, next}
+		} else if o.OnLink != nil {
+			o.OnLink(destination)
+		}
+	}
 	rich := func(key string, runs []ui.TextSpan, size float64, align ui.TextAlignment) *ui.Element {
 		st := s.rich[key]
 		if st == nil {
 			st = &ui.RichTextState{}
 		}
 		usedRich[key] = st
-		return ui.RichText(key, runs, ui.RichTextOptions{Size: size, State: st, OnLink: o.OnLink, LineHeight: o.LineHeight, Align: align})
+		onLink := o.OnLink
+		if notes {
+			for _, span := range runs {
+				if isFootnote(span.Link) {
+					onLink = activate
+					break
+				}
+			}
+		}
+		return ui.RichText(key, runs, ui.RichTextOptions{Size: size, State: st, OnLink: onLink, FocusLink: target, LineHeight: o.LineHeight, Align: align})
 	}
 	paragraph := func(key string, n ast.Node, size float64, bold bool) *ui.Element {
 		return rich(key, d.inline(n, bold), size, ui.TextAlignLeft)
@@ -322,6 +351,9 @@ func (s *State) Build(id string, d *Document, o Options) *ui.Element {
 			return ui.RichText(key, []ui.TextSpan{{Text: source, Code: true}}, ui.RichTextOptions{Size: o.FontSize})
 		case *ext.Footnote:
 			return ui.Row(key, ui.Text(key+"/number", fmt.Sprintf("[%d]", v.Index)).Width(28), ui.Column(key+"/body", children(n, key+"/body")...).Grow(1))
+		case *ext.FootnoteBacklink:
+			// A definition ending in a list or fence has no paragraph for its backlinks.
+			return rich(key, []ui.TextSpan{backlink(v)}, o.FontSize, ui.TextAlignLeft)
 		default:
 			if n.HasChildren() {
 				return ui.Column(key, children(n, key)...)
@@ -331,7 +363,7 @@ func (s *State) Build(id string, d *Document, o Options) *ui.Element {
 	}
 	var views []*ui.Element
 	var next map[ast.Node]cachedBlock
-	if o.OnLink == nil && o.OnCopyCode == nil && o.Image == nil && o.CodeBlock == nil && o.CopyIcon == nil && o.RevealHeading == "" {
+	if !notes && o.OnLink == nil && o.OnCopyCode == nil && o.Image == nil && o.CodeBlock == nil && o.CopyIcon == nil && o.RevealHeading == "" {
 		next = make(map[ast.Node]cachedBlock)
 	}
 	for n := d.root.FirstChild(); n != nil; n = n.NextSibling() {
@@ -423,8 +455,10 @@ func inline(parent ast.Node, source []byte, style ui.TextSpan) []ui.TextSpan {
 		case *ext.TaskCheckBox:
 			// The containing list item supplies a read-only native checkbox.
 		case *ext.FootnoteLink:
+			s.Link = fmt.Sprintf("%s%d-%d", footnotePrefix, v.Index, v.RefIndex+1)
 			add(fmt.Sprintf("[%d]", v.Index), s)
 		case *ext.FootnoteBacklink:
+			result = append(result, backlink(v))
 		case *ast.RawHTML:
 			add(string(v.Segments.Value(source)), s)
 		default:

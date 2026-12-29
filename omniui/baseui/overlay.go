@@ -69,7 +69,15 @@ func (s *Surface) relayout() {
 	}
 	clear(s.measures)
 	s.touch()
+	previous := s.entries
 	s.entries = s.entries[:0]
+	// A smaller view must release the old tail's callbacks, text buffers
+	// and native handles even if the backing array is reused indefinitely.
+	defer func() {
+		if n := len(s.entries); n < len(previous) {
+			clear(previous[n:])
+		}
+	}()
 	s.hasBuffer = false
 	s.nativeIndices = s.nativeIndices[:0]
 	s.frameCandidates.frames = s.frameCandidates.frames[:0]

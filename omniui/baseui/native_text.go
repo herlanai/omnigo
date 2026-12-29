@@ -47,7 +47,11 @@ func (s *Surface) NativeText() (NativeTextState, bool) { return s.nativeText(s.f
 // It does not move focus or permit mutation of disabled controls.
 func (s *Surface) AccessibleText(id string) (NativeTextState, bool) {
 	state, ok := s.nativeText(id)
-	if e, found := s.enabled(id); found && e.element.password {
+	e, found := s.enabled(id)
+	if ok && found {
+		state.Editable = !e.element.readOnly
+	}
+	if ok && found && e.element.password {
 		at, end, valid := rangeBytes(state.Text, state.Selected)
 		if valid {
 			state.Selected.Location = utf8.RuneCountInString(state.Text[:at])
@@ -67,7 +71,7 @@ func (s *Surface) nativeText(id string) (NativeTextState, bool) {
 	a, c := b.Selection()
 	lo, hi := min(a, c), max(a, c)
 	start, end := b.document.FromRune(lo), b.document.FromRune(hi)
-	state := NativeTextState{Text: b.String(), Selected: TextRange{b.document.UTF16(start), b.document.UTF16(end) - b.document.UTF16(start)}, Marked: TextRange{-1, 0}, Editable: !e.element.readOnly && (e.element.codeConfig == nil || !e.element.codeConfig.NoInputMethod)}
+	state := NativeTextState{Text: b.String(), Selected: TextRange{b.document.UTF16(start), b.document.UTF16(end) - b.document.UTF16(start)}, Marked: TextRange{-1, 0}, Editable: e.element.acceptsComposition()}
 	if b.composition != "" {
 		state.Text = b.String()[:start] + b.composition + b.String()[end:]
 		state.Marked = TextRange{b.document.UTF16(start), utf16Length(b.composition)}

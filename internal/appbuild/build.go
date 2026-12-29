@@ -18,6 +18,8 @@ import (
 
 type Config struct {
 	WebView   bool                `json:"webview,omitempty"`
+	GoOnly    bool                `json:"goOnly,omitempty"`
+	Strip     bool                `json:"strip,omitempty"`
 	Mobile    *mobilebuild.Config `json:"mobile,omitempty"`
 	Toolchain string              `json:"toolchain,omitempty"`
 	Dev       *DevOptions         `json:"dev,omitempty"`
@@ -91,6 +93,9 @@ func build(ctx context.Context, dir string, c Config, output io.Writer, run Runn
 	if c.Toolchain != "" && c.Toolchain != "go" && c.Toolchain != "web" && c.Toolchain != "studio" {
 		return "", errors.New("appbuild: toolchain must be go, web or studio")
 	}
+	if c.GoOnly && (c.WebView || c.Toolchain == "web" || c.Toolchain == "studio") {
+		return "", errors.New("appbuild: goOnly requires a Go desktop application without a Web main window")
+	}
 	if c.Package == "" || strings.HasPrefix(c.Package, "-") || c.Output == "" {
 		return "", errors.New("appbuild: package and output are required")
 	}
@@ -150,6 +155,12 @@ func build(ctx context.Context, dir string, c Config, output io.Writer, run Runn
 	}
 	env = append(env, "CGO_ENABLED=0", "GOOS="+c.GOOS, "GOARCH="+c.GOARCH)
 	args := []string{"go", "build", "-trimpath", "-o", binary}
+	if c.Strip {
+		args = append(args, "-ldflags", "-s -w")
+	}
+	if c.GoOnly {
+		args = append(args, "-tags", "omnigo_goonly")
+	}
 	if c.WebView {
 		switch c.GOOS {
 		case "windows":

@@ -1,0 +1,108 @@
+round: 1  target: before
+goos: darwin
+goarch: arm64
+pkg: github.com/herlanai/omnigo/omniui/plugins/terminal
+cpu: Apple M2 Max
+BenchmarkTerminalHistoryView 	   48517	      8616 ns/op	   30309 B/op	      24 allocs/op
+BenchmarkTerminalOutput      	   49113	      7669 ns/op	    4111 B/op	       2 allocs/op
+BenchmarkTerminalGridRender  	     169	   2464298 ns/op	 3274800 B/op	   16543 allocs/op
+PASS
+round: 1  target: omni
+goos: darwin
+goarch: arm64
+pkg: github.com/herlanai/omnigo/omniui/plugins/terminal
+cpu: Apple M2 Max
+BenchmarkTerminalHistoryView 	  384436	      1083 ns/op	    5000 B/op	      13 allocs/op
+BenchmarkTerminalOutput      	   72493	      6123 ns/op	     954 B/op	       1 allocs/op
+BenchmarkTerminalGridRender  	    1520	    270912 ns/op	 1626240 B/op	      74 allocs/op
+PASS
+round: 2  target: omni
+goos: darwin
+goarch: arm64
+pkg: github.com/herlanai/omnigo/omniui/plugins/terminal
+cpu: Apple M2 Max
+BenchmarkTerminalHistoryView 	  366433	      1052 ns/op	    5000 B/op	      13 allocs/op
+BenchmarkTerminalOutput      	   80919	      5820 ns/op	     953 B/op	       1 allocs/op
+BenchmarkTerminalGridRender  	    1530	    268861 ns/op	 1626240 B/op	      74 allocs/op
+PASS
+round: 2  target: before
+goos: darwin
+goarch: arm64
+pkg: github.com/herlanai/omnigo/omniui/plugins/terminal
+cpu: Apple M2 Max
+BenchmarkTerminalHistoryView 	   48902	      8561 ns/op	   30309 B/op	      24 allocs/op
+BenchmarkTerminalOutput      	   53929	      7432 ns/op	    4111 B/op	       2 allocs/op
+BenchmarkTerminalGridRender  	     168	   2480984 ns/op	 3274800 B/op	   16543 allocs/op
+PASS
+round: 3  target: before
+goos: darwin
+goarch: arm64
+pkg: github.com/herlanai/omnigo/omniui/plugins/terminal
+cpu: Apple M2 Max
+BenchmarkTerminalHistoryView 	   47068	      8674 ns/op	   30309 B/op	      24 allocs/op
+BenchmarkTerminalOutput      	   48783	      7708 ns/op	    4111 B/op	       2 allocs/op
+BenchmarkTerminalGridRender  	     166	   2509726 ns/op	 3274800 B/op	   16543 allocs/op
+PASS
+round: 3  target: omni
+goos: darwin
+goarch: arm64
+pkg: github.com/herlanai/omnigo/omniui/plugins/terminal
+cpu: Apple M2 Max
+BenchmarkTerminalHistoryView 	  366938	      1062 ns/op	    5000 B/op	      13 allocs/op
+BenchmarkTerminalOutput      	   69337	      5978 ns/op	     953 B/op	       1 allocs/op
+BenchmarkTerminalGridRender  	    1554	    265753 ns/op	 1626240 B/op	      74 allocs/op
+PASS
+round: 4  target: omni
+goos: darwin
+goarch: arm64
+pkg: github.com/herlanai/omnigo/omniui/plugins/terminal
+cpu: Apple M2 Max
+BenchmarkTerminalHistoryView 	  367707	      1064 ns/op	    5000 B/op	      13 allocs/op
+BenchmarkTerminalOutput      	   84332	      6063 ns/op	     953 B/op	       1 allocs/op
+BenchmarkTerminalGridRender  	    1562	    263117 ns/op	 1626240 B/op	      74 allocs/op
+PASS
+round: 4  target: before
+goos: darwin
+goarch: arm64
+pkg: github.com/herlanai/omnigo/omniui/plugins/terminal
+cpu: Apple M2 Max
+BenchmarkTerminalHistoryView 	   48685	      8580 ns/op	   30309 B/op	      24 allocs/op
+BenchmarkTerminalOutput      	   52436	      7474 ns/op	    4111 B/op	       2 allocs/op
+BenchmarkTerminalGridRender  	     169	   2474966 ns/op	 3274800 B/op	   16543 allocs/op
+PASS
+round: 5  target: before
+goos: darwin
+goarch: arm64
+pkg: github.com/herlanai/omnigo/omniui/plugins/terminal
+cpu: Apple M2 Max
+BenchmarkTerminalHistoryView 	   48922	      8558 ns/op	   30309 B/op	      24 allocs/op
+BenchmarkTerminalOutput      	   48823	      7595 ns/op	    4111 B/op	       2 allocs/op
+BenchmarkTerminalGridRender  	     166	   2520253 ns/op	 3274800 B/op	   16543 allocs/op
+PASS
+round: 5  target: omni
+goos: darwin
+goarch: arm64
+pkg: github.com/herlanai/omnigo/omniui/plugins/terminal
+cpu: Apple M2 Max
+BenchmarkTerminalHistoryView 	  368278	      1067 ns/op	    5000 B/op	      13 allocs/op
+BenchmarkTerminalOutput      	   73222	      6143 ns/op	     954 B/op	       1 allocs/op
+BenchmarkTerminalGridRender  	    1546	    265354 ns/op	 1626240 B/op	      74 allocs/op
+PASS
+round: 6  target: omni
+goos: darwin
+goarch: arm64
+pkg: github.com/herlanai/omnigo/omniui/plugins/terminal
+cpu: Apple M2 Max
+BenchmarkTerminalHistoryView 	  363534	      1097 ns/op	    5000 B/op	      13 allocs/op
+BenchmarkTerminalOutput      	   74464	      5934 ns/op	     953 B/op	       1 allocs/op
+BenchmarkTerminalGridRender  	    1548	    264767 ns/op	 1626240 B/op	      74 allocs/op
+PASS
+round: 6  target: before
+goos: darwin
+goarch: arm64
+pkg: github.com/herlanai/omnigo/omniui/plugins/terminal
+cpu: Apple M2 Max
+BenchmarkTerminalHistoryView 	   48958	      8599 ns/op	   30309 B/op	      24 allocs/op
+BenchmarkTerminalOutput      	   49122	      7752 ns/op	    4111 B/op	       2 allocs/op
+BenchmarkTerminalGridRender  	     168	   2529288 ns/op	 3274800 B/op	   16543 allocs/op
+PASS

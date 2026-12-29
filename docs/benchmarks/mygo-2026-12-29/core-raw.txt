@@ -1,0 +1,876 @@
+Go go1.27.5, darwin/arm64, CGO_ENABLED=0, GOWORK=off, GOMAXPROCS=1
+MyGo revision bc92d2ab6f8f4d81ae0cd66570cbe36f1955ce64
+Rounds 9, benchtime 400ms, filter "."
+
+# Round 1 OmniGo
+goos: darwin
+goarch: arm64
+cpu: Apple M2 Max
+BenchmarkSlice/Initial   	48654418	         9.755 ns/op	       0 B/op	       0 allocs/op
+BenchmarkSlice/Edited    	 2036728	      1142 ns/op	    2593 B/op	       0 allocs/op
+BenchmarkSave/Original   	    1081	    393795 ns/op	11427.26 MB/s	       0 B/op	       0 allocs/op
+BenchmarkSave/Edited     	    1292	    381595 ns/op	11792.61 MB/s	       0 B/op	       0 allocs/op
+BenchmarkSave/MixedEOL   	     630	    648247 ns/op	8098.76 MB/s	       0 B/op	       0 allocs/op
+BenchmarkOpen/ASCII      	     163	   2604714 ns/op	1727.64 MB/s	  249296 B/op	    2224 allocs/op
+BenchmarkOpen/Mixed      	      61	  21798731 ns/op	 270.66 MB/s	  329824 B/op	    2943 allocs/op
+BenchmarkLines/ASCII     	  315417	      1517 ns/op	       0 B/op	       0 allocs/op
+BenchmarkLines/Mixed     	  352044	      1156 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditUndo/1      	  118620	      6503 ns/op	    3848 B/op	      19 allocs/op
+BenchmarkEditUndo/64     	    1456	   1232145 ns/op	  234456 B/op	     984 allocs/op
+BenchmarkEditUndo/4096   	     100	   5379159 ns/op	 4795640 B/op	    2227 allocs/op
+BenchmarkDiff            	     396	   1951226 ns/op	  495296 B/op	       8 allocs/op
+BenchmarkDerived         	 8873152	        49.86 ns/op	       0 B/op	       0 allocs/op
+BenchmarkMessages/en/fixed         	 8083659	        65.81 ns/op	       0 B/op	       0 allocs/op
+BenchmarkMessages/de/hello         	 2201240	       273.7 ns/op	      24 B/op	       2 allocs/op
+BenchmarkMessages/en/items         	 1576756	       317.6 ns/op	      16 B/op	       2 allocs/op
+BenchmarkMessages/de-DE/hello      	 1572522	       420.6 ns/op	      24 B/op	       2 allocs/op
+BenchmarkMessages/de/items         	 1000000	       515.9 ns/op	      16 B/op	       2 allocs/op
+BenchmarkFind/Literal/Change       	    1094	    430038 ns/op	       0 B/op	       0 allocs/op
+BenchmarkFind/Literal/Next         	 2803594	       170.0 ns/op	       0 B/op	       0 allocs/op
+BenchmarkFind/Unicode/Change       	    1444	    412560 ns/op	      33 B/op	       2 allocs/op
+BenchmarkFind/Unicode/Next         	  398006	      1163 ns/op	       0 B/op	       0 allocs/op
+BenchmarkFind/Folded/Change        	    2592	    381764 ns/op	       8 B/op	       1 allocs/op
+BenchmarkFind/Folded/Next          	 1000000	       510.1 ns/op	       0 B/op	       0 allocs/op
+BenchmarkFind/Word/Change          	     825	    624845 ns/op	       0 B/op	       0 allocs/op
+BenchmarkFind/Word/Next            	 1350166	       360.3 ns/op	       0 B/op	       0 allocs/op
+BenchmarkFind/Regexp/Change        	     115	   3849737 ns/op	    2425 B/op	      26 allocs/op
+BenchmarkFind/Regexp/Next          	 1000000	       543.8 ns/op	       0 B/op	       0 allocs/op
+BenchmarkDiffDistributed           	      16	  29436688 ns/op	 2479488 B/op	      61 allocs/op
+PASS
+
+# Round 1 MyGo
+goos: darwin
+goarch: arm64
+cpu: Apple M2 Max
+BenchmarkSlice/Initial   	   18042	     23650 ns/op	   32768 B/op	       1 allocs/op
+BenchmarkSlice/Edited    	   10000	     60463 ns/op	   32768 B/op	       1 allocs/op
+BenchmarkSave/Original   	     435	   1067223 ns/op	4216.55 MB/s	       0 B/op	       0 allocs/op
+BenchmarkSave/Edited     	     666	    804888 ns/op	5590.84 MB/s	       0 B/op	       0 allocs/op
+BenchmarkSave/MixedEOL   	      31	  14660031 ns/op	 358.12 MB/s	  124352 B/op	      11 allocs/op
+BenchmarkOpen/ASCII      	      63	  18819477 ns/op	 239.11 MB/s	 4916928 B/op	    3384 allocs/op
+BenchmarkOpen/Mixed      	      15	  29057878 ns/op	 203.04 MB/s	 6686848 B/op	    4410 allocs/op
+BenchmarkLines/ASCII     	  341080	      1828 ns/op	      49 B/op	       1 allocs/op
+BenchmarkLines/Mixed     	  311871	      2476 ns/op	      65 B/op	       1 allocs/op
+BenchmarkEditUndo/1      	   34137	     36607 ns/op	    6305 B/op	      87 allocs/op
+BenchmarkEditUndo/64     	     199	   3222485 ns/op	 1332317 B/op	    5487 allocs/op
+BenchmarkEditUndo/4096   	       2	 262947958 ns/op	139575728 B/op	  415694 allocs/op
+BenchmarkDiff            	      80	  21641603 ns/op	 2137960 B/op	     339 allocs/op
+BenchmarkDerived         	 2865055	       175.8 ns/op	       0 B/op	       0 allocs/op
+BenchmarkMessages/en/fixed         	 1296026	       403.9 ns/op	      32 B/op	       2 allocs/op
+BenchmarkMessages/de/hello         	 1000000	       704.6 ns/op	      48 B/op	       3 allocs/op
+BenchmarkMessages/en/items         	  443619	      1235 ns/op	      56 B/op	       3 allocs/op
+BenchmarkMessages/de-DE/hello      	 1000000	       701.1 ns/op	      48 B/op	       3 allocs/op
+BenchmarkMessages/de/items         	  149619	      2683 ns/op	      56 B/op	       3 allocs/op
+BenchmarkFind/Literal/Change       	      46	   9733362 ns/op	  450707 B/op	       4 allocs/op
+BenchmarkFind/Literal/Next         	  108255	      4081 ns/op	     132 B/op	       3 allocs/op
+BenchmarkFind/Unicode/Change       	     196	   4241412 ns/op	  598168 B/op	       4 allocs/op
+BenchmarkFind/Unicode/Next         	  228332	      2463 ns/op	     132 B/op	       3 allocs/op
+BenchmarkFind/Folded/Change        	     508	    912098 ns/op	     135 B/op	       3 allocs/op
+BenchmarkFind/Folded/Next          	  114913	      7353 ns/op	     132 B/op	       3 allocs/op
+BenchmarkFind/Word/Change          	     100	   4369458 ns/op	  450708 B/op	       4 allocs/op
+BenchmarkFind/Word/Next            	  430591	      2043 ns/op	     132 B/op	       3 allocs/op
+BenchmarkFind/Regexp/Change        	      49	  19174691 ns/op	 1589973 B/op	   10048 allocs/op
+BenchmarkFind/Regexp/Next          	  839815	      1292 ns/op	     132 B/op	       3 allocs/op
+BenchmarkDiffDistributed           	      16	  29658167 ns/op	 2942040 B/op	     295 allocs/op
+PASS
+
+# Round 1 Before
+goos: darwin
+goarch: arm64
+cpu: Apple M2 Max
+BenchmarkSlice/Initial         	   59751	      9442 ns/op	   32768 B/op	       1 allocs/op
+BenchmarkSlice/Edited          	  148072	      3210 ns/op	   32768 B/op	       1 allocs/op
+BenchmarkSave/Original         	    1170	    381292 ns/op	11801.98 MB/s	 4505600 B/op	       1 allocs/op
+BenchmarkSave/Edited           	    1236	    676338 ns/op	6653.47 MB/s	 4505600 B/op	       1 allocs/op
+BenchmarkSave/MixedEOL         	     649	    691387 ns/op	7593.43 MB/s	 5251072 B/op	       1 allocs/op
+BenchmarkOpen/ASCII            	      96	   4705775 ns/op	 956.27 MB/s	 6415968 B/op	   19302 allocs/op
+BenchmarkOpen/Mixed            	      36	  14922454 ns/op	 395.38 MB/s	 8531969 B/op	   26370 allocs/op
+BenchmarkLines/ASCII           	  175502	      2771 ns/op	       1 B/op	       0 allocs/op
+BenchmarkLines/Mixed           	  170443	      2763 ns/op	       1 B/op	       0 allocs/op
+BenchmarkEditUndo/1            	   48012	      9926 ns/op	    6954 B/op	      65 allocs/op
+BenchmarkEditUndo/64           	    1140	    509836 ns/op	  337925 B/op	    3049 allocs/op
+BenchmarkEditUndo/4096         	      18	  27791551 ns/op	21673121 B/op	  195487 allocs/op
+BenchmarkDiff                  	     762	   1403715 ns/op	 1400352 B/op	      50 allocs/op
+BenchmarkDerived               	37748214	        12.85 ns/op	       0 B/op	       0 allocs/op
+BenchmarkMessages/en/fixed     	  821776	       581.7 ns/op	     488 B/op	       8 allocs/op
+BenchmarkMessages/de/hello     	  773968	       636.4 ns/op	     504 B/op	       9 allocs/op
+BenchmarkMessages/en/items     	  348037	      1427 ns/op	    1064 B/op	      23 allocs/op
+BenchmarkMessages/de-DE/hello  	  431918	      1331 ns/op	     576 B/op	      13 allocs/op
+BenchmarkMessages/de/items     	  192066	      2424 ns/op	    1064 B/op	      23 allocs/op
+PASS
+
+# Round 2 MyGo
+goos: darwin
+goarch: arm64
+cpu: Apple M2 Max
+BenchmarkSlice/Initial   	  185062	      2412 ns/op	   32768 B/op	       1 allocs/op
+BenchmarkSlice/Edited    	  202966	      2372 ns/op	   32768 B/op	       1 allocs/op
+BenchmarkSave/Original   	    4332	    116488 ns/op	38630.44 MB/s	       0 B/op	       0 allocs/op
+BenchmarkSave/Edited     	    3913	    121217 ns/op	37123.40 MB/s	       0 B/op	       0 allocs/op
+BenchmarkSave/MixedEOL   	     298	   1567310 ns/op	3349.69 MB/s	  124352 B/op	      11 allocs/op
+BenchmarkOpen/ASCII      	     391	   1212699 ns/op	3710.73 MB/s	 4916928 B/op	    3384 allocs/op
+BenchmarkOpen/Mixed      	      88	   5359973 ns/op	1100.75 MB/s	 6686848 B/op	    4410 allocs/op
+BenchmarkLines/ASCII     	 1494325	       308.3 ns/op	      48 B/op	       1 allocs/op
+BenchmarkLines/Mixed     	 1136823	       524.6 ns/op	      64 B/op	       1 allocs/op
+BenchmarkEditUndo/1      	  158356	      2960 ns/op	    6304 B/op	      87 allocs/op
+BenchmarkEditUndo/64     	     807	    579673 ns/op	 1332132 B/op	    5487 allocs/op
+BenchmarkEditUndo/4096   	      10	  40839617 ns/op	139575734 B/op	  415693 allocs/op
+BenchmarkDiff            	     300	   1558302 ns/op	 2137960 B/op	     339 allocs/op
+BenchmarkDerived         	14711139	        32.96 ns/op	       0 B/op	       0 allocs/op
+BenchmarkMessages/en/fixed         	 5273044	        92.03 ns/op	      32 B/op	       2 allocs/op
+BenchmarkMessages/de/hello         	 3383967	       140.9 ns/op	      48 B/op	       3 allocs/op
+BenchmarkMessages/en/items         	 1332772	       365.9 ns/op	      56 B/op	       3 allocs/op
+BenchmarkMessages/de-DE/hello      	 2913384	       161.9 ns/op	      48 B/op	       3 allocs/op
+BenchmarkMessages/de/items         	 1200580	       397.2 ns/op	      56 B/op	       3 allocs/op
+BenchmarkFind/Literal/Change       	    2317	    198722 ns/op	  450693 B/op	       4 allocs/op
+BenchmarkFind/Literal/Next         	  756460	       529.8 ns/op	     132 B/op	       3 allocs/op
+BenchmarkFind/Unicode/Change       	    2127	    233884 ns/op	  598155 B/op	       4 allocs/op
+BenchmarkFind/Unicode/Next         	  987696	       541.5 ns/op	     132 B/op	       3 allocs/op
+BenchmarkFind/Folded/Change        	    2353	    199967 ns/op	     132 B/op	       3 allocs/op
+BenchmarkFind/Folded/Next          	  775083	       517.3 ns/op	     132 B/op	       3 allocs/op
+BenchmarkFind/Word/Change          	    1538	    314138 ns/op	  450697 B/op	       4 allocs/op
+BenchmarkFind/Word/Next            	  752173	       545.7 ns/op	     132 B/op	       3 allocs/op
+BenchmarkFind/Regexp/Change        	     100	  10249230 ns/op	 1589978 B/op	   10048 allocs/op
+BenchmarkFind/Regexp/Next          	 1000000	       542.1 ns/op	     132 B/op	       3 allocs/op
+BenchmarkDiffDistributed           	      28	  16577765 ns/op	 2942040 B/op	     295 allocs/op
+PASS
+
+# Round 2 Before
+goos: darwin
+goarch: arm64
+cpu: Apple M2 Max
+BenchmarkSlice/Initial         	  184724	      2783 ns/op	   32768 B/op	       1 allocs/op
+BenchmarkSlice/Edited          	  156668	      3074 ns/op	   32768 B/op	       1 allocs/op
+BenchmarkSave/Original         	    1219	    401196 ns/op	11216.47 MB/s	 4505600 B/op	       1 allocs/op
+BenchmarkSave/Edited           	    1141	    470973 ns/op	9554.70 MB/s	 4505600 B/op	       1 allocs/op
+BenchmarkSave/MixedEOL         	     967	    465945 ns/op	11267.43 MB/s	 5251072 B/op	       1 allocs/op
+BenchmarkOpen/ASCII            	      98	   4657283 ns/op	 966.23 MB/s	 6412932 B/op	   19275 allocs/op
+BenchmarkOpen/Mixed            	      34	  12867400 ns/op	 458.52 MB/s	 8498725 B/op	   26073 allocs/op
+BenchmarkLines/ASCII           	  173340	      2880 ns/op	       1 B/op	       0 allocs/op
+BenchmarkLines/Mixed           	  153589	      3121 ns/op	       1 B/op	       0 allocs/op
+BenchmarkEditUndo/1            	   58707	      8726 ns/op	    3369 B/op	      33 allocs/op
+BenchmarkEditUndo/64           	    1135	    417847 ns/op	  314051 B/op	    2836 allocs/op
+BenchmarkEditUndo/4096         	      19	  27951678 ns/op	21790633 B/op	  196537 allocs/op
+BenchmarkDiff                  	     868	    588256 ns/op	 1400352 B/op	      50 allocs/op
+BenchmarkDerived               	39901077	        12.85 ns/op	       0 B/op	       0 allocs/op
+BenchmarkMessages/en/fixed     	  795420	       607.7 ns/op	     488 B/op	       8 allocs/op
+BenchmarkMessages/de/hello     	  753117	       654.8 ns/op	     504 B/op	       9 allocs/op
+BenchmarkMessages/en/items     	  344270	      1505 ns/op	    1064 B/op	      23 allocs/op
+BenchmarkMessages/de-DE/hello  	  476175	       973.1 ns/op	     576 B/op	      13 allocs/op
+BenchmarkMessages/de/items     	  293616	      1584 ns/op	    1064 B/op	      23 allocs/op
+PASS
+
+# Round 2 OmniGo
+goos: darwin
+goarch: arm64
+cpu: Apple M2 Max
+BenchmarkSlice/Initial   	56077772	        11.13 ns/op	       0 B/op	       0 allocs/op
+BenchmarkSlice/Edited    	 1903087	       270.7 ns/op	    2593 B/op	       0 allocs/op
+BenchmarkSave/Original   	    5539	     74916 ns/op	60067.07 MB/s	       0 B/op	       0 allocs/op
+BenchmarkSave/Edited     	    4850	     89116 ns/op	50495.72 MB/s	       0 B/op	       0 allocs/op
+BenchmarkSave/MixedEOL   	    5068	     90710 ns/op	57876.74 MB/s	       0 B/op	       0 allocs/op
+BenchmarkOpen/ASCII      	     682	    724489 ns/op	6211.28 MB/s	  249296 B/op	    2224 allocs/op
+BenchmarkOpen/Mixed      	     100	   4302879 ns/op	1371.17 MB/s	  329824 B/op	    2943 allocs/op
+BenchmarkLines/ASCII     	 2060505	       230.5 ns/op	       0 B/op	       0 allocs/op
+BenchmarkLines/Mixed     	 1996519	       238.3 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditUndo/1      	  366546	      1285 ns/op	    3960 B/op	      20 allocs/op
+BenchmarkEditUndo/64     	    7615	     71759 ns/op	  224376 B/op	     894 allocs/op
+BenchmarkEditUndo/4096   	     417	   1159407 ns/op	 4795640 B/op	    2227 allocs/op
+BenchmarkDiff            	    1225	    394999 ns/op	  495296 B/op	       8 allocs/op
+BenchmarkDerived         	37673281	        13.07 ns/op	       0 B/op	       0 allocs/op
+BenchmarkMessages/en/fixed         	22111154	        21.43 ns/op	       0 B/op	       0 allocs/op
+BenchmarkMessages/de/hello         	 5754121	        85.72 ns/op	      24 B/op	       2 allocs/op
+BenchmarkMessages/en/items         	 4711096	        90.42 ns/op	      16 B/op	       2 allocs/op
+BenchmarkMessages/de-DE/hello      	 5084522	        96.63 ns/op	      24 B/op	       2 allocs/op
+BenchmarkMessages/de/items         	 4646738	       106.4 ns/op	      16 B/op	       2 allocs/op
+BenchmarkFind/Literal/Change       	    2778	    163077 ns/op	       0 B/op	       0 allocs/op
+BenchmarkFind/Literal/Next         	 8345787	        59.32 ns/op	       0 B/op	       0 allocs/op
+BenchmarkFind/Unicode/Change       	    3859	    127170 ns/op	      33 B/op	       2 allocs/op
+BenchmarkFind/Unicode/Next         	 1364980	       351.1 ns/op	       0 B/op	       0 allocs/op
+BenchmarkFind/Folded/Change        	    2674	    182175 ns/op	       8 B/op	       1 allocs/op
+BenchmarkFind/Folded/Next          	 8471696	        57.10 ns/op	       0 B/op	       0 allocs/op
+BenchmarkFind/Word/Change          	    2479	    170167 ns/op	       0 B/op	       0 allocs/op
+BenchmarkFind/Word/Next            	 8414636	        57.18 ns/op	       0 B/op	       0 allocs/op
+BenchmarkFind/Regexp/Change        	    1063	    449888 ns/op	    2427 B/op	      26 allocs/op
+BenchmarkFind/Regexp/Next          	 8411889	        57.03 ns/op	       0 B/op	       0 allocs/op
+BenchmarkDiffDistributed           	     279	   1694314 ns/op	 2479488 B/op	      61 allocs/op
+PASS
+
+# Round 3 Before
+goos: darwin
+goarch: arm64
+cpu: Apple M2 Max
+BenchmarkSlice/Initial         	  168727	      3060 ns/op	   32768 B/op	       1 allocs/op
+BenchmarkSlice/Edited          	  155589	      3299 ns/op	   32768 B/op	       1 allocs/op
+BenchmarkSave/Original         	    1152	    392929 ns/op	11452.46 MB/s	 4505600 B/op	       1 allocs/op
+BenchmarkSave/Edited           	    1008	    438254 ns/op	10268.01 MB/s	 4505600 B/op	       1 allocs/op
+BenchmarkSave/MixedEOL         	     991	    463840 ns/op	11318.57 MB/s	 5251072 B/op	       1 allocs/op
+BenchmarkOpen/ASCII            	     100	   4621610 ns/op	 973.69 MB/s	 6415214 B/op	   19295 allocs/op
+BenchmarkOpen/Mixed            	      39	  12502559 ns/op	 471.90 MB/s	 8476353 B/op	   25873 allocs/op
+BenchmarkLines/ASCII           	  175798	      2698 ns/op	       1 B/op	       0 allocs/op
+BenchmarkLines/Mixed           	  172794	      2850 ns/op	       1 B/op	       0 allocs/op
+BenchmarkEditUndo/1            	   50206	      9730 ns/op	    5268 B/op	      50 allocs/op
+BenchmarkEditUndo/64           	    1144	    415605 ns/op	  325769 B/op	    2940 allocs/op
+BenchmarkEditUndo/4096         	      15	  28277392 ns/op	22017289 B/op	  198560 allocs/op
+BenchmarkDiff                  	     826	    580727 ns/op	 1400352 B/op	      50 allocs/op
+BenchmarkDerived               	39327338	        12.44 ns/op	       0 B/op	       0 allocs/op
+BenchmarkMessages/en/fixed     	  768153	       609.7 ns/op	     488 B/op	       8 allocs/op
+BenchmarkMessages/de/hello     	  736534	       658.2 ns/op	     504 B/op	       9 allocs/op
+BenchmarkMessages/en/items     	  320006	      1530 ns/op	    1064 B/op	      23 allocs/op
+BenchmarkMessages/de-DE/hello  	  431318	      1003 ns/op	     576 B/op	      13 allocs/op
+BenchmarkMessages/de/items     	  316308	      1583 ns/op	    1064 B/op	      23 allocs/op
+PASS
+
+# Round 3 OmniGo
+goos: darwin
+goarch: arm64
+cpu: Apple M2 Max
+BenchmarkSlice/Initial   	43600527	         9.299 ns/op	       0 B/op	       0 allocs/op
+BenchmarkSlice/Edited    	 2006466	       258.8 ns/op	    2593 B/op	       0 allocs/op
+BenchmarkSave/Original   	    5889	     72015 ns/op	62487.17 MB/s	       0 B/op	       0 allocs/op
+BenchmarkSave/Edited     	    6154	     72037 ns/op	62467.77 MB/s	       0 B/op	       0 allocs/op
+BenchmarkSave/MixedEOL   	    4815	     92492 ns/op	56761.80 MB/s	       0 B/op	       0 allocs/op
+BenchmarkOpen/ASCII      	     525	    780017 ns/op	5769.10 MB/s	  249296 B/op	    2224 allocs/op
+BenchmarkOpen/Mixed      	     100	   4316342 ns/op	1366.90 MB/s	  329824 B/op	    2943 allocs/op
+BenchmarkLines/ASCII     	 2141445	       221.5 ns/op	       0 B/op	       0 allocs/op
+BenchmarkLines/Mixed     	 2079003	       234.4 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditUndo/1      	  433964	      1116 ns/op	    3512 B/op	      16 allocs/op
+BenchmarkEditUndo/64     	    6303	     83764 ns/op	  248456 B/op	    1109 allocs/op
+BenchmarkEditUndo/4096   	     418	   1148983 ns/op	 4795640 B/op	    2227 allocs/op
+BenchmarkDiff            	    1269	    383029 ns/op	  495296 B/op	       8 allocs/op
+BenchmarkDerived         	39032586	        12.40 ns/op	       0 B/op	       0 allocs/op
+BenchmarkMessages/en/fixed         	23932240	        21.48 ns/op	       0 B/op	       0 allocs/op
+BenchmarkMessages/de/hello         	 5620624	        86.44 ns/op	      24 B/op	       2 allocs/op
+BenchmarkMessages/en/items         	 5424024	        89.31 ns/op	      16 B/op	       2 allocs/op
+BenchmarkMessages/de-DE/hello      	 4953342	        97.30 ns/op	      24 B/op	       2 allocs/op
+BenchmarkMessages/de/items         	 4621442	       108.0 ns/op	      16 B/op	       2 allocs/op
+BenchmarkFind/Literal/Change       	    3696	    120998 ns/op	       0 B/op	       0 allocs/op
+BenchmarkFind/Literal/Next         	 8383833	        57.47 ns/op	       0 B/op	       0 allocs/op
+BenchmarkFind/Unicode/Change       	    3889	    125557 ns/op	      33 B/op	       2 allocs/op
+BenchmarkFind/Unicode/Next         	 1311051	       360.5 ns/op	       0 B/op	       0 allocs/op
+BenchmarkFind/Folded/Change        	    2659	    183297 ns/op	       8 B/op	       1 allocs/op
+BenchmarkFind/Folded/Next          	 8417803	        57.18 ns/op	       0 B/op	       0 allocs/op
+BenchmarkFind/Word/Change          	    2959	    163926 ns/op	       0 B/op	       0 allocs/op
+BenchmarkFind/Word/Next            	 8505987	        56.89 ns/op	       0 B/op	       0 allocs/op
+BenchmarkFind/Regexp/Change        	    1104	    449805 ns/op	    2428 B/op	      26 allocs/op
+BenchmarkFind/Regexp/Next          	 7083986	        58.30 ns/op	       0 B/op	       0 allocs/op
+BenchmarkDiffDistributed           	     277	   1706170 ns/op	 2479488 B/op	      61 allocs/op
+PASS
+
+# Round 3 MyGo
+goos: darwin
+goarch: arm64
+cpu: Apple M2 Max
+BenchmarkSlice/Initial   	  227589	      2204 ns/op	   32768 B/op	       1 allocs/op
+BenchmarkSlice/Edited    	  190642	      2381 ns/op	   32768 B/op	       1 allocs/op
+BenchmarkSave/Original   	    4072	    118090 ns/op	38106.46 MB/s	       0 B/op	       0 allocs/op
+BenchmarkSave/Edited     	    3872	    121878 ns/op	36922.22 MB/s	       0 B/op	       0 allocs/op
+BenchmarkSave/MixedEOL   	     297	   1580554 ns/op	3321.62 MB/s	  124352 B/op	      11 allocs/op
+BenchmarkOpen/ASCII      	     391	   1237392 ns/op	3636.68 MB/s	 4916928 B/op	    3384 allocs/op
+BenchmarkOpen/Mixed      	      92	   5494446 ns/op	1073.81 MB/s	 6686848 B/op	    4410 allocs/op
+BenchmarkLines/ASCII     	 1615580	       295.2 ns/op	      48 B/op	       1 allocs/op
+BenchmarkLines/Mixed     	 1447668	       322.1 ns/op	      64 B/op	       1 allocs/op
+BenchmarkEditUndo/1      	  164502	      2886 ns/op	    6304 B/op	      87 allocs/op
+BenchmarkEditUndo/64     	     949	    513874 ns/op	 1332123 B/op	    5487 allocs/op
+BenchmarkEditUndo/4096   	      12	  40651365 ns/op	139575634 B/op	  415693 allocs/op
+BenchmarkDiff            	     318	   1543013 ns/op	 2137960 B/op	     339 allocs/op
+BenchmarkDerived         	14530208	        33.09 ns/op	       0 B/op	       0 allocs/op
+BenchmarkMessages/en/fixed         	 5250954	        92.49 ns/op	      32 B/op	       2 allocs/op
+BenchmarkMessages/de/hello         	 3355408	       145.2 ns/op	      48 B/op	       3 allocs/op
+BenchmarkMessages/en/items         	 1329616	       361.7 ns/op	      56 B/op	       3 allocs/op
+BenchmarkMessages/de-DE/hello      	 2905258	       167.2 ns/op	      48 B/op	       3 allocs/op
+BenchmarkMessages/de/items         	 1225086	       391.8 ns/op	      56 B/op	       3 allocs/op
+BenchmarkFind/Literal/Change       	    2450	    198448 ns/op	  450690 B/op	       4 allocs/op
+BenchmarkFind/Literal/Next         	  898940	       533.3 ns/op	     132 B/op	       3 allocs/op
+BenchmarkFind/Unicode/Change       	    2041	    229175 ns/op	  598158 B/op	       4 allocs/op
+BenchmarkFind/Unicode/Next         	  770790	       533.6 ns/op	     132 B/op	       3 allocs/op
+BenchmarkFind/Folded/Change        	    2359	    201623 ns/op	     131 B/op	       3 allocs/op
+BenchmarkFind/Folded/Next          	  910083	       528.6 ns/op	     132 B/op	       3 allocs/op
+BenchmarkFind/Word/Change          	    1562	    299877 ns/op	  450696 B/op	       4 allocs/op
+BenchmarkFind/Word/Next            	  893269	       537.2 ns/op	     132 B/op	       3 allocs/op
+BenchmarkFind/Regexp/Change        	     100	  11572721 ns/op	 1589978 B/op	   10048 allocs/op
+BenchmarkFind/Regexp/Next          	 1000000	       534.3 ns/op	     132 B/op	       3 allocs/op
+BenchmarkDiffDistributed           	      28	  16499597 ns/op	 2942040 B/op	     295 allocs/op
+PASS
+
+# Round 4 OmniGo
+goos: darwin
+goarch: arm64
+cpu: Apple M2 Max
+BenchmarkSlice/Initial   	50202420	         8.871 ns/op	       0 B/op	       0 allocs/op
+BenchmarkSlice/Edited    	 1868204	       260.6 ns/op	    2593 B/op	       0 allocs/op
+BenchmarkSave/Original   	    6246	     72989 ns/op	61653.01 MB/s	       0 B/op	       0 allocs/op
+BenchmarkSave/Edited     	    5668	     71018 ns/op	63363.97 MB/s	       0 B/op	       0 allocs/op
+BenchmarkSave/MixedEOL   	    6021	     80138 ns/op	65511.81 MB/s	       0 B/op	       0 allocs/op
+BenchmarkOpen/ASCII      	     648	    737460 ns/op	6102.02 MB/s	  249296 B/op	    2224 allocs/op
+BenchmarkOpen/Mixed      	     100	   4302028 ns/op	1371.45 MB/s	  329824 B/op	    2943 allocs/op
+BenchmarkLines/ASCII     	 2204331	       218.6 ns/op	       0 B/op	       0 allocs/op
+BenchmarkLines/Mixed     	 2032309	       234.3 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditUndo/1      	  356344	      1297 ns/op	    3960 B/op	      20 allocs/op
+BenchmarkEditUndo/64     	    6578	     72087 ns/op	  226504 B/op	     913 allocs/op
+BenchmarkEditUndo/4096   	     414	   1157742 ns/op	 4795640 B/op	    2227 allocs/op
+BenchmarkDiff            	    1245	    386477 ns/op	  495296 B/op	       8 allocs/op
+BenchmarkDerived         	39230643	        12.37 ns/op	       0 B/op	       0 allocs/op
+BenchmarkMessages/en/fixed         	23690005	        20.67 ns/op	       0 B/op	       0 allocs/op
+BenchmarkMessages/de/hello         	 5565206	        85.88 ns/op	      24 B/op	       2 allocs/op
+BenchmarkMessages/en/items         	 5371720	        88.30 ns/op	      16 B/op	       2 allocs/op
+BenchmarkMessages/de-DE/hello      	 5114562	        96.12 ns/op	      24 B/op	       2 allocs/op
+BenchmarkMessages/de/items         	 4859586	        98.08 ns/op	      16 B/op	       2 allocs/op
+BenchmarkFind/Literal/Change       	    3945	    120502 ns/op	       0 B/op	       0 allocs/op
+BenchmarkFind/Literal/Next         	 8499423	        57.32 ns/op	       0 B/op	       0 allocs/op
+BenchmarkFind/Unicode/Change       	    3853	    124897 ns/op	      33 B/op	       2 allocs/op
+BenchmarkFind/Unicode/Next         	 1385760	       346.2 ns/op	       0 B/op	       0 allocs/op
+BenchmarkFind/Folded/Change        	    2630	    183161 ns/op	       8 B/op	       1 allocs/op
+BenchmarkFind/Folded/Next          	 8463854	        57.08 ns/op	       0 B/op	       0 allocs/op
+BenchmarkFind/Word/Change          	    2978	    162362 ns/op	       0 B/op	       0 allocs/op
+BenchmarkFind/Word/Next            	 8371714	        57.94 ns/op	       0 B/op	       0 allocs/op
+BenchmarkFind/Regexp/Change        	    1080	    447391 ns/op	    2428 B/op	      26 allocs/op
+BenchmarkFind/Regexp/Next          	 8417575	        56.98 ns/op	       0 B/op	       0 allocs/op
+BenchmarkDiffDistributed           	     284	   1686193 ns/op	 2479488 B/op	      61 allocs/op
+PASS
+
+# Round 4 MyGo
+goos: darwin
+goarch: arm64
+cpu: Apple M2 Max
+BenchmarkSlice/Initial   	  207271	      2050 ns/op	   32768 B/op	       1 allocs/op
+BenchmarkSlice/Edited    	  213433	      2366 ns/op	   32768 B/op	       1 allocs/op
+BenchmarkSave/Original   	    3864	    115561 ns/op	38940.53 MB/s	       0 B/op	       0 allocs/op
+BenchmarkSave/Edited     	    3925	    114615 ns/op	39261.75 MB/s	       0 B/op	       0 allocs/op
+BenchmarkSave/MixedEOL   	     310	   1538154 ns/op	3413.18 MB/s	  124352 B/op	      11 allocs/op
+BenchmarkOpen/ASCII      	     393	   1254487 ns/op	3587.12 MB/s	 4916928 B/op	    3384 allocs/op
+BenchmarkOpen/Mixed      	      80	   5482829 ns/op	1076.09 MB/s	 6686848 B/op	    4410 allocs/op
+BenchmarkLines/ASCII     	 1558618	       301.8 ns/op	      48 B/op	       1 allocs/op
+BenchmarkLines/Mixed     	 1475679	       323.9 ns/op	      64 B/op	       1 allocs/op
+BenchmarkEditUndo/1      	  168566	      2868 ns/op	    6304 B/op	      87 allocs/op
+BenchmarkEditUndo/64     	    1036	    523617 ns/op	 1332119 B/op	    5487 allocs/op
+BenchmarkEditUndo/4096   	      10	  41383383 ns/op	139575729 B/op	  415693 allocs/op
+BenchmarkDiff            	     304	   1574282 ns/op	 2137960 B/op	     339 allocs/op
+BenchmarkDerived         	14451247	        33.22 ns/op	       0 B/op	       0 allocs/op
+BenchmarkMessages/en/fixed         	 5171444	        92.31 ns/op	      32 B/op	       2 allocs/op
+BenchmarkMessages/de/hello         	 3445938	       141.1 ns/op	      48 B/op	       3 allocs/op
+BenchmarkMessages/en/items         	 1330780	       361.2 ns/op	      56 B/op	       3 allocs/op
+BenchmarkMessages/de-DE/hello      	 2890791	       165.8 ns/op	      48 B/op	       3 allocs/op
+BenchmarkMessages/de/items         	 1237131	       388.0 ns/op	      56 B/op	       3 allocs/op
+BenchmarkFind/Literal/Change       	    2300	    200263 ns/op	  450693 B/op	       4 allocs/op
+BenchmarkFind/Literal/Next         	  772076	       539.0 ns/op	     132 B/op	       3 allocs/op
+BenchmarkFind/Unicode/Change       	    2251	    222694 ns/op	  598151 B/op	       4 allocs/op
+BenchmarkFind/Unicode/Next         	 1000000	       527.4 ns/op	     132 B/op	       3 allocs/op
+BenchmarkFind/Folded/Change        	    2289	    266467 ns/op	     133 B/op	       3 allocs/op
+BenchmarkFind/Folded/Next          	  728416	       589.3 ns/op	     132 B/op	       3 allocs/op
+BenchmarkFind/Word/Change          	    1490	    606382 ns/op	  450700 B/op	       4 allocs/op
+BenchmarkFind/Word/Next            	  200708	      2043 ns/op	     132 B/op	       3 allocs/op
+BenchmarkFind/Regexp/Change        	     100	  29924535 ns/op	 1589991 B/op	   10048 allocs/op
+BenchmarkFind/Regexp/Next          	  657680	      1824 ns/op	     132 B/op	       3 allocs/op
+BenchmarkDiffDistributed           	       5	  86479158 ns/op	 2942040 B/op	     295 allocs/op
+PASS
+
+# Round 4 Before
+goos: darwin
+goarch: arm64
+cpu: Apple M2 Max
+BenchmarkSlice/Initial         	   60405	     11394 ns/op	   32768 B/op	       1 allocs/op
+BenchmarkSlice/Edited          	   66554	     10980 ns/op	   32768 B/op	       1 allocs/op
+BenchmarkSave/Original         	     266	   1536202 ns/op	2929.30 MB/s	 4505600 B/op	       1 allocs/op
+BenchmarkSave/Edited           	     651	    649644 ns/op	6926.87 MB/s	 4505600 B/op	       1 allocs/op
+BenchmarkSave/MixedEOL         	     872	    578939 ns/op	9068.31 MB/s	 5251072 B/op	       1 allocs/op
+BenchmarkOpen/ASCII            	      81	   5131759 ns/op	 876.89 MB/s	 6421695 B/op	   19353 allocs/op
+BenchmarkOpen/Mixed            	      36	  13214047 ns/op	 446.49 MB/s	 8543788 B/op	   26475 allocs/op
+BenchmarkLines/ASCII           	  170044	      2717 ns/op	       1 B/op	       0 allocs/op
+BenchmarkLines/Mixed           	  163525	      2831 ns/op	       1 B/op	       0 allocs/op
+BenchmarkEditUndo/1            	   47623	      9936 ns/op	    6967 B/op	      65 allocs/op
+BenchmarkEditUndo/64           	    1130	    401287 ns/op	  311792 B/op	    2816 allocs/op
+BenchmarkEditUndo/4096         	      18	  28969421 ns/op	21951006 B/op	  197969 allocs/op
+BenchmarkDiff                  	     825	    577119 ns/op	 1400352 B/op	      50 allocs/op
+BenchmarkDerived               	36337599	        12.52 ns/op	       0 B/op	       0 allocs/op
+BenchmarkMessages/en/fixed     	  752911	       630.4 ns/op	     488 B/op	       8 allocs/op
+BenchmarkMessages/de/hello     	  759133	       680.2 ns/op	     504 B/op	       9 allocs/op
+BenchmarkMessages/en/items     	  315268	      1469 ns/op	    1064 B/op	      23 allocs/op
+BenchmarkMessages/de-DE/hello  	  538478	       988.4 ns/op	     576 B/op	      13 allocs/op
+BenchmarkMessages/de/items     	  328819	      1568 ns/op	    1064 B/op	      23 allocs/op
+PASS
+
+# Round 5 MyGo
+goos: darwin
+goarch: arm64
+cpu: Apple M2 Max
+BenchmarkSlice/Initial   	  183790	      2222 ns/op	   32768 B/op	       1 allocs/op
+BenchmarkSlice/Edited    	  206325	      2229 ns/op	   32768 B/op	       1 allocs/op
+BenchmarkSave/Original   	    4335	    115239 ns/op	39049.35 MB/s	       0 B/op	       0 allocs/op
+BenchmarkSave/Edited     	    3630	    115872 ns/op	38836.08 MB/s	       0 B/op	       0 allocs/op
+BenchmarkSave/MixedEOL   	     296	   1549156 ns/op	3388.94 MB/s	  124352 B/op	      11 allocs/op
+BenchmarkOpen/ASCII      	     358	   1305142 ns/op	3447.90 MB/s	 4916928 B/op	    3384 allocs/op
+BenchmarkOpen/Mixed      	      86	   5371175 ns/op	1098.46 MB/s	 6686848 B/op	    4410 allocs/op
+BenchmarkLines/ASCII     	 1554817	       300.3 ns/op	      48 B/op	       1 allocs/op
+BenchmarkLines/Mixed     	 1410439	       324.8 ns/op	      64 B/op	       1 allocs/op
+BenchmarkEditUndo/1      	  172431	      2827 ns/op	    6304 B/op	      87 allocs/op
+BenchmarkEditUndo/64     	    1032	    512238 ns/op	 1332119 B/op	    5487 allocs/op
+BenchmarkEditUndo/4096   	      10	  40351558 ns/op	139575734 B/op	  415693 allocs/op
+BenchmarkDiff            	     308	   1559476 ns/op	 2137960 B/op	     339 allocs/op
+BenchmarkDerived         	14754135	        32.69 ns/op	       0 B/op	       0 allocs/op
+BenchmarkMessages/en/fixed         	 5216710	        91.80 ns/op	      32 B/op	       2 allocs/op
+BenchmarkMessages/de/hello         	 3378532	       142.8 ns/op	      48 B/op	       3 allocs/op
+BenchmarkMessages/en/items         	 1333184	       361.7 ns/op	      56 B/op	       3 allocs/op
+BenchmarkMessages/de-DE/hello      	 2943442	       164.1 ns/op	      48 B/op	       3 allocs/op
+BenchmarkMessages/de/items         	 1246405	       387.2 ns/op	      56 B/op	       3 allocs/op
+BenchmarkFind/Literal/Change       	    2347	    201234 ns/op	  450692 B/op	       4 allocs/op
+BenchmarkFind/Literal/Next         	  752212	       534.7 ns/op	     132 B/op	       3 allocs/op
+BenchmarkFind/Unicode/Change       	    1840	    254119 ns/op	  598166 B/op	       4 allocs/op
+BenchmarkFind/Unicode/Next         	  474260	       885.4 ns/op	     132 B/op	       3 allocs/op
+BenchmarkFind/Folded/Change        	    1173	    401011 ns/op	     157 B/op	       3 allocs/op
+BenchmarkFind/Folded/Next          	  655826	      1567 ns/op	     132 B/op	       3 allocs/op
+BenchmarkFind/Word/Change          	    1101	    853000 ns/op	  450686 B/op	       4 allocs/op
+BenchmarkFind/Word/Next            	  477954	      1445 ns/op	     132 B/op	       3 allocs/op
+BenchmarkFind/Regexp/Change        	      91	  26393260 ns/op	 1589999 B/op	   10048 allocs/op
+BenchmarkFind/Regexp/Next          	  304042	      1768 ns/op	     132 B/op	       3 allocs/op
+BenchmarkDiffDistributed           	      13	  40196673 ns/op	 2942040 B/op	     295 allocs/op
+PASS
+
+# Round 5 Before
+goos: darwin
+goarch: arm64
+cpu: Apple M2 Max
+BenchmarkSlice/Initial         	  118291	      3774 ns/op	   32768 B/op	       1 allocs/op
+BenchmarkSlice/Edited          	  122904	      3688 ns/op	   32768 B/op	       1 allocs/op
+BenchmarkSave/Original         	     922	    468089 ns/op	9613.56 MB/s	 4505600 B/op	       1 allocs/op
+BenchmarkSave/Edited           	    1034	    432984 ns/op	10393.00 MB/s	 4505600 B/op	       1 allocs/op
+BenchmarkSave/MixedEOL         	     866	    548219 ns/op	9576.46 MB/s	 5251072 B/op	       1 allocs/op
+BenchmarkOpen/ASCII            	     100	   4739582 ns/op	 949.45 MB/s	 6415214 B/op	   19295 allocs/op
+BenchmarkOpen/Mixed            	      32	  13113986 ns/op	 449.90 MB/s	 8503538 B/op	   26116 allocs/op
+BenchmarkLines/ASCII           	  158035	      2910 ns/op	       1 B/op	       0 allocs/op
+BenchmarkLines/Mixed           	  166828	      2932 ns/op	       1 B/op	       0 allocs/op
+BenchmarkEditUndo/1            	   49984	      9609 ns/op	    5407 B/op	      51 allocs/op
+BenchmarkEditUndo/64           	    1252	    406821 ns/op	  322615 B/op	    2912 allocs/op
+BenchmarkEditUndo/4096         	      16	  28227812 ns/op	20951869 B/op	  189048 allocs/op
+BenchmarkDiff                  	     800	    621647 ns/op	 1400352 B/op	      50 allocs/op
+BenchmarkDerived               	39240130	        12.35 ns/op	       0 B/op	       0 allocs/op
+BenchmarkMessages/en/fixed     	  779061	       623.9 ns/op	     488 B/op	       8 allocs/op
+BenchmarkMessages/de/hello     	  763434	       669.5 ns/op	     504 B/op	       9 allocs/op
+BenchmarkMessages/en/items     	  319314	      1507 ns/op	    1064 B/op	      23 allocs/op
+BenchmarkMessages/de-DE/hello  	  512404	      1009 ns/op	     576 B/op	      13 allocs/op
+BenchmarkMessages/de/items     	  293142	      1627 ns/op	    1064 B/op	      23 allocs/op
+PASS
+
+# Round 5 OmniGo
+goos: darwin
+goarch: arm64
+cpu: Apple M2 Max
+BenchmarkSlice/Initial   	52198502	         9.099 ns/op	       0 B/op	       0 allocs/op
+BenchmarkSlice/Edited    	 1647463	       296.2 ns/op	    2593 B/op	       0 allocs/op
+BenchmarkSave/Original   	    6596	     72050 ns/op	62456.34 MB/s	       0 B/op	       0 allocs/op
+BenchmarkSave/Edited     	    6614	     72510 ns/op	62060.41 MB/s	       0 B/op	       0 allocs/op
+BenchmarkSave/MixedEOL   	    4371	     91823 ns/op	57175.37 MB/s	       0 B/op	       0 allocs/op
+BenchmarkOpen/ASCII      	     676	    720428 ns/op	6246.29 MB/s	  249296 B/op	    2224 allocs/op
+BenchmarkOpen/Mixed      	     100	   4233440 ns/op	1393.67 MB/s	  329824 B/op	    2943 allocs/op
+BenchmarkLines/ASCII     	 2156551	       221.1 ns/op	       0 B/op	       0 allocs/op
+BenchmarkLines/Mixed     	 2038162	       231.3 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditUndo/1      	  419326	      1108 ns/op	    3400 B/op	      15 allocs/op
+BenchmarkEditUndo/64     	    6702	     75641 ns/op	  232552 B/op	     967 allocs/op
+BenchmarkEditUndo/4096   	     423	   1140293 ns/op	 4795640 B/op	    2227 allocs/op
+BenchmarkDiff            	    1256	    386610 ns/op	  495296 B/op	       8 allocs/op
+BenchmarkDerived         	37564807	        12.48 ns/op	       0 B/op	       0 allocs/op
+BenchmarkMessages/en/fixed         	22650056	        20.68 ns/op	       0 B/op	       0 allocs/op
+BenchmarkMessages/de/hello         	 5620174	        86.01 ns/op	      24 B/op	       2 allocs/op
+BenchmarkMessages/en/items         	 5237800	        89.68 ns/op	      16 B/op	       2 allocs/op
+BenchmarkMessages/de-DE/hello      	 5170623	        94.95 ns/op	      24 B/op	       2 allocs/op
+BenchmarkMessages/de/items         	 4947825	        97.74 ns/op	      16 B/op	       2 allocs/op
+BenchmarkFind/Literal/Change       	    4038	    117604 ns/op	       0 B/op	       0 allocs/op
+BenchmarkFind/Literal/Next         	 8682844	        55.59 ns/op	       0 B/op	       0 allocs/op
+BenchmarkFind/Unicode/Change       	    3868	    121110 ns/op	      33 B/op	       2 allocs/op
+BenchmarkFind/Unicode/Next         	 1423024	       336.8 ns/op	       0 B/op	       0 allocs/op
+BenchmarkFind/Folded/Change        	    2709	    178404 ns/op	       8 B/op	       1 allocs/op
+BenchmarkFind/Folded/Next          	 8664213	        55.47 ns/op	       0 B/op	       0 allocs/op
+BenchmarkFind/Word/Change          	    3032	    158100 ns/op	       0 B/op	       0 allocs/op
+BenchmarkFind/Word/Next            	 8771181	        55.60 ns/op	       0 B/op	       0 allocs/op
+BenchmarkFind/Regexp/Change        	    1100	    434038 ns/op	    2428 B/op	      26 allocs/op
+BenchmarkFind/Regexp/Next          	 8723868	        55.19 ns/op	       0 B/op	       0 allocs/op
+BenchmarkDiffDistributed           	     279	   2127981 ns/op	 2479488 B/op	      61 allocs/op
+PASS
+
+# Round 6 Before
+goos: darwin
+goarch: arm64
+cpu: Apple M2 Max
+BenchmarkSlice/Initial         	  179422	      2539 ns/op	   32768 B/op	       1 allocs/op
+BenchmarkSlice/Edited          	  174625	      2897 ns/op	   32768 B/op	       1 allocs/op
+BenchmarkSave/Original         	    1243	    369504 ns/op	12178.48 MB/s	 4505600 B/op	       1 allocs/op
+BenchmarkSave/Edited           	    1281	    365227 ns/op	12321.11 MB/s	 4505600 B/op	       1 allocs/op
+BenchmarkSave/MixedEOL         	    1056	    438389 ns/op	11975.68 MB/s	 5251072 B/op	       1 allocs/op
+BenchmarkOpen/ASCII            	     100	   4567510 ns/op	 985.22 MB/s	 6415214 B/op	   19295 allocs/op
+BenchmarkOpen/Mixed            	      37	  12187319 ns/op	 484.11 MB/s	 8481734 B/op	   25921 allocs/op
+BenchmarkLines/ASCII           	  187524	      2600 ns/op	       1 B/op	       0 allocs/op
+BenchmarkLines/Mixed           	  170702	      2738 ns/op	       1 B/op	       0 allocs/op
+BenchmarkEditUndo/1            	   52357	      9341 ns/op	    5180 B/op	      49 allocs/op
+BenchmarkEditUndo/64           	    1216	    415449 ns/op	  350918 B/op	    3165 allocs/op
+BenchmarkEditUndo/4096         	      18	  28293539 ns/op	22766279 B/op	  205248 allocs/op
+BenchmarkDiff                  	     834	    571697 ns/op	 1400352 B/op	      50 allocs/op
+BenchmarkDerived               	39039465	        12.52 ns/op	       0 B/op	       0 allocs/op
+BenchmarkMessages/en/fixed     	  754207	       627.6 ns/op	     488 B/op	       8 allocs/op
+BenchmarkMessages/de/hello     	  734206	       666.2 ns/op	     504 B/op	       9 allocs/op
+BenchmarkMessages/en/items     	  328728	      1494 ns/op	    1064 B/op	      23 allocs/op
+BenchmarkMessages/de-DE/hello  	  500966	      1015 ns/op	     576 B/op	      13 allocs/op
+BenchmarkMessages/de/items     	  316364	      1574 ns/op	    1064 B/op	      23 allocs/op
+PASS
+
+# Round 6 OmniGo
+goos: darwin
+goarch: arm64
+cpu: Apple M2 Max
+BenchmarkSlice/Initial   	51029899	         9.014 ns/op	       0 B/op	       0 allocs/op
+BenchmarkSlice/Edited    	 2051114	       230.8 ns/op	    2593 B/op	       0 allocs/op
+BenchmarkSave/Original   	    5935	     80415 ns/op	55959.44 MB/s	       0 B/op	       0 allocs/op
+BenchmarkSave/Edited     	    5343	     80276 ns/op	56056.58 MB/s	       0 B/op	       0 allocs/op
+BenchmarkSave/MixedEOL   	    4814	     85364 ns/op	61501.31 MB/s	       0 B/op	       0 allocs/op
+BenchmarkOpen/ASCII      	     696	    705030 ns/op	6382.71 MB/s	  249296 B/op	    2224 allocs/op
+BenchmarkOpen/Mixed      	     100	   4223322 ns/op	1397.00 MB/s	  329824 B/op	    2943 allocs/op
+BenchmarkLines/ASCII     	 2250121	       214.2 ns/op	       0 B/op	       0 allocs/op
+BenchmarkLines/Mixed     	 2118152	       224.1 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditUndo/1      	  372939	      1318 ns/op	    4184 B/op	      22 allocs/op
+BenchmarkEditUndo/64     	    7512	     68591 ns/op	  224264 B/op	     893 allocs/op
+BenchmarkEditUndo/4096   	     418	   1145116 ns/op	 4795640 B/op	    2227 allocs/op
+BenchmarkDiff            	    1250	    383852 ns/op	  495296 B/op	       8 allocs/op
+BenchmarkDerived         	39525828	        12.40 ns/op	       0 B/op	       0 allocs/op
+BenchmarkMessages/en/fixed         	22434885	        20.98 ns/op	       0 B/op	       0 allocs/op
+BenchmarkMessages/de/hello         	 5748408	        87.27 ns/op	      24 B/op	       2 allocs/op
+BenchmarkMessages/en/items         	 5437275	        87.79 ns/op	      16 B/op	       2 allocs/op
+BenchmarkMessages/de-DE/hello      	 5140458	        96.36 ns/op	      24 B/op	       2 allocs/op
+BenchmarkMessages/de/items         	 4898433	        97.87 ns/op	      16 B/op	       2 allocs/op
+BenchmarkFind/Literal/Change       	    4066	    119372 ns/op	       0 B/op	       0 allocs/op
+BenchmarkFind/Literal/Next         	 8540924	        56.55 ns/op	       0 B/op	       0 allocs/op
+BenchmarkFind/Unicode/Change       	    3727	    122583 ns/op	      33 B/op	       2 allocs/op
+BenchmarkFind/Unicode/Next         	 1425176	       337.1 ns/op	       0 B/op	       0 allocs/op
+BenchmarkFind/Folded/Change        	    2680	    178695 ns/op	       8 B/op	       1 allocs/op
+BenchmarkFind/Folded/Next          	 8520294	        57.00 ns/op	       0 B/op	       0 allocs/op
+BenchmarkFind/Word/Change          	    2959	    162573 ns/op	       0 B/op	       0 allocs/op
+BenchmarkFind/Word/Next            	 8338393	        56.27 ns/op	       0 B/op	       0 allocs/op
+BenchmarkFind/Regexp/Change        	    1107	    441621 ns/op	    2427 B/op	      26 allocs/op
+BenchmarkFind/Regexp/Next          	 8403495	        56.36 ns/op	       0 B/op	       0 allocs/op
+BenchmarkDiffDistributed           	     289	   1629238 ns/op	 2479488 B/op	      61 allocs/op
+PASS
+
+# Round 6 MyGo
+goos: darwin
+goarch: arm64
+cpu: Apple M2 Max
+BenchmarkSlice/Initial   	  240297	      1913 ns/op	   32768 B/op	       1 allocs/op
+BenchmarkSlice/Edited    	  216240	      2288 ns/op	   32768 B/op	       1 allocs/op
+BenchmarkSave/Original   	    3906	    112628 ns/op	39954.57 MB/s	       0 B/op	       0 allocs/op
+BenchmarkSave/Edited     	    4122	    109884 ns/op	40952.46 MB/s	       0 B/op	       0 allocs/op
+BenchmarkSave/MixedEOL   	     297	   1539203 ns/op	3410.86 MB/s	  124352 B/op	      11 allocs/op
+BenchmarkOpen/ASCII      	     414	   1168874 ns/op	3849.86 MB/s	 4916928 B/op	    3384 allocs/op
+BenchmarkOpen/Mixed      	      84	   5456674 ns/op	1081.24 MB/s	 6686848 B/op	    4410 allocs/op
+BenchmarkLines/ASCII     	 1615185	       295.3 ns/op	      48 B/op	       1 allocs/op
+BenchmarkLines/Mixed     	 1466594	       317.2 ns/op	      64 B/op	       1 allocs/op
+BenchmarkEditUndo/1      	  173331	      2787 ns/op	    6304 B/op	      87 allocs/op
+BenchmarkEditUndo/64     	    1108	    517434 ns/op	 1332116 B/op	    5487 allocs/op
+BenchmarkEditUndo/4096   	      12	  41136361 ns/op	139575636 B/op	  415693 allocs/op
+BenchmarkDiff            	     320	   1509920 ns/op	 2137960 B/op	     339 allocs/op
+BenchmarkDerived         	14641976	        33.90 ns/op	       0 B/op	       0 allocs/op
+BenchmarkMessages/en/fixed         	 5429395	        90.77 ns/op	      32 B/op	       2 allocs/op
+BenchmarkMessages/de/hello         	 3509654	       137.9 ns/op	      48 B/op	       3 allocs/op
+BenchmarkMessages/en/items         	 1336459	       360.2 ns/op	      56 B/op	       3 allocs/op
+BenchmarkMessages/de-DE/hello      	 2966694	       161.4 ns/op	      48 B/op	       3 allocs/op
+BenchmarkMessages/de/items         	 1238482	       387.2 ns/op	      56 B/op	       3 allocs/op
+BenchmarkFind/Literal/Change       	    2586	    200223 ns/op	  450703 B/op	       4 allocs/op
+BenchmarkFind/Literal/Next         	  911702	       524.3 ns/op	     132 B/op	       3 allocs/op
+BenchmarkFind/Unicode/Change       	    2214	    208303 ns/op	  598153 B/op	       4 allocs/op
+BenchmarkFind/Unicode/Next         	  940468	       516.3 ns/op	     132 B/op	       3 allocs/op
+BenchmarkFind/Folded/Change        	    2365	    199495 ns/op	     131 B/op	       3 allocs/op
+BenchmarkFind/Folded/Next          	  926326	       518.4 ns/op	     132 B/op	       3 allocs/op
+BenchmarkFind/Word/Change          	    1657	    302847 ns/op	  450692 B/op	       4 allocs/op
+BenchmarkFind/Word/Next            	  779911	       527.1 ns/op	     132 B/op	       3 allocs/op
+BenchmarkFind/Regexp/Change        	     100	  11803199 ns/op	 1589976 B/op	   10048 allocs/op
+BenchmarkFind/Regexp/Next          	 1000000	       522.0 ns/op	     132 B/op	       3 allocs/op
+BenchmarkDiffDistributed           	      30	  16344421 ns/op	 2942040 B/op	     295 allocs/op
+PASS
+
+# Round 7 OmniGo
+goos: darwin
+goarch: arm64
+cpu: Apple M2 Max
+BenchmarkSlice/Initial   	48389940	         8.993 ns/op	       0 B/op	       0 allocs/op
+BenchmarkSlice/Edited    	 2083938	       230.2 ns/op	    2593 B/op	       0 allocs/op
+BenchmarkSave/Original   	    6963	     68948 ns/op	65266.36 MB/s	       0 B/op	       0 allocs/op
+BenchmarkSave/Edited     	    7304	     65208 ns/op	69009.60 MB/s	       0 B/op	       0 allocs/op
+BenchmarkSave/MixedEOL   	    5301	     75533 ns/op	69506.21 MB/s	       0 B/op	       0 allocs/op
+BenchmarkOpen/ASCII      	     663	    736467 ns/op	6110.25 MB/s	  249296 B/op	    2224 allocs/op
+BenchmarkOpen/Mixed      	     100	   4322875 ns/op	1364.83 MB/s	  329824 B/op	    2943 allocs/op
+BenchmarkLines/ASCII     	 2168752	       219.2 ns/op	       0 B/op	       0 allocs/op
+BenchmarkLines/Mixed     	 2059341	       230.3 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditUndo/1      	  532489	       828.0 ns/op	    2840 B/op	      10 allocs/op
+BenchmarkEditUndo/64     	    7249	     65351 ns/op	  226840 B/op	     916 allocs/op
+BenchmarkEditUndo/4096   	     420	   1138174 ns/op	 4795640 B/op	    2227 allocs/op
+BenchmarkDiff            	    1249	    376416 ns/op	  495296 B/op	       8 allocs/op
+BenchmarkDerived         	38033358	        12.29 ns/op	       0 B/op	       0 allocs/op
+BenchmarkMessages/en/fixed         	23686256	        20.17 ns/op	       0 B/op	       0 allocs/op
+BenchmarkMessages/de/hello         	 5850631	        82.77 ns/op	      24 B/op	       2 allocs/op
+BenchmarkMessages/en/items         	 5438050	        86.99 ns/op	      16 B/op	       2 allocs/op
+BenchmarkMessages/de-DE/hello      	 5190086	        94.15 ns/op	      24 B/op	       2 allocs/op
+BenchmarkMessages/de/items         	 4810105	        98.51 ns/op	      16 B/op	       2 allocs/op
+BenchmarkFind/Literal/Change       	    4165	    119060 ns/op	       0 B/op	       0 allocs/op
+BenchmarkFind/Literal/Next         	 8507758	        67.97 ns/op	       0 B/op	       0 allocs/op
+BenchmarkFind/Unicode/Change       	    3910	    123751 ns/op	      33 B/op	       2 allocs/op
+BenchmarkFind/Unicode/Next         	 1390112	       344.8 ns/op	       0 B/op	       0 allocs/op
+BenchmarkFind/Folded/Change        	    2676	    180127 ns/op	       8 B/op	       1 allocs/op
+BenchmarkFind/Folded/Next          	 8590910	        56.89 ns/op	       0 B/op	       0 allocs/op
+BenchmarkFind/Word/Change          	    3021	    161766 ns/op	       0 B/op	       0 allocs/op
+BenchmarkFind/Word/Next            	 8491304	        56.70 ns/op	       0 B/op	       0 allocs/op
+BenchmarkFind/Regexp/Change        	    1096	    440501 ns/op	    2428 B/op	      26 allocs/op
+BenchmarkFind/Regexp/Next          	 8603197	        55.59 ns/op	       0 B/op	       0 allocs/op
+BenchmarkDiffDistributed           	     297	   1604628 ns/op	 2479488 B/op	      61 allocs/op
+PASS
+
+# Round 7 MyGo
+goos: darwin
+goarch: arm64
+cpu: Apple M2 Max
+BenchmarkSlice/Initial   	  227295	      2185 ns/op	   32768 B/op	       1 allocs/op
+BenchmarkSlice/Edited    	  216481	      2201 ns/op	   32768 B/op	       1 allocs/op
+BenchmarkSave/Original   	    4268	    110599 ns/op	40687.55 MB/s	       0 B/op	       0 allocs/op
+BenchmarkSave/Edited     	    4065	    112210 ns/op	40103.20 MB/s	       0 B/op	       0 allocs/op
+BenchmarkSave/MixedEOL   	     309	   1518287 ns/op	3457.84 MB/s	  124352 B/op	      11 allocs/op
+BenchmarkOpen/ASCII      	     439	   1131742 ns/op	3976.17 MB/s	 4916928 B/op	    3384 allocs/op
+BenchmarkOpen/Mixed      	      81	   5427992 ns/op	1086.96 MB/s	 6686848 B/op	    4410 allocs/op
+BenchmarkLines/ASCII     	 1593062	       298.8 ns/op	      48 B/op	       1 allocs/op
+BenchmarkLines/Mixed     	 1451901	       322.4 ns/op	      64 B/op	       1 allocs/op
+BenchmarkEditUndo/1      	  173601	      2701 ns/op	    6304 B/op	      87 allocs/op
+BenchmarkEditUndo/64     	    1077	    532519 ns/op	 1332117 B/op	    5487 allocs/op
+BenchmarkEditUndo/4096   	      12	  40191583 ns/op	139575637 B/op	  415693 allocs/op
+BenchmarkDiff            	     328	   1513041 ns/op	 2137960 B/op	     339 allocs/op
+BenchmarkDerived         	14508249	        32.96 ns/op	       0 B/op	       0 allocs/op
+BenchmarkMessages/en/fixed         	 5348883	        88.51 ns/op	      32 B/op	       2 allocs/op
+BenchmarkMessages/de/hello         	 3516582	       138.4 ns/op	      48 B/op	       3 allocs/op
+BenchmarkMessages/en/items         	 1344438	       355.5 ns/op	      56 B/op	       3 allocs/op
+BenchmarkMessages/de-DE/hello      	 3024134	       158.3 ns/op	      48 B/op	       3 allocs/op
+BenchmarkMessages/de/items         	 1245216	       386.8 ns/op	      56 B/op	       3 allocs/op
+BenchmarkFind/Literal/Change       	    2488	    198643 ns/op	  450689 B/op	       4 allocs/op
+BenchmarkFind/Literal/Next         	  897007	       532.7 ns/op	     132 B/op	       3 allocs/op
+BenchmarkFind/Unicode/Change       	    2136	    210589 ns/op	  598155 B/op	       4 allocs/op
+BenchmarkFind/Unicode/Next         	  916851	       521.8 ns/op	     132 B/op	       3 allocs/op
+BenchmarkFind/Folded/Change        	    2378	    197992 ns/op	     131 B/op	       3 allocs/op
+BenchmarkFind/Folded/Next          	  769574	       521.1 ns/op	     132 B/op	       3 allocs/op
+BenchmarkFind/Word/Change          	    1678	    302654 ns/op	  450692 B/op	       4 allocs/op
+BenchmarkFind/Word/Next            	  763742	       537.1 ns/op	     132 B/op	       3 allocs/op
+BenchmarkFind/Regexp/Change        	     100	  10496088 ns/op	 1589976 B/op	   10048 allocs/op
+BenchmarkFind/Regexp/Next          	 1000000	       524.8 ns/op	     132 B/op	       3 allocs/op
+BenchmarkDiffDistributed           	      28	  16482033 ns/op	 2942040 B/op	     295 allocs/op
+PASS
+
+# Round 7 Before
+goos: darwin
+goarch: arm64
+cpu: Apple M2 Max
+BenchmarkSlice/Initial         	  198759	      2644 ns/op	   32768 B/op	       1 allocs/op
+BenchmarkSlice/Edited          	  165165	      2748 ns/op	   32768 B/op	       1 allocs/op
+BenchmarkSave/Original         	    1363	    342909 ns/op	13123.03 MB/s	 4505600 B/op	       1 allocs/op
+BenchmarkSave/Edited           	    1498	    337012 ns/op	13352.65 MB/s	 4505600 B/op	       1 allocs/op
+BenchmarkSave/MixedEOL         	    1243	    398293 ns/op	13181.26 MB/s	 5251072 B/op	       1 allocs/op
+BenchmarkOpen/ASCII            	     100	   4467782 ns/op	1007.21 MB/s	 6415214 B/op	   19295 allocs/op
+BenchmarkOpen/Mixed            	      37	  12425614 ns/op	 474.83 MB/s	 8481734 B/op	   25921 allocs/op
+BenchmarkLines/ASCII           	  182511	      2665 ns/op	       1 B/op	       0 allocs/op
+BenchmarkLines/Mixed           	  168525	      2777 ns/op	       1 B/op	       0 allocs/op
+BenchmarkEditUndo/1            	   51336	      9196 ns/op	    5180 B/op	      49 allocs/op
+BenchmarkEditUndo/64           	    1168	    405128 ns/op	  330494 B/op	    2983 allocs/op
+BenchmarkEditUndo/4096         	      19	  27208945 ns/op	21429115 B/op	  193309 allocs/op
+BenchmarkDiff                  	     902	    545585 ns/op	 1400352 B/op	      50 allocs/op
+BenchmarkDerived               	39264606	        12.40 ns/op	       0 B/op	       0 allocs/op
+BenchmarkMessages/en/fixed     	  784852	       581.4 ns/op	     488 B/op	       8 allocs/op
+BenchmarkMessages/de/hello     	  862062	       625.1 ns/op	     504 B/op	       9 allocs/op
+BenchmarkMessages/en/items     	  344274	      1361 ns/op	    1064 B/op	      23 allocs/op
+BenchmarkMessages/de-DE/hello  	  501510	       925.6 ns/op	     576 B/op	      13 allocs/op
+BenchmarkMessages/de/items     	  346658	      1470 ns/op	    1064 B/op	      23 allocs/op
+PASS
+
+# Round 8 MyGo
+goos: darwin
+goarch: arm64
+cpu: Apple M2 Max
+BenchmarkSlice/Initial   	  213159	      2174 ns/op	   32768 B/op	       1 allocs/op
+BenchmarkSlice/Edited    	  230988	      2170 ns/op	   32768 B/op	       1 allocs/op
+BenchmarkSave/Original   	    4074	    114515 ns/op	39296.30 MB/s	       0 B/op	       0 allocs/op
+BenchmarkSave/Edited     	    4011	    112458 ns/op	40015.11 MB/s	       0 B/op	       0 allocs/op
+BenchmarkSave/MixedEOL   	     303	   1533155 ns/op	3424.31 MB/s	  124352 B/op	      11 allocs/op
+BenchmarkOpen/ASCII      	     394	   1168861 ns/op	3849.90 MB/s	 4916928 B/op	    3384 allocs/op
+BenchmarkOpen/Mixed      	      81	   5451651 ns/op	1082.24 MB/s	 6686848 B/op	    4410 allocs/op
+BenchmarkLines/ASCII     	 1632916	       291.1 ns/op	      48 B/op	       1 allocs/op
+BenchmarkLines/Mixed     	 1492934	       313.5 ns/op	      64 B/op	       1 allocs/op
+BenchmarkEditUndo/1      	  177337	      2707 ns/op	    6304 B/op	      87 allocs/op
+BenchmarkEditUndo/64     	    1102	    514767 ns/op	 1332116 B/op	    5487 allocs/op
+BenchmarkEditUndo/4096   	      12	  39549038 ns/op	139575634 B/op	  415693 allocs/op
+BenchmarkDiff            	     325	   1481906 ns/op	 2137960 B/op	     339 allocs/op
+BenchmarkDerived         	14844614	        33.34 ns/op	       0 B/op	       0 allocs/op
+BenchmarkMessages/en/fixed         	 5150329	        90.55 ns/op	      32 B/op	       2 allocs/op
+BenchmarkMessages/de/hello         	 3509677	       139.0 ns/op	      48 B/op	       3 allocs/op
+BenchmarkMessages/en/items         	 1344880	       357.2 ns/op	      56 B/op	       3 allocs/op
+BenchmarkMessages/de-DE/hello      	 3039082	       160.4 ns/op	      48 B/op	       3 allocs/op
+BenchmarkMessages/de/items         	 1235072	       389.4 ns/op	      56 B/op	       3 allocs/op
+BenchmarkFind/Literal/Change       	    2358	    201376 ns/op	  450692 B/op	       4 allocs/op
+BenchmarkFind/Literal/Next         	  809175	       524.6 ns/op	     132 B/op	       3 allocs/op
+BenchmarkFind/Unicode/Change       	    2290	    210414 ns/op	  598150 B/op	       4 allocs/op
+BenchmarkFind/Unicode/Next         	  935619	       513.3 ns/op	     132 B/op	       3 allocs/op
+BenchmarkFind/Folded/Change        	    2354	    200422 ns/op	     132 B/op	       3 allocs/op
+BenchmarkFind/Folded/Next          	  922543	       522.6 ns/op	     132 B/op	       3 allocs/op
+BenchmarkFind/Word/Change          	    1586	    300375 ns/op	  450695 B/op	       4 allocs/op
+BenchmarkFind/Word/Next            	  765499	       522.6 ns/op	     132 B/op	       3 allocs/op
+BenchmarkFind/Regexp/Change        	     100	   9593862 ns/op	 1589977 B/op	   10048 allocs/op
+BenchmarkFind/Regexp/Next          	 1000000	       521.2 ns/op	     132 B/op	       3 allocs/op
+BenchmarkDiffDistributed           	      28	  16453554 ns/op	 2942040 B/op	     295 allocs/op
+PASS
+
+# Round 8 Before
+goos: darwin
+goarch: arm64
+cpu: Apple M2 Max
+BenchmarkSlice/Initial         	  194268	      2536 ns/op	   32768 B/op	       1 allocs/op
+BenchmarkSlice/Edited          	  181833	      2794 ns/op	   32768 B/op	       1 allocs/op
+BenchmarkSave/Original         	    1382	    336872 ns/op	13358.19 MB/s	 4505600 B/op	       1 allocs/op
+BenchmarkSave/Edited           	    1449	    333417 ns/op	13496.61 MB/s	 4505600 B/op	       1 allocs/op
+BenchmarkSave/MixedEOL         	    1216	    399491 ns/op	13141.72 MB/s	 5251072 B/op	       1 allocs/op
+BenchmarkOpen/ASCII            	     100	   4427648 ns/op	1016.34 MB/s	 6415214 B/op	   19295 allocs/op
+BenchmarkOpen/Mixed            	      37	  12293664 ns/op	 479.92 MB/s	 8481734 B/op	   25921 allocs/op
+BenchmarkLines/ASCII           	  183012	      2657 ns/op	       1 B/op	       0 allocs/op
+BenchmarkLines/Mixed           	  171565	      2730 ns/op	       1 B/op	       0 allocs/op
+BenchmarkEditUndo/1            	   52497	      9120 ns/op	    5180 B/op	      49 allocs/op
+BenchmarkEditUndo/64           	    1249	    397620 ns/op	  340887 B/op	    3075 allocs/op
+BenchmarkEditUndo/4096         	      19	  27024303 ns/op	22938309 B/op	  206784 allocs/op
+BenchmarkDiff                  	     878	    546056 ns/op	 1400352 B/op	      50 allocs/op
+BenchmarkDerived               	39695666	        12.20 ns/op	       0 B/op	       0 allocs/op
+BenchmarkMessages/en/fixed     	  768686	       560.4 ns/op	     488 B/op	       8 allocs/op
+BenchmarkMessages/de/hello     	  816685	       609.6 ns/op	     504 B/op	       9 allocs/op
+BenchmarkMessages/en/items     	  368394	      1336 ns/op	    1064 B/op	      23 allocs/op
+BenchmarkMessages/de-DE/hello  	  563611	       919.2 ns/op	     576 B/op	      13 allocs/op
+BenchmarkMessages/de/items     	  338258	      1464 ns/op	    1064 B/op	      23 allocs/op
+PASS
+
+# Round 8 OmniGo
+goos: darwin
+goarch: arm64
+cpu: Apple M2 Max
+BenchmarkSlice/Initial   	52147226	         8.988 ns/op	       0 B/op	       0 allocs/op
+BenchmarkSlice/Edited    	 2238246	       212.9 ns/op	    2593 B/op	       0 allocs/op
+BenchmarkSave/Original   	    5643	     76091 ns/op	59139.68 MB/s	       0 B/op	       0 allocs/op
+BenchmarkSave/Edited     	    5830	     81674 ns/op	55097.19 MB/s	       0 B/op	       0 allocs/op
+BenchmarkSave/MixedEOL   	    4179	     96954 ns/op	54149.41 MB/s	       0 B/op	       0 allocs/op
+BenchmarkOpen/ASCII      	     690	    729480 ns/op	6168.78 MB/s	  249296 B/op	    2224 allocs/op
+BenchmarkOpen/Mixed      	     100	   4407461 ns/op	1338.64 MB/s	  329824 B/op	    2943 allocs/op
+BenchmarkLines/ASCII     	 1968739	       232.5 ns/op	       0 B/op	       0 allocs/op
+BenchmarkLines/Mixed     	 2029353	       235.3 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditUndo/1      	  376368	      1242 ns/op	    4072 B/op	      21 allocs/op
+BenchmarkEditUndo/64     	    6385	     68140 ns/op	  237480 B/op	    1011 allocs/op
+BenchmarkEditUndo/4096   	     421	   1080548 ns/op	 4795640 B/op	    2227 allocs/op
+BenchmarkDiff            	    1300	    367381 ns/op	  495296 B/op	       8 allocs/op
+BenchmarkDerived         	39829892	        12.13 ns/op	       0 B/op	       0 allocs/op
+BenchmarkMessages/en/fixed         	24134498	        19.87 ns/op	       0 B/op	       0 allocs/op
+BenchmarkMessages/de/hello         	 5821294	        82.34 ns/op	      24 B/op	       2 allocs/op
+BenchmarkMessages/en/items         	 5426042	        86.55 ns/op	      16 B/op	       2 allocs/op
+BenchmarkMessages/de-DE/hello      	 5253153	        92.75 ns/op	      24 B/op	       2 allocs/op
+BenchmarkMessages/de/items         	 4835475	       101.1 ns/op	      16 B/op	       2 allocs/op
+BenchmarkFind/Literal/Change       	    4093	    117872 ns/op	       0 B/op	       0 allocs/op
+BenchmarkFind/Literal/Next         	 6189550	        69.50 ns/op	       0 B/op	       0 allocs/op
+BenchmarkFind/Unicode/Change       	    3883	    121073 ns/op	      33 B/op	       2 allocs/op
+BenchmarkFind/Unicode/Next         	 1447370	       331.9 ns/op	       0 B/op	       0 allocs/op
+BenchmarkFind/Folded/Change        	    2744	    176821 ns/op	       8 B/op	       1 allocs/op
+BenchmarkFind/Folded/Next          	 8565182	        55.49 ns/op	       0 B/op	       0 allocs/op
+BenchmarkFind/Word/Change          	    2973	    158479 ns/op	       0 B/op	       0 allocs/op
+BenchmarkFind/Word/Next            	 8732246	        55.17 ns/op	       0 B/op	       0 allocs/op
+BenchmarkFind/Regexp/Change        	    1122	    432406 ns/op	    2428 B/op	      26 allocs/op
+BenchmarkFind/Regexp/Next          	 8741642	        54.94 ns/op	       0 B/op	       0 allocs/op
+BenchmarkDiffDistributed           	     297	   1588540 ns/op	 2479488 B/op	      61 allocs/op
+PASS
+
+# Round 9 Before
+goos: darwin
+goarch: arm64
+cpu: Apple M2 Max
+BenchmarkSlice/Initial         	  173338	      2683 ns/op	   32768 B/op	       1 allocs/op
+BenchmarkSlice/Edited          	  170630	      2811 ns/op	   32768 B/op	       1 allocs/op
+BenchmarkSave/Original         	    1287	    362495 ns/op	12413.96 MB/s	 4505600 B/op	       1 allocs/op
+BenchmarkSave/Edited           	    1285	    354241 ns/op	12703.21 MB/s	 4505600 B/op	       1 allocs/op
+BenchmarkSave/MixedEOL         	    1057	    451301 ns/op	11633.03 MB/s	 5251072 B/op	       1 allocs/op
+BenchmarkOpen/ASCII            	     100	   4464601 ns/op	1007.93 MB/s	 6415214 B/op	   19295 allocs/op
+BenchmarkOpen/Mixed            	      39	  12319506 ns/op	 478.92 MB/s	 8476353 B/op	   25873 allocs/op
+BenchmarkLines/ASCII           	  176412	      2654 ns/op	       1 B/op	       0 allocs/op
+BenchmarkLines/Mixed           	  174205	      2735 ns/op	       1 B/op	       0 allocs/op
+BenchmarkEditUndo/1            	   51792	      9224 ns/op	    5268 B/op	      50 allocs/op
+BenchmarkEditUndo/64           	    1267	    397997 ns/op	  308581 B/op	    2787 allocs/op
+BenchmarkEditUndo/4096         	      19	  26830936 ns/op	20984174 B/op	  189336 allocs/op
+BenchmarkDiff                  	     896	    532489 ns/op	 1400352 B/op	      50 allocs/op
+BenchmarkDerived               	40214898	        12.11 ns/op	       0 B/op	       0 allocs/op
+BenchmarkMessages/en/fixed     	  788494	       592.7 ns/op	     488 B/op	       8 allocs/op
+BenchmarkMessages/de/hello     	  750057	       632.6 ns/op	     504 B/op	       9 allocs/op
+BenchmarkMessages/en/items     	  353816	      1418 ns/op	    1064 B/op	      23 allocs/op
+BenchmarkMessages/de-DE/hello  	  535567	       955.2 ns/op	     576 B/op	      13 allocs/op
+BenchmarkMessages/de/items     	  348948	      1468 ns/op	    1064 B/op	      23 allocs/op
+PASS
+
+# Round 9 OmniGo
+goos: darwin
+goarch: arm64
+cpu: Apple M2 Max
+BenchmarkSlice/Initial   	46611747	         8.859 ns/op	       0 B/op	       0 allocs/op
+BenchmarkSlice/Edited    	 2009546	       244.6 ns/op	    2593 B/op	       0 allocs/op
+BenchmarkSave/Original   	    6697	     71786 ns/op	62686.26 MB/s	       0 B/op	       0 allocs/op
+BenchmarkSave/Edited     	    6537	     68565 ns/op	65631.43 MB/s	       0 B/op	       0 allocs/op
+BenchmarkSave/MixedEOL   	    5917	     80290 ns/op	65388.12 MB/s	       0 B/op	       0 allocs/op
+BenchmarkOpen/ASCII      	     681	    717424 ns/op	6272.44 MB/s	  249296 B/op	    2224 allocs/op
+BenchmarkOpen/Mixed      	     100	   4202961 ns/op	1403.77 MB/s	  329824 B/op	    2943 allocs/op
+BenchmarkLines/ASCII     	 2164885	       218.4 ns/op	       0 B/op	       0 allocs/op
+BenchmarkLines/Mixed     	 2065633	       228.1 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditUndo/1      	  492720	       898.5 ns/op	    3064 B/op	      12 allocs/op
+BenchmarkEditUndo/64     	    6870	     65889 ns/op	  234232 B/op	     982 allocs/op
+BenchmarkEditUndo/4096   	     442	   1095044 ns/op	 4795640 B/op	    2227 allocs/op
+BenchmarkDiff            	    1286	    366951 ns/op	  495296 B/op	       8 allocs/op
+BenchmarkDerived         	38816368	        12.32 ns/op	       0 B/op	       0 allocs/op
+BenchmarkMessages/en/fixed         	23450095	        20.34 ns/op	       0 B/op	       0 allocs/op
+BenchmarkMessages/de/hello         	 5803779	        84.83 ns/op	      24 B/op	       2 allocs/op
+BenchmarkMessages/en/items         	 5319409	        87.75 ns/op	      16 B/op	       2 allocs/op
+BenchmarkMessages/de-DE/hello      	 5213395	        94.22 ns/op	      24 B/op	       2 allocs/op
+BenchmarkMessages/de/items         	 4896936	        97.78 ns/op	      16 B/op	       2 allocs/op
+BenchmarkFind/Literal/Change       	    4149	    118185 ns/op	       0 B/op	       0 allocs/op
+BenchmarkFind/Literal/Next         	 8352734	        56.85 ns/op	       0 B/op	       0 allocs/op
+BenchmarkFind/Unicode/Change       	    3856	    123449 ns/op	      33 B/op	       2 allocs/op
+BenchmarkFind/Unicode/Next         	 1382312	       347.1 ns/op	       0 B/op	       0 allocs/op
+BenchmarkFind/Folded/Change        	    2673	    182074 ns/op	       8 B/op	       1 allocs/op
+BenchmarkFind/Folded/Next          	 8433745	        56.75 ns/op	       0 B/op	       0 allocs/op
+BenchmarkFind/Word/Change          	    2955	    160586 ns/op	       0 B/op	       0 allocs/op
+BenchmarkFind/Word/Next            	 8479903	        56.72 ns/op	       0 B/op	       0 allocs/op
+BenchmarkFind/Regexp/Change        	    1065	    442394 ns/op	    2427 B/op	      26 allocs/op
+BenchmarkFind/Regexp/Next          	 8536886	        56.58 ns/op	       0 B/op	       0 allocs/op
+BenchmarkDiffDistributed           	     291	   1630131 ns/op	 2479488 B/op	      61 allocs/op
+PASS
+
+# Round 9 MyGo
+goos: darwin
+goarch: arm64
+cpu: Apple M2 Max
+BenchmarkSlice/Initial   	  211363	      2184 ns/op	   32768 B/op	       1 allocs/op
+BenchmarkSlice/Edited    	  210469	      2157 ns/op	   32768 B/op	       1 allocs/op
+BenchmarkSave/Original   	    3944	    116606 ns/op	38591.34 MB/s	       0 B/op	       0 allocs/op
+BenchmarkSave/Edited     	    4149	    116012 ns/op	38789.01 MB/s	       0 B/op	       0 allocs/op
+BenchmarkSave/MixedEOL   	     304	   1578446 ns/op	3326.06 MB/s	  124352 B/op	      11 allocs/op
+BenchmarkOpen/ASCII      	     394	   1193499 ns/op	3770.43 MB/s	 4916928 B/op	    3384 allocs/op
+BenchmarkOpen/Mixed      	      82	   5508615 ns/op	1071.05 MB/s	 6686848 B/op	    4410 allocs/op
+BenchmarkLines/ASCII     	 1557884	       308.1 ns/op	      48 B/op	       1 allocs/op
+BenchmarkLines/Mixed     	 1408311	       339.7 ns/op	      64 B/op	       1 allocs/op
+BenchmarkEditUndo/1      	  165871	      2638 ns/op	    6304 B/op	      87 allocs/op
+BenchmarkEditUndo/64     	    1112	    526827 ns/op	 1332115 B/op	    5487 allocs/op
+BenchmarkEditUndo/4096   	      13	  42673788 ns/op	139575598 B/op	  415693 allocs/op
+BenchmarkDiff            	     328	   1479062 ns/op	 2137960 B/op	     339 allocs/op
+BenchmarkDerived         	14790942	        32.76 ns/op	       0 B/op	       0 allocs/op
+BenchmarkMessages/en/fixed         	 5277075	        91.40 ns/op	      32 B/op	       2 allocs/op
+BenchmarkMessages/de/hello         	 3485034	       139.1 ns/op	      48 B/op	       3 allocs/op
+BenchmarkMessages/en/items         	 1337763	       358.6 ns/op	      56 B/op	       3 allocs/op
+BenchmarkMessages/de-DE/hello      	 2956357	       164.1 ns/op	      48 B/op	       3 allocs/op
+BenchmarkMessages/de/items         	 1231681	       390.2 ns/op	      56 B/op	       3 allocs/op
+BenchmarkFind/Literal/Change       	    2221	    200364 ns/op	  450695 B/op	       4 allocs/op
+BenchmarkFind/Literal/Next         	  787116	       530.6 ns/op	     132 B/op	       3 allocs/op
+BenchmarkFind/Unicode/Change       	    2282	    214311 ns/op	  598150 B/op	       4 allocs/op
+BenchmarkFind/Unicode/Next         	  940299	       522.3 ns/op	     132 B/op	       3 allocs/op
+BenchmarkFind/Folded/Change        	    2384	    195601 ns/op	     131 B/op	       3 allocs/op
+BenchmarkFind/Folded/Next          	  916564	       522.7 ns/op	     132 B/op	       3 allocs/op
+BenchmarkFind/Word/Change          	    1584	    295244 ns/op	  450695 B/op	       4 allocs/op
+BenchmarkFind/Word/Next            	  783193	       520.8 ns/op	     132 B/op	       3 allocs/op
+BenchmarkFind/Regexp/Change        	     100	  10763755 ns/op	 1589979 B/op	   10048 allocs/op
+BenchmarkFind/Regexp/Next          	 1000000	       530.9 ns/op	     132 B/op	       3 allocs/op
+BenchmarkDiffDistributed           	      28	  16513037 ns/op	 2942040 B/op	     295 allocs/op
+PASS

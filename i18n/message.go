@@ -19,6 +19,7 @@ type segment struct {
 	text, name, kind, style string
 	branches                map[string][]segment
 	offset                  float64
+	hasExact                bool
 }
 type parser struct {
 	s          string
@@ -181,6 +182,7 @@ func (p *parser) sequence(depth int, nested bool) ([]segment, error) {
 				}
 				if node.kind != "select" {
 					if strings.HasPrefix(key, "=") {
+						node.hasExact = true
 						v, err := strconv.ParseFloat(key[1:], 64)
 						if err != nil || math.IsInf(v, 0) || math.IsNaN(v) {
 							return nil, fmt.Errorf("i18n: invalid exact selector")
@@ -246,6 +248,14 @@ func numeric(v any) (float64, error) {
 	return n, nil
 }
 func pluralCategory(tag language.Tag, n float64, ordinal bool) string {
+	rules := plural.Cardinal
+	if ordinal {
+		rules = plural.Ordinal
+	}
+	forms := [...]string{"other", "zero", "one", "two", "few", "many"}
+	if a := math.Abs(n); a < 1_000_000 && a == math.Trunc(a) {
+		return forms[rules.MatchPlural(tag, int(a), 0, 0, 0, 0)]
+	}
 	s := strconv.FormatFloat(math.Abs(n), 'f', -1, 64)
 	point := strings.IndexByte(s, '.')
 	if point < 0 {
@@ -258,14 +268,19 @@ func pluralCategory(tag language.Tag, n float64, ordinal bool) string {
 		}
 	}
 	scale := len(digits) - point
-	rules := plural.Cardinal
-	if ordinal {
-		rules = plural.Ordinal
-	}
-	return []string{"other", "zero", "one", "two", "few", "many"}[rules.MatchDigits(tag, digits, point, scale)]
+	return forms[rules.MatchDigits(tag, digits, point, scale)]
 }
-func numberText(tag language.Tag, n float64, style string) string {
+func usesLatinDigits(tag language.Tag) bool {
 	p := message.NewPrinter(tag)
+	return p.Sprintf("%v", number.Decimal(1023456789, number.NoSeparator())) == "1023456789"
+}
+func numberText(l *catalogLocale, n float64, style string) string {
+	// Small non-negative integers need neither grouping nor rounding. Keep
+	// localized digits, negative zero, signs and all styled numbers on CLDR.
+	if style == "" && !math.Signbit(n) && n < 1000 && n == math.Trunc(n) && l.latinDigits() {
+		return strconv.Itoa(int(n))
+	}
+	p := message.NewPrinter(l.tag)
 	if strings.HasPrefix(style, "::currency/") {
 		unit, _ := currency.ParseISO(strings.TrimPrefix(style, "::currency/"))
 		return p.Sprintf("%v", currency.Symbol(unit.Amount(n)))
@@ -282,7 +297,7 @@ func numberText(tag language.Tag, n float64, style string) string {
 	}
 	return p.Sprintf("%v", number.Decimal(n))
 }
-func render(nodes []segment, tag language.Tag, args map[string]any, hash *float64, out *strings.Builder) error {
+func render(nodes []segment, locale *catalogLocale, args map[string]any, hash *float64, out *strings.Builder) error {
 	for _, node := range nodes {
 		if out.Len() > 1<<20 {
 			return fmt.Errorf("i18n: output budget exceeded")
@@ -295,7 +310,7 @@ func render(nodes []segment, tag language.Tag, args map[string]any, hash *float6
 			if hash == nil {
 				out.WriteByte('#')
 			} else {
-				out.WriteString(numberText(tag, *hash, ""))
+				out.WriteString(numberText(locale, *hash, ""))
 			}
 			continue
 		}
@@ -318,14 +333,14 @@ func render(nodes []segment, tag language.Tag, args map[string]any, hash *float6
 				if err != nil {
 					return err
 				}
-				out.WriteString(numberText(tag, n, ""))
+				out.WriteString(numberText(locale, n, ""))
 			}
 		case "number":
 			n, err := numeric(value)
 			if err != nil {
 				return err
 			}
-			out.WriteString(numberText(tag, n, node.style))
+			out.WriteString(numberText(locale, n, node.style))
 		case "select":
 			v, ok := value.(string)
 			if !ok {
@@ -335,7 +350,7 @@ func render(nodes []segment, tag language.Tag, args map[string]any, hash *float6
 			if !ok {
 				branch = node.branches["other"]
 			}
-			if err := render(branch, tag, args, hash, out); err != nil {
+			if err := render(branch, locale, args, hash, out); err != nil {
 				return err
 			}
 		case "plural", "selectordinal":
@@ -344,14 +359,18 @@ func render(nodes []segment, tag language.Tag, args map[string]any, hash *float6
 				return err
 			}
 			adjusted := n - node.offset
-			branch, ok := node.branches["="+strconv.FormatFloat(n, 'f', -1, 64)]
+			var branch []segment
+			ok := false
+			if node.hasExact {
+				branch, ok = node.branches["="+strconv.FormatFloat(n, 'f', -1, 64)]
+			}
 			if !ok {
-				branch, ok = node.branches[pluralCategory(tag, adjusted, node.kind == "selectordinal")]
+				branch, ok = node.branches[pluralCategory(locale.tag, adjusted, node.kind == "selectordinal")]
 				if !ok {
 					branch = node.branches["other"]
 				}
 			}
-			if err := render(branch, tag, args, &adjusted, out); err != nil {
+			if err := render(branch, locale, args, &adjusted, out); err != nil {
 				return err
 			}
 		}

@@ -49,11 +49,7 @@ type TextBuffer struct {
 
 func NewTextBuffer(text string) *TextBuffer {
 	b := &TextBuffer{}
-	b.flat = text
-	if !utf8.ValidString(text) {
-		b.flat = strings.ToValidUTF8(text, "�")
-	}
-	b.document = rope.New(b.flat)
+	b.document, b.flat = rope.FromString(text)
 	b.anchor = b.document.Summary().Runes
 	b.caret = b.anchor
 	return b
@@ -81,7 +77,11 @@ func (b *TextBuffer) Select(anchor, caret int) {
 	b.caret = max(0, min(n, caret))
 }
 func (b *TextBuffer) Selected() string {
-	return b.document.Slice(b.document.FromRune(min(b.anchor, b.caret)), b.document.FromRune(max(b.anchor, b.caret)))
+	a, z := b.document.FromRune(min(b.anchor, b.caret)), b.document.FromRune(max(b.anchor, b.caret))
+	if len(b.flat) == b.document.Len() {
+		return b.flat[a:z]
+	}
+	return b.document.Slice(a, z)
 }
 
 // Snapshot is an immutable, concurrently readable version of the committed text.
@@ -110,14 +110,25 @@ func (b *TextBuffer) replace(text string, limit int) {
 		return
 	}
 	start, end := min(b.anchor, b.caret), max(b.anchor, b.caret)
-	insert := []rune(strings.ToValidUTF8(text, "�"))
+	insert := strings.ToValidUTF8(text, "�")
+	count := utf8.RuneCountInString(insert)
 	if limit > 0 {
-		insert = insert[:min(len(insert), max(0, limit-(b.document.Summary().Runes-(end-start))))]
+		available := max(0, limit-(b.document.Summary().Runes-(end-start)))
+		if count > available {
+			count = available
+			for i := range insert {
+				if available == 0 {
+					insert = insert[:i]
+					break
+				}
+				available--
+			}
+		}
 	}
 	lo, hi := b.document.FromRune(start), b.document.FromRune(end)
-	next := b.document.Replace(lo, hi, string(insert))
+	next := b.document.Replace(lo, hi, insert)
 	if next.Same(b.document) {
-		b.Select(start+len(insert), start+len(insert))
+		b.Select(start+count, start+count)
 		return
 	}
 	b.pushUndo()
@@ -125,7 +136,7 @@ func (b *TextBuffer) replace(text string, limit int) {
 	b.affinity = editorAffinity{}
 	b.document = next
 	b.flat = ""
-	b.anchor = start + len(insert)
+	b.anchor = start + count
 	b.caret = b.anchor
 	b.composition = ""
 	if b.OnChange != nil {

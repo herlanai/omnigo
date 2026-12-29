@@ -44,6 +44,7 @@ func (c *Client) query(ctx context.Context, d Document, method string, at int, o
 type textEdit struct {
 	Annotation *string `json:"annotationId"`
 	Range      *Range  `json:"range"`
+	Insert     *Range  `json:"insert"`
 	Replace    *Range  `json:"replace"`
 	NewText    *string `json:"newText"`
 }
@@ -86,8 +87,62 @@ type serverItem struct {
 	Detail           string     `json:"detail"`
 	InsertText       string     `json:"insertText"`
 	InsertTextFormat int        `json:"insertTextFormat"`
+	TextEditText     *string    `json:"textEditText"`
 	TextEdit         *textEdit  `json:"textEdit"`
 	Additional       []textEdit `json:"additionalTextEdits"`
+}
+
+type completionDefaults struct {
+	InsertTextFormat int `json:"insertTextFormat"`
+	EditRange        *struct {
+		Start, End      *Position
+		Insert, Replace *Range
+	} `json:"editRange"`
+}
+
+// A server may send a single replacement or an insert/replace pair. Use the
+// replacement span and verify that the insert span is its prefix. Neither
+// span can cross lines or omit the position for which completion was asked.
+func (d Document) completionEdit(it serverItem, defaults completionDefaults, start, at int) (ui.CodeEdit, error) {
+	t := it.TextEdit
+	if dr := defaults.EditRange; t == nil && dr != nil {
+		t = &textEdit{NewText: it.TextEditText, Insert: dr.Insert, Replace: dr.Replace}
+		if t.NewText == nil {
+			t.NewText = &it.Label
+		}
+		if dr.Start != nil || dr.End != nil {
+			if dr.Start == nil || dr.End == nil {
+				return ui.CodeEdit{}, ErrRange
+			}
+			t.Range = &Range{Start: *dr.Start, End: *dr.End}
+		}
+	}
+	if t == nil {
+		text := it.InsertText
+		if text == "" {
+			text = it.Label
+		}
+		return ui.CodeEdit{Start: start, End: at, Text: text}, nil
+	}
+	if r := t.Range; r != nil {
+		if t.Insert != nil || t.Replace != nil || r.Start.Line != r.End.Line {
+			return ui.CodeEdit{}, ErrRange
+		}
+	} else {
+		i, r := t.Insert, t.Replace
+		if i == nil || r == nil || i.Start != r.Start || i.End.Line != r.End.Line ||
+			r.Start.Line != r.End.Line || i.End.Character > r.End.Character {
+			return ui.CodeEdit{}, ErrRange
+		}
+		if _, end, err := d.offsets(*i); err != nil || end < at {
+			return ui.CodeEdit{}, ErrRange
+		}
+	}
+	edit, err := d.edit(*t)
+	if err != nil || edit.Start > at || edit.End < at {
+		return ui.CodeEdit{}, ErrRange
+	}
+	return edit, nil
 }
 
 // Complete accepts both CompletionItem[] and CompletionList. Snippets are
@@ -98,15 +153,21 @@ func (c *Client) Complete(ctx context.Context, d Document, at int) ([]Completion
 	if err := c.query(ctx, d, "completion", at, nil, &raw); err != nil {
 		return nil, err
 	}
+	return decodeCompletions(d, at, raw)
+}
+
+func decodeCompletions(d Document, at int, raw json.RawMessage) ([]Completion, error) {
 	var items []serverItem
+	var defaults completionDefaults
 	if len(raw) > 0 && raw[0] == '{' {
 		var list struct {
-			Items []serverItem `json:"items"`
+			Items    []serverItem       `json:"items"`
+			Defaults completionDefaults `json:"itemDefaults"`
 		}
 		if err := json.Unmarshal(raw, &list); err != nil {
 			return nil, err
 		}
-		items = list.Items
+		items, defaults = list.Items, list.Defaults
 	} else if err := json.Unmarshal(raw, &items); err != nil {
 		return nil, err
 	}
@@ -126,19 +187,19 @@ func (c *Client) Complete(ctx context.Context, d Document, at int) ([]Completion
 		if it.Label == "" {
 			continue
 		}
-		text := it.InsertText
-		if text == "" {
-			text = it.Label
+		edit, err := d.completionEdit(it, defaults, start, at)
+		if err != nil {
+			continue
 		}
-		edit := ui.CodeEdit{Start: start, End: at, Text: text}
-		var err error
-		if it.TextEdit != nil {
-			edit, err = d.edit(*it.TextEdit)
-			if err != nil || edit.Start > at || edit.End < at {
-				continue
-			}
+		format := it.InsertTextFormat
+		if format == 0 {
+			format = defaults.InsertTextFormat
 		}
-		item := Completion{Item: ui.CompletionItem{ID: fmt.Sprintf("lsp-%d", i), Label: it.Label, Detail: it.Detail, InsertText: edit.Text, Disabled: it.InsertTextFormat == 2}, edits: []ui.CodeEdit{edit}, source: d.Snapshot, at: at}
+		item := Completion{Item: ui.CompletionItem{
+			ID: fmt.Sprintf("lsp-%d", i), Label: it.Label, Detail: it.Detail,
+			InsertText: edit.Text, Disabled: format != 0 && format != 1,
+			Range: &ui.CodeSelection{Anchor: edit.Start, Caret: edit.End},
+		}, edits: []ui.CodeEdit{edit}, source: d.Snapshot, at: at}
 		for _, extra := range it.Additional {
 			edit, err = d.edit(extra)
 			if err != nil {
@@ -305,7 +366,12 @@ func BindCompletions(state *ui.CompletionState, editor *ui.CodeEditorState, list
 	buffer := editor.Text
 	state.BeginProvider(buffer, source, func(item ui.CompletionItem) bool {
 		completion, ok := byID[item.ID]
-		return ok && item == completion.Item && editor.Text == buffer && completion.Apply(editor) == nil
+		if !ok || item != completion.Item || len(completion.edits) == 0 || item.Range == nil {
+			return false
+		}
+		main := completion.edits[0]
+		return item.Range.Anchor == main.Start && item.Range.Caret == main.End &&
+			editor.Text == buffer && completion.Apply(editor) == nil
 	})
 	return items
 }

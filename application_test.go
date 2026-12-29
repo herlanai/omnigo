@@ -1,3 +1,5 @@
+//go:build !omnigo_goonly
+
 package omnigo
 
 import (
@@ -120,28 +122,5 @@ func TestInvalidStartupConfiguration(t *testing.T) {
 	}
 	if err = app.ConfigureMainWindow(WindowOptions{Title: "Conflict", Width: 800, Height: 600}); err == nil {
 		t.Fatal("second primary window")
-	}
-}
-
-func TestApplicationForwardsOpenEvents(t *testing.T) {
-	var file, link string
-	app, err := New(Options{
-		InitialWindow: "document",
-		CreateWindow: func(string, bool, host.WindowServices) (host.ContentWindowOptions, error) {
-			return host.ContentWindowOptions{}, nil
-		},
-		OnOpenFile: func(path string) { file = path },
-		OnOpenURL:  func(raw string) { link = raw },
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	err = app.run(t.Context(), func(_ context.Context, options host.Options) error {
-		options.OnOpenFile("/tmp/read me.md")
-		options.OnOpenURL("notes://open?id=one%20two")
-		return nil
-	})
-	if err != nil || file != "/tmp/read me.md" || link != "notes://open?id=one%20two" {
-		t.Fatal(err, file, link)
 	}
 }

@@ -1,0 +1,43 @@
+package main
+
+import (
+	"io"
+	"log"
+	"os"
+
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
+
+func start(r *run) {
+	content := func() {
+		var update func(int)
+		switch r.scene {
+		case "Grid", "GridSingle":
+			update = makeGrid(r.scene == "GridSingle")
+		case "List", "ListJump":
+			update = makeList(r.scene == "ListJump")
+		case "Wrap":
+			w := ui.NewSignal(float64(frameW))
+			makeDocument(style.Width(w))
+			update = func(n int) { w.Set(float64(width(n))) }
+		default:
+			log.Fatal("unexpected scene")
+		}
+		ui.OnFrame(func(ui.Frame) bool {
+			n, ok := r.next()
+			if ok {
+				update(n)
+			}
+			return ok
+		})
+	}
+	mygo.App.WhenReady(func() {
+		mygo.NewWindow(mygo.WindowOptions{Title: "Frame · " + r.scene, Width: frameW, Height: frameH, UseContentSize: true, Content: ui.View(content)})
+		go func() { _, _ = io.Copy(io.Discard, os.Stdin); mygo.App.Quit() }()
+	})
+	if err := mygo.App.Run(); err != nil {
+		log.Fatal(err)
+	}
+}

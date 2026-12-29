@@ -43,9 +43,22 @@ func (l clusterLine) fit(start int, width float64, measure func(string) float64)
 	return lo
 }
 
-func (s *Surface) textLines(e *Element, width float64) (result []string) {
-	lines := strings.Split(e.text, "\n")
+type wrapKey struct {
+	textWidthKey
+	maxLines int
+}
+type wrapResult struct {
+	source string
+	width  float64
+	lines  []string
+}
+
+// Lines are borrowed for the current measurement or paint. Keep the latest
+// width per paragraph so relayout and paint share the line breaks. Never
+// cache caller-supplied faces or unbounded documents.
+func (s *Surface) textLines(e *Element, width float64) []string {
 	if !e.wrap || width <= 0 {
+		lines := strings.Split(e.text, "\n")
 		if e.maxLines > 0 && len(lines) > e.maxLines {
 			lines = lines[:e.maxLines]
 			if e.maxLines > 1 {
@@ -57,7 +70,36 @@ func (s *Surface) textLines(e *Element, width float64) (result []string) {
 		}
 		return lines
 	}
-	for index, text := range lines {
+	if !s.ownedFace || len(e.text) > 4096 || s.wrapped == nil {
+		return s.wrapLines(e.text, e.maxLines, width, nil)
+	}
+	key := wrapKey{textWidthKey{s.face, e.text}, e.maxLines}
+	entry, ok := s.wrapped[key]
+	if ok && entry.width == width {
+		return entry.lines
+	}
+	if !ok {
+		// Paragraphs are often slices of a much larger source string.
+		key.text = strings.Clone(key.text)
+	} else {
+		// Use the same bounded backing string when the viewport changes.
+		key.text = entry.source
+	}
+	lines := s.wrapLines(key.text, e.maxLines, width, entry.lines[:0])
+	if cap(lines) > 512 {
+		delete(s.wrapped, key)
+		return lines
+	}
+	if !ok && len(s.wrapped) >= 128 {
+		clear(s.wrapped)
+	}
+	s.wrapped[key] = wrapResult{source: key.text, width: width, lines: lines}
+	return lines
+}
+
+func (s *Surface) wrapLines(source string, maxLines int, width float64, result []string) []string {
+	for {
+		text, rest, more := strings.Cut(source, "\n")
 		l := clusterLine{text, clusterEnds(text)}
 		n := l.count()
 		for start := 0; ; {
@@ -74,7 +116,7 @@ func (s *Surface) textLines(e *Element, width float64) (result []string) {
 				}
 			}
 			line := text[l.at(start):l.at(end)]
-			if e.maxLines > 0 && len(result)+1 == e.maxLines && (end < n || index+1 < len(lines)) {
+			if maxLines > 0 && len(result)+1 == maxLines && (end < n || more) {
 				return append(result, fitLabel(line+"…", width, s.textWidth))
 			}
 			result = append(result, line)
@@ -83,6 +125,10 @@ func (s *Surface) textLines(e *Element, width float64) (result []string) {
 			}
 			start = end
 		}
+		if !more {
+			break
+		}
+		source = rest
 	}
 	return result
 }

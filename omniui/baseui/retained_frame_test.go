@@ -258,3 +258,87 @@ func TestRenderWindowWithoutLayer(t *testing.T) {
 		t.Fatal("fallback pixels", err)
 	}
 }
+
+func TestScrollVirtualCustomRowsMatchesMount(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		s, _ := NewSurface(360, 250, NewTheme(dark))
+		full, _ := NewSurface(360, 250, NewTheme(dark))
+		defer s.Close()
+		defer full.Close()
+		var state, reference VirtualListState
+		calls := 0
+		o := VirtualListOptions{Count: 100000, Height: 200, RowHeight: 56, Overscan: 1, Disabled: func(i int) bool { return i%5 == 0 }}
+		view := func(v *VirtualListState) *Element {
+			list := VirtualList("list", v, o, func(id string, i int) *Element {
+				calls++
+				return Row(id, Text(id+"/name", strconv.Itoa(i)).Width(70), Text(id+"/label", "文档")).Height(24)
+			})
+			return Column("root", list, Button("other", "Other", nil))
+		}
+		mount(t, s, view(&state))
+		for _, y := range []float64{8, 56, 112, 111.5, 99999999, 55.125, -1} {
+			calls = 0
+			if err := s.ScrollVirtualList("list", y); err != nil {
+				t.Fatal(y, err)
+			}
+			if (y == 8 && calls != 0) || (y == 56 && calls != 1) {
+				t.Fatalf("built %d rows scrolling to %v", calls, y)
+			}
+			reference.Scroll.Y = y
+			mount(t, full, view(&reference))
+			got, err := s.Render()
+			if err != nil {
+				t.Fatal(err)
+			}
+			want, err := full.Render()
+			if err != nil || !bytes.Equal(got.Pix, want.Pix) || !slices.Equal(s.Accessibility(), full.Accessibility()) {
+				t.Fatalf("differential scroll failed, y=%v dark=%t err=%v", y, dark, err)
+			}
+		}
+		if !s.Focus("list/item/1/select") || s.Key(KeyEvent{Key: "Down"}) != nil || state.Selected != "2" {
+			t.Fatal("focus or selection")
+		}
+		if err := s.ScrollVirtualList("list", 0); err != nil || s.Focused() != "list/item/2/select" {
+			t.Fatal(err, s.Focused())
+		}
+		if err := s.Wheel(WheelEvent{X: 10, Y: 80, DeltaY: 4000}); err != nil || state.Scroll.Y != 4000 || s.Focused() != "" {
+			t.Fatal(err, state.Scroll.Y, s.Focused())
+		}
+		if _, ok := s.Bounds("list/item/72/content/label"); !ok {
+			t.Fatal("wheel left blank viewport")
+		}
+	}
+}
+
+func TestScrollVirtualCustomRowsFailureAndInheritance(t *testing.T) {
+	s := surface(t)
+	state := &VirtualListState{}
+	o := VirtualListOptions{Count: 1000, Height: 112, RowHeight: 56}
+	build := func() *Element {
+		return Column("r", Text("hidden", "duplicate").Hidden(true), VirtualList("v", state, o, func(id string, i int) *Element {
+			switch i {
+			case 2:
+				return Text("hidden", "collides")
+			case 6:
+				panic("bad row")
+			}
+			return Text(id, "ok")
+		}))
+	}
+	mount(t, s, build())
+	before := s.Accessibility()
+	for _, y := range []float64{56, 336, math.NaN()} {
+		if err := s.ScrollVirtualList("v", y); err == nil || state.Scroll.Y != 0 || !slices.Equal(before, s.Accessibility()) {
+			t.Fatal("failed scroll changed view", y, err)
+		}
+	}
+	if s.ScrollVirtualTextList("v", 0) == nil || s.ScrollVirtualList("r", 10) == nil {
+		t.Fatal("wrong control accepted")
+	}
+	for _, root := range []*Element{build().Disabled(true), build().ReadOnly(true)} {
+		mount(t, s, root)
+		if err := s.ScrollVirtualList("v", 560); err != nil || state.Scroll.Y != 0 {
+			t.Fatal("inactive scroll", err, state.Scroll.Y)
+		}
+	}
+}

@@ -295,6 +295,9 @@ func (s *Surface) drawConfiguredCode(p *Painter, item entry) {
 	}
 	p.Fill(r, appearance.Background, 0)
 	p.clip = intersect(p.clip, r)
+	if e.codeConfig.Gutter != nil && state != nil {
+		p.clip = intersect(p.clip, Rect{r.X + state.Scroll.X + lineGutterWidth, r.Y, r.W, r.H})
+	}
 	top := codeTextTop(e)
 	selectionColor := appearance.Selection
 	if s.focus != e.id {

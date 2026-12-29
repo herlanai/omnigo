@@ -10,15 +10,32 @@ import (
 	"path"
 	"sort"
 	"strings"
+	"sync"
 
 	"golang.org/x/text/language"
 )
 
 type Catalog struct {
-	source   language.Tag
-	messages map[string]map[string][]segment
+	locales  map[string]*catalogLocale
+	resolved map[string]*catalogLocale
 	tags     []language.Tag
 	matcher  language.Matcher
+	aliases  *localeAliases
+}
+
+type catalogLocale struct {
+	tag         language.Tag
+	name        string
+	messages    map[string][]segment
+	fallback    []*catalogLocale
+	latinDigits func() bool
+}
+
+// Only non-canonical lookup strings need synchronization. Keep the cache
+// bounded even when a service receives a different locale on every request.
+type localeAliases struct {
+	sync.RWMutex
+	entries map[string]*catalogLocale
 }
 
 // Load reads JSON/ARB catalogs named by BCP47 tag. It rejects malformed messages
@@ -151,7 +168,7 @@ func New(source string, raw map[string]map[string]string) (*Catalog, error) {
 	if err != nil {
 		return nil, err
 	}
-	c := &Catalog{source: tag, messages: map[string]map[string][]segment{}}
+	c := &Catalog{locales: map[string]*catalogLocale{}, aliases: &localeAliases{entries: map[string]*catalogLocale{}}}
 	names := make([]string, 0, len(raw))
 	for name := range raw {
 		names = append(names, name)
@@ -163,7 +180,7 @@ func New(source string, raw map[string]map[string]string) (*Catalog, error) {
 			return nil, err
 		}
 		key := t.String()
-		if _, ok := c.messages[key]; ok {
+		if _, ok := c.locales[key]; ok {
 			return nil, fmt.Errorf("i18n: duplicate normalized locale %s", key)
 		}
 		messages := map[string][]segment{}
@@ -177,9 +194,10 @@ func New(source string, raw map[string]map[string]string) (*Catalog, error) {
 			}
 			messages[id] = compiled
 		}
-		c.messages[key] = messages
+		c.locales[key] = &catalogLocale{tag: t, name: key, messages: messages, latinDigits: sync.OnceValue(func() bool { return usesLatinDigits(t) })}
 	}
-	if _, ok := c.messages[tag.String()]; !ok {
+	base := c.locales[tag.String()]
+	if base == nil {
 		return nil, fmt.Errorf("i18n: source catalog missing")
 	}
 	c.tags = append(c.tags, tag)
@@ -190,6 +208,27 @@ func New(source string, raw map[string]map[string]string) (*Catalog, error) {
 		}
 	}
 	c.matcher = language.NewMatcher(c.tags)
+	// Match even exact spellings once. Language matching can prefer the
+	// source region when both it and its base language are installed.
+	c.resolved = make(map[string]*catalogLocale, len(c.tags))
+	for _, tag := range c.tags {
+		c.resolved[tag.String()] = c.match(tag)
+	}
+	// Each message uses the language of the catalog that actually supplied
+	// it, including plural rules and number formatting after fallback.
+	for _, l := range c.locales {
+		haveSource := l == base
+		for t := l.tag; t != language.Und && t.Parent() != t; {
+			t = t.Parent()
+			if parent := c.locales[t.String()]; parent != nil && parent != l {
+				l.fallback = append(l.fallback, parent)
+				haveSource = haveSource || parent == base
+			}
+		}
+		if !haveSource {
+			l.fallback = append(l.fallback, base)
+		}
+	}
 	return c, nil
 }
 func (c *Catalog) Languages() []string {
@@ -200,42 +239,69 @@ func (c *Catalog) Languages() []string {
 	return out
 }
 func (c *Catalog) Resolve(locale string) (string, error) {
+	l, err := c.resolve(locale)
+	if err != nil {
+		return "", err
+	}
+	return l.name, nil
+}
+func (c *Catalog) resolve(locale string) (*catalogLocale, error) {
+	if l := c.resolved[locale]; l != nil {
+		return l, nil
+	}
+	c.aliases.RLock()
+	l := c.aliases.entries[locale]
+	c.aliases.RUnlock()
+	if l != nil {
+		return l, nil
+	}
 	t, err := language.Parse(locale)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
+	l = c.match(t)
+	if len(locale) <= 128 {
+		c.aliases.Lock()
+		if len(c.aliases.entries) < 64 {
+			c.aliases.entries[strings.Clone(locale)] = l
+		}
+		c.aliases.Unlock()
+	}
+	return l, nil
+}
+
+func (c *Catalog) match(t language.Tag) *catalogLocale {
 	_, index, confidence := c.matcher.Match(t)
 	if confidence == language.No {
-		return c.source.String(), nil
+		index = 0
 	}
-	return c.tags[index].String(), nil
+	return c.locales[c.tags[index].String()]
 }
 func (c *Catalog) Format(locale, id string, args map[string]any) (string, error) {
-	selected, err := c.Resolve(locale)
+	l, err := c.resolve(locale)
 	if err != nil {
 		return "", err
 	}
-	tag, _ := language.Parse(selected)
-	for t := tag; ; t = t.Parent() {
-		if nodes, ok := c.messages[t.String()][id]; ok {
-			var out strings.Builder
-			if err := render(nodes, t, args, nil, &out); err != nil {
-				return "", err
+	nodes, ok := l.messages[id]
+	if !ok {
+		for _, parent := range l.fallback {
+			if nodes, ok = parent.messages[id]; ok {
+				l = parent
+				break
 			}
-			return out.String(), nil
 		}
-		if t == language.Und || t == t.Parent() {
-			break
+		if !ok {
+			return "", fmt.Errorf("i18n: unknown message %q", id)
 		}
 	}
-	if nodes, ok := c.messages[c.source.String()][id]; ok {
-		var out strings.Builder
-		if err := render(nodes, c.source, args, nil, &out); err != nil {
-			return "", err
-		}
-		return out.String(), nil
+	if len(nodes) == 1 && nodes[0].kind == "" {
+		return nodes[0].text, nil
 	}
-	return "", fmt.Errorf("i18n: unknown message %q", id)
+	var out strings.Builder
+	if err := render(nodes, l, args, nil, &out); err != nil {
+		return "", err
+	}
+	return out.String(), nil
 }
 
 // Translator belongs to one UI goroutine. Switch language through dispatch when

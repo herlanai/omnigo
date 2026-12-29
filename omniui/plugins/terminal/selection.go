@@ -1,22 +1,29 @@
 package terminal
 
 import (
-	ui "github.com/herlanai/omnigo/omniui/baseui"
 	"math"
 	"strings"
+
+	ui "github.com/herlanai/omnigo/omniui/baseui"
 )
 
 // SelectionState belongs to the UI goroutine and survives View rebuilds.
 // Selection covers displayed cells; soft-wrapped rows copy as one logical line.
 type SelectionState struct {
+	// CopyVisibleOnly omits text hidden by SGR 8, including from an
+	// existing selection. By default Text returns the raw selection.
+	CopyVisibleOnly                bool
 	anchorX, anchorY, headX, headY int
 	active, dragging               bool
-	text                           string
+	text, visibleText              string
 }
 
 func (s *SelectionState) Text() string {
 	if s == nil {
 		return ""
+	}
+	if s.CopyVisibleOnly {
+		return s.visibleText
 	}
 	return s.text
 }
@@ -27,46 +34,78 @@ func (s *SelectionState) rangeOffsets(columns int) (int, int) {
 	}
 	return a, b
 }
-func (s *SelectionState) update(rows [][]Cell, columns int) {
-	s.text = ""
-	if !s.active || len(rows) == 0 {
+func (s *SelectionState) update(g grid) {
+	s.text, s.visibleText = "", ""
+	if !s.active || g.rows == 0 {
 		return
 	}
-	s.anchorY = min(max(0, s.anchorY), len(rows)-1)
-	s.headY = min(max(0, s.headY), len(rows)-1)
-	s.anchorX = min(s.anchorX, columns)
-	s.headX = min(s.headX, columns)
-	a, b := s.rangeOffsets(columns)
+	s.anchorY = min(max(0, s.anchorY), g.rows-1)
+	s.headY = min(max(0, s.headY), g.rows-1)
+	s.anchorX = min(s.anchorX, g.columns)
+	s.headX = min(s.headX, g.columns)
+	a, b := s.rangeOffsets(g.columns)
 	if a == b {
 		return
 	}
+	text, concealed := g.selection(a, b, false)
+	s.text, s.visibleText = text, text
+	if concealed {
+		s.visibleText, _ = g.selection(a, b, true)
+	}
+}
+
+func (g grid) selection(a, b int, visible bool) (string, bool) {
+	columns := g.columns
 	var out strings.Builder
-	for y := a / columns; y <= min((b-1)/columns, len(rows)-1); y++ {
-		lo, hi := max(0, a-y*columns), min(columns, b-y*columns)
-		var line strings.Builder
-		for x := lo; x < hi && x < len(rows[y]); x++ {
-			if !rows[y][x].Continuation && !rows[y][x].WrapPadding {
-				line.WriteString(rows[y][x].Text())
+	out.Grow(b - a)
+	concealed := false
+	spaces := 0
+	for y := a / columns; y <= (b-1)/columns; y++ {
+		row := g.row(y)
+		lo, hi := max(0, a-y*columns), min(len(row), columns, b-y*columns)
+		wrap := len(row) > 0 && row[len(row)-1].SoftWrapped
+		for x := lo; x < hi; x++ {
+			cell := row[x]
+			if cell.Continuation || cell.WrapPadding {
+				continue
+			}
+			if cell.Concealed {
+				concealed = true
+				if visible {
+					continue
+				}
+			}
+			if (cell.Rune == 0 || cell.Rune == ' ') && cell.Combining == "" {
+				spaces++
+				continue
+			}
+			for ; spaces > 0; spaces-- {
+				out.WriteByte(' ')
+			}
+			cell.writeTo(&out)
+		}
+		if !wrap {
+			// Trim at logical line ends, including blank cells that
+			// moved onto a preceding soft wrap during reflow.
+			spaces = 0
+			if y < (b-1)/columns {
+				out.WriteByte('\n')
 			}
 		}
-		if y > a/columns && (len(rows[y-1]) == 0 || !rows[y-1][len(rows[y-1])-1].SoftWrapped) {
-			out.WriteByte('\n')
-		}
-		if len(rows[y]) > 0 && rows[y][len(rows[y])-1].SoftWrapped {
-			out.WriteString(line.String())
-		} else {
-			out.WriteString(strings.TrimRight(line.String(), " "))
-		}
 	}
-	s.text = out.String()
+	for ; spaces > 0; spaces-- {
+		out.WriteByte(' ')
+	}
+	return out.String(), concealed
 }
-func (s *SelectionState) pointer(ev ui.PointerEvent, r ui.Rect, advance, height float64, rows [][]Cell, columns int) {
-	if ev.Button != 0 || len(rows) == 0 {
+
+func (s *SelectionState) pointer(ev ui.PointerEvent, r ui.Rect, advance, height float64, g grid) {
+	if ev.Button != 0 || g.rows == 0 {
 		return
 	}
-	x := max(0, min(columns, int(math.Round((ev.X-r.X)/advance))))
-	y := max(0, min(len(rows)-1, int(math.Floor((ev.Y-r.Y)/height))))
-	if x < len(rows[y]) && rows[y][x].Continuation {
+	x := max(0, min(g.columns, int(math.Round((ev.X-r.X)/advance))))
+	y := max(0, min(g.rows-1, int(math.Floor((ev.Y-r.Y)/height))))
+	if x > 0 && x < g.columns && g.at(y, x).Continuation {
 		x--
 	}
 	switch ev.Kind {
@@ -93,22 +132,18 @@ func (s *SelectionState) pointer(ev ui.PointerEvent, r ui.Rect, advance, height 
 	default:
 		return
 	}
-	s.update(rows, columns)
+	s.update(g)
 }
 
 // SelectAll selects the screen and its bounded scrollback, on the UI goroutine.
 func (s *SelectionState) SelectAll(screen *Screen) {
-	columns, rows := screen.Size()
-	cells := screen.Cells()
-	var all [][]Cell
+	g := grid{columns: screen.columns, rows: screen.rows, cells: screen.cells}
 	if !screen.alternateActive {
-		all = append(all, screen.history...)
+		g.history = screen.history
+		g.rows += len(g.history)
 	}
-	for y := 0; y < rows; y++ {
-		all = append(all, cells[y*columns:(y+1)*columns])
-	}
-	s.anchorX, s.anchorY, s.headX, s.headY = 0, 0, columns, len(all)-1
+	s.anchorX, s.anchorY, s.headX, s.headY = 0, 0, g.columns, g.rows-1
 	s.active = true
 	s.dragging = false
-	s.update(all, columns)
+	s.update(g)
 }

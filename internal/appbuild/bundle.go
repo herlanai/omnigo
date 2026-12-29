@@ -7,16 +7,33 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 )
 
 // FileAssociation declares a group of filename extensions without a leading dot.
 type FileAssociation struct {
-	Ext      []string `json:"ext"`
-	Name     string   `json:"name,omitempty"`
-	MimeType string   `json:"mimeType,omitempty"`
-	Role     string   `json:"role,omitempty"`
+	Ext       []string `json:"ext"`
+	Name      string   `json:"name,omitempty"`
+	MimeType  string   `json:"mimeType,omitempty"`
+	Role      string   `json:"role,omitempty"`
+	Platforms []string `json:"platforms,omitempty"` // Empty applies to all desktop targets.
+}
+
+var associationPlatforms = []string{"darwin", "windows", "linux"}
+
+// Filter only after validating all declarations. Keep the original list
+// available when packaging the same configuration for another target.
+func (b BundleConfig) forPlatform(goos string) *BundleConfig {
+	all := b.FileAssociations
+	b.FileAssociations = nil
+	for _, a := range all {
+		if len(a.Platforms) == 0 || slices.Contains(a.Platforms, goos) {
+			b.FileAssociations = append(b.FileAssociations, a)
+		}
+	}
+	return &b
 }
 
 type bundleResource struct {
@@ -41,18 +58,35 @@ func (b *BundleConfig) validateDeclarations(dir, output string) error {
 		}
 		b.URLSchemes[i], schemes[s] = s, true
 	}
-	exts := make(map[string]bool)
+	type associationKey struct{ platform, ext string }
+	exts := make(map[associationKey]bool)
 	for i := range b.FileAssociations {
 		a := &b.FileAssociations[i]
+		for j, platform := range a.Platforms {
+			if !slices.Contains(associationPlatforms, platform) || slices.Contains(a.Platforms[:j], platform) {
+				return fmt.Errorf("appbuild: invalid or duplicate bundle.fileAssociations[%d] platform %q", i, platform)
+			}
+		}
+		platforms := a.Platforms
+		if len(platforms) == 0 {
+			platforms = associationPlatforms
+		}
 		if len(a.Ext) == 0 {
 			return fmt.Errorf("appbuild: bundle.fileAssociations[%d] requires ext", i)
 		}
 		for j, raw := range a.Ext {
 			ext := strings.ToLower(raw)
-			if !extensionPattern.MatchString(ext) || exts[ext] {
-				return fmt.Errorf("appbuild: invalid or duplicate file extension %q", raw)
+			if !extensionPattern.MatchString(ext) {
+				return fmt.Errorf("appbuild: invalid file extension %q", raw)
 			}
-			a.Ext[j], exts[ext] = ext, true
+			for _, platform := range platforms {
+				key := associationKey{platform, ext}
+				if exts[key] {
+					return fmt.Errorf("appbuild: duplicate file extension %q for %s", raw, platform)
+				}
+				exts[key] = true
+			}
+			a.Ext[j] = ext
 		}
 		if a.Name == "" {
 			a.Name = strings.ToUpper(a.Ext[0]) + " Document"

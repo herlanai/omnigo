@@ -20,6 +20,25 @@ type NumberInputOptions struct {
 }
 
 func NumberInput(id, label string, state *NumberInputState, o NumberInputOptions) *Element {
+	return NumberInputParts(id, label, state, o).Root
+}
+
+// StepperParts exposes the assembled control and its three builders. Style
+// the parts before mounting Root. Each part is already a child of Root.
+type StepperParts struct {
+	Root, Input, Decrease, Increase *Element
+}
+
+func NumberInputParts(id, label string, state *NumberInputState, o NumberInputOptions) StepperParts {
+	input, step := numberField(id, label, state, o)
+	minus := Button(id+"/decrease", "−", func() { step(-o.Step) }).Label(label + " decrease").Variant(Outline).Size(ControlSmall).Width(32).Disabled(state.Value <= o.Min)
+	plus := Button(id+"/increase", "+", func() { step(o.Step) }).Label(label + " increase").Variant(Outline).Size(ControlSmall).Width(32).Disabled(state.Value >= o.Max)
+	root := Row(id, input, minus, plus).Role("group").Label(label).Gap(4)
+	root.centerItems = true
+	return StepperParts{Root: root, Input: input, Decrease: minus, Increase: plus}
+}
+
+func numberField(id, label string, state *NumberInputState, o NumberInputOptions) (*Element, func(float64)) {
 	if state == nil || !finite(state.Value) || !finite(o.Min) || !finite(o.Max) || !finite(o.Step) || o.Min > o.Max || o.Step <= 0 {
 		panic("baseui: invalid number input")
 	}
@@ -62,7 +81,11 @@ func NumberInput(id, label string, state *NumberInputState, o NumberInputOptions
 		set(v, true)
 	}
 	input := Input(id+"/input", label, state.Text).Grow(1).Role("spinbutton")
-	input.onBlur = func() { state.Text.Set(format(state.Value)) }
+	input.onBlur = func(editable bool) {
+		if editable && state.Text == input.buffer {
+			state.Text.Set(format(state.Value))
+		}
+	}
 	input.value, input.min, input.max, input.step = state.Value, o.Min, o.Max, o.Step
 	input.onChange = func(s string) {
 		if v, e := strconv.ParseFloat(strings.TrimSpace(s), 64); e == nil && finite(v) && v >= o.Min && v <= o.Max {
@@ -85,12 +108,9 @@ func NumberInput(id, label string, state *NumberInputState, o NumberInputOptions
 		}
 		return true
 	}
-	_, err := strconv.ParseFloat(strings.TrimSpace(state.Text.String()), 64)
-	v, _ := strconv.ParseFloat(strings.TrimSpace(state.Text.String()), 64)
+	v, err := strconv.ParseFloat(strings.TrimSpace(state.Text.String()), 64)
 	input.Invalid(err != nil || !finite(v) || v < o.Min || v > o.Max)
-	root := Row(id, input, Button(id+"/decrease", "−", func() { step(-o.Step) }).Label(label+" decrease").Variant(Outline).Size(ControlSmall).Width(32).Disabled(state.Value <= o.Min), Button(id+"/increase", "+", func() { step(o.Step) }).Label(label+" increase").Variant(Outline).Size(ControlSmall).Width(32).Disabled(state.Value >= o.Max)).Role("group").Label(label).Gap(4)
-	root.centerItems = true
-	return root
+	return input, step
 }
 
 type DateInputState struct {
@@ -140,6 +160,16 @@ type TimeInputOptions struct {
 }
 
 func TimeInput(id, label string, state *TimeInputState, o TimeInputOptions) *Element {
+	return TimeInputParts(id, label, state, o).Root
+}
+
+// TimeParts exposes the actual segment inputs, separator and optional AM/PM
+// button. Period is nil in 24-hour mode.
+type TimeParts struct {
+	Root, Hours, Minutes, Separator, Period *Element
+}
+
+func TimeInputParts(id, label string, state *TimeInputState, o TimeInputOptions) TimeParts {
 	if state == nil {
 		panic("baseui: nil time input")
 	}
@@ -163,21 +193,16 @@ func TimeInput(id, label string, state *TimeInputState, o TimeInputOptions) *Ele
 	}
 	state.hours.Value = float64(h)
 	state.minutes.Value = float64(state.Value.Minute())
-	hours := NumberInput(id+"/hours", label+" hours", &state.hours, NumberInputOptions{Min: lo, Max: hi, Step: 1, OnChange: func(v float64) {
+	hours, _ := numberField(id+"/hours", label+" hours", &state.hours, NumberInputOptions{Min: lo, Max: hi, Step: 1, OnChange: func(v float64) {
 		hour := int(v)
 		if o.TwelveHour {
 			hour = hour%12 + state.Value.Hour()/12*12
 		}
 		set(hour, state.Value.Minute())
 	}})
-	minutes := NumberInput(id+"/minutes", label+" minutes", &state.minutes, NumberInputOptions{Min: 0, Max: 59, Step: 1, OnChange: func(v float64) { set(state.Value.Hour(), int(v)) }})
-	// Time segments use only the text fields; keyboard arrows step them.
-	hours.children = hours.children[:1]
-	minutes.children = minutes.children[:1]
+	minutes, _ := numberField(id+"/minutes", label+" minutes", &state.minutes, NumberInputOptions{Min: 0, Max: 59, Step: 1, OnChange: func(v float64) { set(state.Value.Hour(), int(v)) }})
 	// Segments wrap without carrying into the other segment or date.
-	for index, segment := range []*Element{hours, minutes} {
-		index := index
-		input := segment.children[0]
+	for index, input := range []*Element{hours, minutes} {
 		previous := input.onKey
 		input.onKey = func(ev KeyEvent) bool {
 			if input.buffer.Composition() != "" {
@@ -211,6 +236,9 @@ func TimeInput(id, label string, state *TimeInputState, o TimeInputOptions) *Ele
 			return previous(ev)
 		}
 		// Typed fractions are invalid for time segments.
+		if _, err := strconv.Atoi(strings.TrimSpace(input.buffer.String())); err != nil {
+			input.Invalid(true)
+		}
 		previousChange := input.onChange
 		input.onChange = func(s string) {
 			if v, e := strconv.Atoi(strings.TrimSpace(s)); e == nil {
@@ -218,17 +246,25 @@ func TimeInput(id, label string, state *TimeInputState, o TimeInputOptions) *Ele
 			}
 		}
 	}
-	children := []*Element{hours.Grow(1), Text(id+"/colon", ":"), minutes.Grow(1)}
+	parts := TimeParts{Hours: hours, Minutes: minutes, Separator: Text(id+"/colon", ":")}
+	segment := func(key, name string, field *Element) *Element {
+		group := Row(key, field).Role("group").Label(name).Gap(4).Grow(1)
+		group.centerItems = true
+		return group
+	}
+	children := []*Element{segment(id+"/hours", label+" hours", hours), parts.Separator, segment(id+"/minutes", label+" minutes", minutes)}
 	if o.TwelveHour {
 		period := "AM"
 		if state.Value.Hour() >= 12 {
 			period = "PM"
 		}
-		children = append(children, Button(id+"/period", period, func() { set((state.Value.Hour()+12)%24, state.Value.Minute()) }).Label(label+" AM/PM").Variant(Secondary))
+		parts.Period = Button(id+"/period", period, func() { set((state.Value.Hour()+12)%24, state.Value.Minute()) }).Label(label + " AM/PM").Variant(Secondary)
+		children = append(children, parts.Period)
 	}
 	root := Row(id, children...).Role("group").Label(label).Width(240)
 	root.centerItems = true
-	return root
+	parts.Root = root
+	return parts
 }
 
 // SearchField preserves TextBuffer editing, IME and history while providing clear

@@ -52,6 +52,10 @@ func TestRejectInvalidBundleDeclarations(t *testing.T) {
 		{URLSchemes: []string{"file:"}}, {URLSchemes: []string{"a", "A"}}, {URLSchemes: []string{"1test"}},
 		{FileAssociations: []FileAssociation{{}}}, {FileAssociations: []FileAssociation{{Ext: []string{".bad"}}}},
 		{FileAssociations: []FileAssociation{{Ext: []string{"txt"}}, {Ext: []string{"TXT"}}}},
+		{FileAssociations: []FileAssociation{{Ext: []string{"md"}, Platforms: []string{"macos"}}}},
+		{FileAssociations: []FileAssociation{{Ext: []string{"md"}, Platforms: []string{"linux", "linux"}}}},
+		{FileAssociations: []FileAssociation{{Ext: []string{"txt"}}, {Ext: []string{"TXT"}, Platforms: []string{"linux"}}}},
+		{FileAssociations: []FileAssociation{{Ext: []string{"md"}, Platforms: []string{"linux", "windows"}}, {Ext: []string{"MD"}, Platforms: []string{"darwin", "windows"}}}},
 		{FileAssociations: []FileAssociation{{Ext: []string{"md"}, Role: "bad"}}},
 		{FileAssociations: []FileAssociation{{Ext: []string{"md"}, Name: "bad\nvalue"}}},
 		{FileAssociations: []FileAssociation{{Ext: []string{"md"}, MimeType: "text/markdown;extra"}}},
@@ -105,5 +109,38 @@ func TestCollectBundleResources(t *testing.T) {
 		if _, err := collect(name); err == nil {
 			t.Errorf("accepted symlink %s", name)
 		}
+	}
+}
+
+func TestPlatformFileAssociations(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "omnigo.json")
+	if err := os.WriteFile(path, []byte(`{"output":"out/app","bundle":{"fileAssociations":[
+		{"ext":["TXT"],"name":"All targets"},
+		{"ext":["note"],"name":"Mac only","platforms":["darwin"],"role":"Viewer"},
+		{"ext":["NOTE"],"name":"Other desktops","platforms":["windows","linux"]},
+		{"ext":["log"],"platforms":[]}
+	]}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	_, c, err := loadConfig(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := c.Bundle
+	if err = b.validateDeclarations(dir, c.Output); err != nil {
+		t.Fatal(err)
+	}
+	for target, want := range map[string]string{"darwin": "Mac only", "windows": "Other desktops", "linux": "Other desktops"} {
+		got := b.forPlatform(target).FileAssociations
+		if len(got) != 3 || got[0].Ext[0] != "txt" || got[1].Ext[0] != "note" || got[1].Name != want || got[2].Ext[0] != "log" {
+			t.Errorf("target %s got %+v", target, got)
+		}
+	}
+	if got := bundlePlist(b.forPlatform("darwin")); !strings.Contains(got, "Mac only") || strings.Contains(got, "Other desktops") {
+		t.Error(got)
+	}
+	if len(b.FileAssociations) != 4 {
+		t.Fatal("unfiltered configuration changed")
 	}
 }

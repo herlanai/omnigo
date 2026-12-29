@@ -128,14 +128,23 @@ func checkDesktopWorker(ctx context.Context, h *Controller) error {
 	}
 	options.Title = "Updated probe"
 	options.Menu = []omniwindow.MenuItem{{ID: "replacement", Label: "Replacement"}}
+	if err := checkDynamicTray(ctx, tray, options, selected); err != nil {
+		return err
+	}
 	if err := tray.Update(ctx, options); err != nil {
 		return err
+	}
+	if err := tray.ActivateMenuItem(ctx, "nested"); !errors.Is(err, ErrTrayItemUnavailable) {
+		return fmt.Errorf("old menu item remained active: %v", err)
 	}
 	if err := tray.Close(ctx); err != nil {
 		return err
 	}
 	if _, err := tray.State(ctx); !errors.Is(err, ErrTrayClosed) {
 		return fmt.Errorf("closed tray remained accessible: %v", err)
+	}
+	if _, err := tray.MenuSnapshot(ctx); !errors.Is(err, ErrTrayClosed) {
+		return fmt.Errorf("closed tray returned a menu: %v", err)
 	}
 
 	subscription, err := h.WatchSystemEvents(ctx)
@@ -253,4 +262,95 @@ func checkDesktopWorker(ctx context.Context, h *Controller) error {
 		}
 		return nil
 	})
+}
+
+func checkDynamicTray(ctx context.Context, tray *Tray, options omniwindow.TrayOptions, selected <-chan string) error {
+	calls := 0
+	invalid := false
+	options.OnMenuWillOpen = func() []omniwindow.MenuItem {
+		calls++
+		if invalid {
+			return []omniwindow.MenuItem{{ID: "x", Label: "1"}, {ID: "x", Label: "2"}}
+		}
+		return []omniwindow.MenuItem{
+			{ID: "group", Label: "Group", Items: []omniwindow.MenuItem{{ID: "nested", Label: "动态菜单", Checked: true}}},
+			{ID: "hidden", Label: "Hidden", Hidden: true},
+			{ID: "blocked", Label: "Blocked", Disabled: true, Items: []omniwindow.MenuItem{{ID: "blocked-child", Label: "No"}}},
+		}
+	}
+	if err := tray.Update(ctx, options); err != nil {
+		return err
+	}
+	if err := tray.host.callUI(ctx, func() error {
+		driver := tray.driver.(*macTray)
+		menu := driver.menu
+		tracked := false
+		class, err := objc.RegisterClass("OmniGoTrayProbeObserver", objc.GetClass("NSObject"), nil, nil, []objc.MethodDef{
+			{Cmd: sel("menuStarted:"), Fn: func(observer objc.ID, _ objc.SEL, n objc.ID) {
+				if m := n.Send(sel("object")); m == menu {
+					// AppKit begins its nested tracking loop after posting the
+					// notification. Cancel on the first turn of that loop.
+					modes := objc.ID(objc.GetClass("NSArray")).Send(sel("arrayWithObject:"), stringID("NSEventTrackingRunLoopMode"))
+					observer.Send(sel("performSelector:withObject:afterDelay:inModes:"), sel("finishMenu:"), m, float64(0), modes)
+				}
+			}},
+			{Cmd: sel("finishMenu:"), Fn: func(_ objc.ID, _ objc.SEL, m objc.ID) {
+				tracked = true
+				m.Send(sel("cancelTracking"))
+			}},
+		})
+		if err != nil {
+			return err
+		}
+		observer := objc.ID(class).Send(sel("new"))
+		defer observer.Send(sel("release"))
+		center := objc.ID(objc.GetClass("NSNotificationCenter")).Send(sel("defaultCenter"))
+		center.Send(sel("addObserver:selector:name:object:"), observer, sel("menuStarted:"), stringID("NSMenuDidBeginTrackingNotification"), menu)
+		defer center.Send(sel("removeObserver:"), observer)
+		if err := driver.popup(); err != nil {
+			return err
+		}
+		if !tracked || calls == 0 || driver.menu != menu || menu.Send(sel("numberOfItems")) != 2 {
+			return fmt.Errorf("tray refresh tracking=%v calls=%d items=%d", tracked, calls, menu.Send(sel("numberOfItems")))
+		}
+		sub := menu.Send(sel("itemAtIndex:"), int64(0)).Send(sel("submenu"))
+		if sub == 0 || sub.Send(sel("numberOfItems")) != 1 || cocoaText(sub.Send(sel("itemAtIndex:"), int64(0)).Send(sel("title"))) != "动态菜单" {
+			return fmt.Errorf("missing native tray submenu")
+		}
+		invalid = true
+		err = driver.refreshMenu()
+		invalid = false
+		if err == nil || menu.Send(sel("itemAtIndex:"), int64(0)).Send(sel("submenu")) != sub {
+			return fmt.Errorf("invalid update replaced menu")
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	items, err := tray.MenuSnapshot(ctx)
+	if err != nil || len(items) != 3 || len(items[0].Items) != 1 || !items[0].Items[0].Checked {
+		return fmt.Errorf("tray snapshot: %v %v", items, err)
+	}
+	items[0].Items[0].Label = "mutated"
+	again, err := tray.MenuSnapshot(ctx)
+	if err != nil || again[0].Items[0].Label != "动态菜单" {
+		return fmt.Errorf("menu snapshot ownership: %v", err)
+	}
+	for _, id := range []string{"", "hidden", "replacement", "group", "blocked", "blocked-child"} {
+		if err := tray.ActivateMenuItem(ctx, id); !errors.Is(err, ErrTrayItemUnavailable) {
+			return fmt.Errorf("unexpected action %q: %v", id, err)
+		}
+	}
+	if err := tray.ActivateMenuItem(ctx, "nested"); err != nil {
+		return err
+	}
+	select {
+	case got := <-selected:
+		if got != "nested" {
+			return fmt.Errorf("wrong tray event %s", got)
+		}
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	return nil
 }

@@ -1,0 +1,165 @@
+Go go1.27.5, darwin/arm64, CGO_ENABLED=0, GOWORK=off, GOMAXPROCS=1
+MyGo revision bc92d2ab6f8f4d81ae0cd66570cbe36f1955ce64
+Rounds 6, benchtime 1610x, filter "."
+
+# Round 1 OmniGo
+goos: darwin
+goarch: arm64
+cpu: Apple M2 Max
+BenchmarkFrame/List         	    1610	    351883 ns/op	 1932940 B/op	      19 allocs/op
+BenchmarkFrame/Grid         	    1610	   1078812 ns/op	 1928418 B/op	     554 allocs/op
+BenchmarkFrame/Wrap         	    1610	    746585 ns/op	 1732610 B/op	       4 allocs/op
+PASS
+
+# Round 1 MyGo
+goos: darwin
+goarch: arm64
+cpu: Apple M2 Max
+BenchmarkFrame/List         	    1610	   1033227 ns/op	 3851800 B/op	      21 allocs/op
+BenchmarkFrame/Grid         	    1610	   2380335 ns/op	 3853724 B/op	     622 allocs/op
+BenchmarkFrame/Wrap         	    1610	   1839489 ns/op	 3464414 B/op	       8 allocs/op
+PASS
+
+# Round 1 Before
+goos: darwin
+goarch: arm64
+cpu: Apple M2 Max
+BenchmarkFrame/List         	    1610	    470080 ns/op	 2193420 B/op	     782 allocs/op
+BenchmarkFrame/Grid         	    1610	   1197492 ns/op	 1978745 B/op	    2355 allocs/op
+BenchmarkFrame/Wrap         	    1610	    765256 ns/op	 1797462 B/op	     371 allocs/op
+PASS
+
+# Round 2 MyGo
+goos: darwin
+goarch: arm64
+cpu: Apple M2 Max
+BenchmarkFrame/List         	    1610	   1081139 ns/op	 3851800 B/op	      21 allocs/op
+BenchmarkFrame/Grid         	    1610	   2338717 ns/op	 3853715 B/op	     622 allocs/op
+BenchmarkFrame/Wrap         	    1610	   1808857 ns/op	 3464445 B/op	       8 allocs/op
+PASS
+
+# Round 2 Before
+goos: darwin
+goarch: arm64
+cpu: Apple M2 Max
+BenchmarkFrame/List         	    1610	    508072 ns/op	 2193420 B/op	     782 allocs/op
+BenchmarkFrame/Grid         	    1610	   1290830 ns/op	 1978745 B/op	    2355 allocs/op
+BenchmarkFrame/Wrap         	    1610	    769873 ns/op	 1797462 B/op	     371 allocs/op
+PASS
+
+# Round 2 OmniGo
+goos: darwin
+goarch: arm64
+cpu: Apple M2 Max
+BenchmarkFrame/List         	    1610	    317640 ns/op	 1932940 B/op	      19 allocs/op
+BenchmarkFrame/Grid         	    1610	   1070061 ns/op	 1928418 B/op	     554 allocs/op
+BenchmarkFrame/Wrap         	    1610	    739362 ns/op	 1732610 B/op	       4 allocs/op
+PASS
+
+# Round 3 Before
+goos: darwin
+goarch: arm64
+cpu: Apple M2 Max
+BenchmarkFrame/List         	    1610	    468829 ns/op	 2193420 B/op	     782 allocs/op
+BenchmarkFrame/Grid         	    1610	   1278193 ns/op	 1978745 B/op	    2355 allocs/op
+BenchmarkFrame/Wrap         	    1610	    794346 ns/op	 1797462 B/op	     371 allocs/op
+PASS
+
+# Round 3 OmniGo
+goos: darwin
+goarch: arm64
+cpu: Apple M2 Max
+BenchmarkFrame/List         	    1610	    354936 ns/op	 1932941 B/op	      19 allocs/op
+BenchmarkFrame/Grid         	    1610	   1072217 ns/op	 1928418 B/op	     554 allocs/op
+BenchmarkFrame/Wrap         	    1610	    718272 ns/op	 1732610 B/op	       4 allocs/op
+PASS
+
+# Round 3 MyGo
+goos: darwin
+goarch: arm64
+cpu: Apple M2 Max
+BenchmarkFrame/List         	    1610	    991842 ns/op	 3851800 B/op	      21 allocs/op
+BenchmarkFrame/Grid         	    1610	   2560051 ns/op	 3853724 B/op	     622 allocs/op
+BenchmarkFrame/Wrap         	    1610	   2019801 ns/op	 3464445 B/op	       8 allocs/op
+PASS
+
+# Round 4 OmniGo
+goos: darwin
+goarch: arm64
+cpu: Apple M2 Max
+BenchmarkFrame/List         	    1610	    443243 ns/op	 1932941 B/op	      19 allocs/op
+BenchmarkFrame/Grid         	    1610	   2088266 ns/op	 1928418 B/op	     554 allocs/op
+BenchmarkFrame/Wrap         	    1610	   1358195 ns/op	 1732610 B/op	       4 allocs/op
+PASS
+
+# Round 4 MyGo
+goos: darwin
+goarch: arm64
+cpu: Apple M2 Max
+BenchmarkFrame/List         	    1610	   1899617 ns/op	 3851800 B/op	      21 allocs/op
+BenchmarkFrame/Grid         	    1610	   5137493 ns/op	 3853721 B/op	     622 allocs/op
+BenchmarkFrame/Wrap         	    1610	   2202384 ns/op	 3464445 B/op	       8 allocs/op
+PASS
+
+# Round 4 Before
+goos: darwin
+goarch: arm64
+cpu: Apple M2 Max
+BenchmarkFrame/List         	    1610	    512944 ns/op	 2193419 B/op	     782 allocs/op
+BenchmarkFrame/Grid         	    1610	   1258956 ns/op	 1978745 B/op	    2355 allocs/op
+BenchmarkFrame/Wrap         	    1610	    815094 ns/op	 1797462 B/op	     371 allocs/op
+PASS
+
+# Round 5 MyGo
+goos: darwin
+goarch: arm64
+cpu: Apple M2 Max
+BenchmarkFrame/List         	    1610	   1101369 ns/op	 3851800 B/op	      21 allocs/op
+BenchmarkFrame/Grid         	    1610	   2235773 ns/op	 3853724 B/op	     622 allocs/op
+BenchmarkFrame/Wrap         	    1610	   1752668 ns/op	 3464444 B/op	       8 allocs/op
+PASS
+
+# Round 5 Before
+goos: darwin
+goarch: arm64
+cpu: Apple M2 Max
+BenchmarkFrame/List         	    1610	    443965 ns/op	 2193420 B/op	     782 allocs/op
+BenchmarkFrame/Grid         	    1610	   1385945 ns/op	 1978745 B/op	    2355 allocs/op
+BenchmarkFrame/Wrap         	    1610	    771072 ns/op	 1797462 B/op	     371 allocs/op
+PASS
+
+# Round 5 OmniGo
+goos: darwin
+goarch: arm64
+cpu: Apple M2 Max
+BenchmarkFrame/List         	    1610	    317914 ns/op	 1932941 B/op	      19 allocs/op
+BenchmarkFrame/Grid         	    1610	   1869890 ns/op	 1928418 B/op	     554 allocs/op
+BenchmarkFrame/Wrap         	    1610	   1831756 ns/op	 1732610 B/op	       4 allocs/op
+PASS
+
+# Round 6 Before
+goos: darwin
+goarch: arm64
+cpu: Apple M2 Max
+BenchmarkFrame/List         	    1610	    789793 ns/op	 2193419 B/op	     782 allocs/op
+BenchmarkFrame/Grid         	    1610	   1331753 ns/op	 1978745 B/op	    2355 allocs/op
+BenchmarkFrame/Wrap         	    1610	    801662 ns/op	 1797462 B/op	     371 allocs/op
+PASS
+
+# Round 6 OmniGo
+goos: darwin
+goarch: arm64
+cpu: Apple M2 Max
+BenchmarkFrame/List         	    1610	    352431 ns/op	 1932940 B/op	      19 allocs/op
+BenchmarkFrame/Grid         	    1610	   1289560 ns/op	 1928418 B/op	     554 allocs/op
+BenchmarkFrame/Wrap         	    1610	    894762 ns/op	 1732610 B/op	       4 allocs/op
+PASS
+
+# Round 6 MyGo
+goos: darwin
+goarch: arm64
+cpu: Apple M2 Max
+BenchmarkFrame/List         	    1610	   1065918 ns/op	 3851800 B/op	      21 allocs/op
+BenchmarkFrame/Grid         	    1610	   2507150 ns/op	 3853718 B/op	     622 allocs/op
+BenchmarkFrame/Wrap         	    1610	   2022581 ns/op	 3464444 B/op	       8 allocs/op
+PASS

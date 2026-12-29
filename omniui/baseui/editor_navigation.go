@@ -61,6 +61,10 @@ func GoToLine(id string, state *GoToLineState, document *TextBuffer, onNavigate 
 type CompletionItem struct {
 	ID, Label, Detail, InsertText string
 	Disabled                      bool
+	// Range overrides the default replacement passed to Begin. Positions are
+	// rune offsets in the captured snapshot. A collapsed range inserts text.
+	// BeginProvider delegates the whole edit to the provider, including Range.
+	Range *CodeSelection
 }
 type CompletionState struct {
 	Search     CommandState
@@ -73,17 +77,14 @@ type CompletionState struct {
 
 // Begin captures a rune range and document snapshot. Stale results cannot overwrite later edits.
 func (s *CompletionState) Begin(document *TextBuffer, start, end int) bool {
-	s.attached = false
-	s.apply = nil
-	s.document = nil
-	if document == nil || start < 0 || end < start || end > document.Snapshot().Summary().Runes {
+	*s = CompletionState{}
+	if document == nil || document.Composition() != "" || start < 0 || end < start || end > document.Snapshot().Summary().Runes {
 		return false
 	}
 	s.document = document
 	s.source = document.Snapshot()
 	s.start, s.end = start, end
 	s.attached = true
-	s.Search = CommandState{}
 	return true
 }
 
@@ -110,8 +111,20 @@ func (s *CompletionState) Apply(document *TextBuffer, item CompletionItem) bool 
 			return false
 		}
 	} else {
-		document.Select(s.start, s.end)
-		document.Replace(item.InsertText)
+		start, end := s.start, s.end
+		if item.Range != nil {
+			start, end = item.Range.bounds()
+		}
+		// Keep the caller's selection intact until the entire edit is valid.
+		// A completion may never truncate text or split a grapheme or CRLF.
+		if start < 0 || end > s.source.Summary().Runes ||
+			document.snapGrapheme(start) != start || document.snapGrapheme(end) != end {
+			return false
+		}
+		edit := CodeEdit{Start: start, End: end, Text: item.InsertText}
+		if err := document.applyCodeEdits([]CodeEdit{edit}, []codeRange{{primary: true}}); err != nil {
+			return false
+		}
 	}
 	s.attached, s.apply, s.document = false, nil, nil
 	s.source = TextSnapshot{}

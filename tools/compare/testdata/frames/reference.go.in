@@ -1,0 +1,61 @@
+package main
+
+import (
+	"github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
+
+func makeList(jump bool) func(int) {
+	items := make([]int, listCount)
+	for i := range items {
+		items[i] = i
+	}
+	list := ui.List(items, func(i int) int { return i }, func(i int, _ ui.ListRow) {
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Px(rowHeight)), style.Gap(0)).Children(func() {
+			ui.Text(heading(i)).Style(style.FontSize(14), style.Height(style.Px(32)))
+			ui.Row().Style(style.Height(style.Px(24)), style.Gap(0)).Children(func() {
+				ui.Text(status(i)).Style(style.Width(style.Px(72)), style.Height(style.Px(24)), style.FontSize(14))
+				ui.Text(detail(i)).Style(style.Height(style.Px(24)), style.FontSize(14))
+			})
+		})
+	}).RowHeight(rowHeight).Overscan(1).Style(style.Width(style.Fill), style.Height(style.Fill))
+	return func(n int) {
+		if n > 0 {
+			dy := float32(scrollPosition(n, jump) - scrollPosition(n-1, jump))
+			if !list.ScrollBy(dy) {
+				panic("not scrolled")
+			}
+		}
+	}
+}
+
+func makeGrid(sparse bool) func(int) {
+	values := make([]*ui.Signal[string], cells)
+
+	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Gap(0)).Children(func() {
+		for y := range rows {
+			ui.Row().Style(style.Height(style.Px(20)), style.Gap(0)).Children(func() {
+				for x := range cols {
+					i := y*cols + x
+					c := background(i)
+					values[i] = ui.NewSignal(number(i, 0))
+					ui.Text(values[i]).Style(style.Width(style.Px(40)), style.Height(style.Px(20)), style.FontSize(12), style.Background(style.RGB(c.R, c.G, c.B)))
+				}
+			})
+		}
+	})
+	return func(n int) {
+		begin, end := changedCells(n, sparse)
+		for i := begin; i < end; i++ {
+			values[i].Set(number(i, n))
+		}
+	}
+}
+
+func makeDocument(w style.Attr) {
+	ui.ScrollView().Style(w, style.Height(style.Fill), style.Gap(8)).Children(func() {
+		for i := range 40 {
+			ui.Text(paragraph(i)).Style(style.Width(style.Fill), style.FontSize(14), style.Shrink(0), style.NoWrap(false))
+		}
+	})
+}

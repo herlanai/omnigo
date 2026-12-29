@@ -39,3 +39,25 @@ read/write, resize, normal exit and cancellation. The launcher had redirected
 standard handles. The backend explicitly requests fresh console handles and
 continues consuming final output during cancellation. Native x64 hardware and
 full-screen application behavior require additional testing.
+
+## Concealed text and links
+
+SGR 8 conceals cells and SGR 28 restores normal output. `Screen.VisibleText()`
+uses spaces for the concealed columns, as does the accessible screen summary.
+`Screen.Text()`, `Cells()`, history and the default selection preserve raw
+content. Concealment is a display attribute and does not erase data.
+Set `SelectionState.CopyVisibleOnly` to omit concealed text when copying.
+Soft-wrapped fragments join without an extra line break.
+
+Retain one `LinkState` per view and pass it as `ViewOptions.Links`. Set
+`OnOpen` to enable hover and Command/Ctrl-click. The built-in detector handles
+supported HTTP, HTTPS and mailto targets, including OSC 8 links. For custom
+actions `Resolve` receives a transient `LinkQuery`. Return a target and ordered,
+non-overlapping spans with zero-based rows and half-open column ranges.
+Include the pointed cell and the whole width of any wide character. The
+callback may decline to fall back to built-in detection. Set `CustomOnly` to
+turn off the fallback. Hidden cells cannot form an active link. A changed
+target between press and release cancels activation.
+
+Treat all targets as untrusted terminal output. The application decides which
+actions to allow. The terminal does not execute targets or send them to the PTY.

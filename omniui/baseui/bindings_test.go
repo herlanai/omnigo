@@ -75,6 +75,80 @@ func TestBindingFlushMatchesRebuild(t *testing.T) {
 	}
 }
 
+func TestSizeBindingsMatchLayoutAndRollback(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		s, _ := NewSurface(320, 220, NewTheme(dark))
+		defer s.Close()
+		plain, _ := NewSurface(320, 220, NewTheme(dark))
+		defer plain.Close()
+		w, h := state.New(nil, 200.0), state.New(nil, 44.0)
+		title := state.New(nil, "A block of text that should wrap on a narrower line.")
+		view := func(bound bool) *Element {
+			p := Text("p", title.Get()).Wrap(true)
+			if bound {
+				p.BindWidth(w).BindHeight(h).BindText(title)
+			} else {
+				p.Width(w.Get()).Height(h.Get())
+			}
+			return Column("root", p, Button("b", "Next", nil)).Gap(4)
+		}
+		mount(t, s, view(true))
+		if !s.Focus("b") {
+			t.Fatal("focus")
+		}
+		for i, wh := range [][2]float64{{0, 0}, {123.5, 0}, {160, 52.75}, {70, 20}, {230, 44}} {
+			w.Set(wh[0])
+			h.Set(wh[1])
+			if i == 3 {
+				title.Set("新标题")
+			}
+			if err := s.FlushBindings(); err != nil || s.Focused() != "b" {
+				t.Fatal(err, s.Focused())
+			}
+			mount(t, plain, view(false))
+			plain.Focus("b")
+			for _, id := range []string{"root", "p", "b"} {
+				got, ok := s.Bounds(id)
+				want, found := plain.Bounds(id)
+				if !ok || !found || got != want {
+					t.Fatal(id, got, want)
+				}
+			}
+			a, err := s.Render()
+			if err != nil {
+				t.Fatal(err)
+			}
+			b, err := plain.Render()
+			if err != nil || !bytes.Equal(a.Pix, b.Pix) {
+				t.Fatalf("layout mismatch at %v: %v", wh, err)
+			}
+		}
+		last, _ := s.Bounds("p")
+		title.Set("pending")
+		for _, wh := range [][2]float64{{-1, 10}, {15, math.NaN()}, {math.Inf(1), 0}, {12, -1}} {
+			w.Set(wh[0])
+			h.Set(wh[1])
+			if s.FlushBindings() == nil || s.Mount(view(true)) == nil {
+				t.Fatalf("accepted invalid size %v", wh)
+			}
+			if got, _ := s.Bounds("p"); got != last || s.entries[s.index["p"]].element.text != "新标题" {
+				t.Fatal("partial update", wh, got)
+			}
+		}
+		w.Set(150)
+		h.Set(30)
+		if err := s.FlushBindings(); err != nil || s.entries[s.index["p"]].element.text != "pending" {
+			t.Fatal("retry", err)
+		}
+		mount(t, s, Text("clean", "Reset").Width(120).Height(24).BindWidth(w).BindHeight(h).BindWidth(nil).BindHeight(nil))
+		w.Set(50)
+		h.Set(60)
+		if b, ok := s.Bounds("clean"); !ok || b.W != 120 || b.H != 24 || s.BindingsPending() {
+			t.Fatal("detaching the bindings", b)
+		}
+	}
+}
+
 func TestBindingLifecycleAndAtomicity(t *testing.T) {
 	s, _ := NewSurface(300, 210, NewTheme(false))
 	defer s.Close()

@@ -84,6 +84,25 @@ func TestOptimizedRasterMatchesReference(t *testing.T) {
 		}
 	}
 }
+
+func TestAlignedRectFillAgainstFractionalRaster(t *testing.T) {
+	for _, scale := range []float64{1, 1.25, 1.5, 2, 3} {
+		for _, clip := range []Rect{{0, 0, 80, 70}, {5, 4, 37, 25}, {4.25, 6.5, 35.5, 30}, {-20, -20, 110, 110}} {
+			a, b := image.NewRGBA(image.Rect(0, 0, 85, 81)), image.NewRGBA(image.Rect(0, 0, 85, 81))
+			p, q := Painter{image: a, clip: clip, scale: scale}, Painter{image: b, clip: clip, scale: scale}
+			for i, r := range []Rect{{-3, -4, 84, 83}, {3, 5, 17, 28}, {3, 8, 1, 1}, {2.25, 3, 12.75, 12}, {0, 0, 0, 12}, {101, 115, 3, 3}, {8, 8, 40, 20}, {clip.X + clip.W, clip.Y, 10, 18}} {
+				c := color.NRGBA{uint8(11 * i), 136, uint8(245 - i), 255}
+				p.Fill(r, c, 0)
+				// The scalar path includes the current tie-breaking rule for
+				// fractional edges. It bypasses both interior optimizations.
+				q.raster(r, c, func(x, y float64) float64 { return referenceRoundedDistance(r, 0, x, y) })
+				if !bytes.Equal(a.Pix, b.Pix) {
+					t.Fatalf("scale %v clip %+v rect %+v", scale, clip, r)
+				}
+			}
+		}
+	}
+}
 func TestRenderScaledIntoOwnershipAndValidation(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		s, err := NewSurface(180, 90, NewTheme(dark))

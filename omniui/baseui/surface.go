@@ -68,6 +68,7 @@ type Surface struct {
 	contextMenuPresenter func([]MenuItem, float64, float64) bool
 	frameCandidates      *surfaceFrameCandidates
 	textWidths           map[textWidthKey]float64
+	wrapped              map[wrapKey]wrapResult
 	splitPointer         float64
 	splitFirst           float64
 	accessRevision       uint64
@@ -76,6 +77,7 @@ type Surface struct {
 	nativeViews          map[*WebViewState]bool
 	textFaces            map[textFaceKey]font.Face
 	rasterFaces          map[textFaceKey]font.Face
+	terminalFaces        map[terminalFaceKey]font.Face
 	rasterScale          float64
 	focusVisible         bool
 	hoverListener        string
@@ -162,7 +164,7 @@ func NewSurfaceWithFont(width, height int, theme Theme, face font.Face) (*Surfac
 	if theme.Height == 0 || theme.FontSize == 0 {
 		return nil, errors.New("baseui: theme height and font size must be positive")
 	}
-	s := &Surface{width: width, height: height, theme: theme, face: face, index: make(map[string]int), measures: make(map[measureKey][2]float64), textWidths: make(map[textWidthKey]float64), frameCandidates: &surfaceFrameCandidates{}}
+	s := &Surface{width: width, height: height, theme: theme, face: face, index: make(map[string]int), measures: make(map[measureKey][2]float64), textWidths: make(map[textWidthKey]float64), wrapped: make(map[wrapKey]wrapResult), frameCandidates: &surfaceFrameCandidates{}}
 	if face == nil {
 		s.face = richFace(0, theme.FontSize)
 		if theme.FontFamily != "" {
@@ -224,6 +226,7 @@ func (s *Surface) Close() error {
 	s.frameCandidates.animations = nil
 	s.frameCandidates.notifications = nil
 	clear(s.textWidths)
+	clear(s.wrapped)
 	clear(s.index)
 	s.overlays = nil
 	s.focusLayers = nil
@@ -234,6 +237,10 @@ func (s *Surface) Close() error {
 		_ = face.Close()
 	}
 	s.textFaces = nil
+	for _, face := range s.terminalFaces {
+		_ = face.Close()
+	}
+	s.terminalFaces = nil
 	s.clearRasterFaces()
 	if s.ownedFace {
 		return s.face.Close()
@@ -241,17 +248,53 @@ func (s *Surface) Close() error {
 	return nil
 }
 func (s *Surface) Mount(root *Element) error {
+	return s.mount(root, nil, nil)
+}
+
+// Replacing the children of an already mounted virtual list also goes
+// through full tree validation, before publishing any changed rows.
+func (s *Surface) mount(root, list, replacement *Element) error {
 	if s.closed {
 		return errors.New("baseui: closed surface")
 	}
 	if root == nil {
 		return errors.New("baseui: root is nil")
 	}
-	seen := make(map[string]bool)
+	seen := make(map[string]bool, min(1024, len(s.entries)))
 	count := 0
 	var bound []*Element
+	var optionLists []*optionRows
+	var gutterPrefixes []string
 	var changes map[string]selectionMotion
 	var arrivals []string
+	// Unchanged custom rows are already owned and validated by this surface.
+	// Include every descendant (even hidden ones) in the new tree's ID and
+	// complexity checks. Stateful rows that need rebinding take the full path.
+	var retain func(*Element) error
+	if list != nil {
+		retain = func(row *Element) error {
+			count++
+			if count > 100000 {
+				return errors.New("baseui: tree budget exceeded")
+			}
+			if seen[row.id] {
+				return fmt.Errorf("baseui: duplicate retained row ID %q", row.id)
+			}
+			seen[row.id] = true
+			if row.optionRows != nil {
+				optionLists = append(optionLists, row.optionRows)
+			}
+			if row.scrollDecor != nil && row.scrollDecor.gutter != nil {
+				gutterPrefixes = append(gutterPrefixes, row.id+"/gutter/")
+			}
+			for _, child := range row.children {
+				if err := retain(child); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+	}
 	var copyTree func(*Element, int, bool, SurfacePainter, bool) (*Element, error)
 	copyTree = func(e *Element, depth int, readOnly bool, paint SurfacePainter, motion bool) (*Element, error) {
 		count++
@@ -325,6 +368,12 @@ func (s *Surface) Mount(root *Element) error {
 			return nil, fmt.Errorf("baseui: %s needs a TextBuffer", e.id)
 		}
 		out := *e
+		if e.optionRows != nil {
+			optionLists = append(optionLists, e.optionRows)
+		}
+		if e.scrollDecor != nil && e.scrollDecor.gutter != nil {
+			gutterPrefixes = append(gutterPrefixes, e.id+"/gutter/")
+		}
 		if out.bindings != nil {
 			values, err := out.readBindings()
 			if err != nil {
@@ -366,8 +415,22 @@ func (s *Surface) Mount(root *Element) error {
 			out.hoverOptions = &h
 		}
 		out.readOnly = e.readOnly || readOnly
-		out.children = make([]*Element, len(e.children))
-		for i, c := range e.children {
+		children := e.children
+		if e == list {
+			children = replacement.children
+			out.virtualList = replacement.virtualList
+		}
+		out.children = make([]*Element, len(children))
+		for i, c := range children {
+			if e == list && c != nil {
+				if at, ok := s.index[c.id]; ok && s.entries[at].element == c && canResizeSnapshot(c) {
+					if err := retain(c); err != nil {
+						return nil, err
+					}
+					out.children[i] = c
+					continue
+				}
+			}
 			child, err := copyTree(c, depth+1, out.readOnly, paint, motion)
 			if err != nil {
 				return nil, err
@@ -397,6 +460,37 @@ func (s *Surface) Mount(root *Element) error {
 	if err != nil {
 		return err
 	}
+	// Reserve IDs for rows that may be materialized on a later relayout.
+	for _, prefix := range gutterPrefixes {
+		for id := range seen {
+			if strings.HasPrefix(id, prefix) {
+				return fmt.Errorf("baseui: reserved gutter ID %q", id)
+			}
+		}
+		for _, rows := range optionLists {
+			if suffix, ok := strings.CutPrefix(prefix, rows.prefix); ok {
+				for key := range rows.set.index {
+					if strings.HasPrefix(key, suffix) {
+						return fmt.Errorf("baseui: reserved gutter ID %q", rows.prefix+key)
+					}
+				}
+			} else if strings.HasPrefix(rows.prefix, prefix) {
+				return fmt.Errorf("baseui: reserved gutter ID prefix %q", rows.prefix)
+			}
+		}
+	}
+	for j, rows := range optionLists {
+		for _, other := range optionLists[:j] {
+			if id, conflict := rows.conflict(other); conflict {
+				return fmt.Errorf("baseui: duplicate option ID %q", id)
+			}
+		}
+		for id := range seen {
+			if _, duplicate := rows.lookup(id); duplicate {
+				return fmt.Errorf("baseui: duplicate option ID %q", id)
+			}
+		}
+	}
 	var validateAnchors func(*Element) error
 	validateAnchors = func(e *Element) error {
 		if e.kind == PopupKind && !e.hidden && (e.anchor == e.id || !seen[e.anchor]) {
@@ -412,6 +506,10 @@ func (s *Surface) Mount(root *Element) error {
 	if err := validateAnchors(cloned); err != nil {
 		return err
 	}
+	return s.commitMount(cloned, bound, changes, arrivals)
+}
+
+func (s *Surface) commitMount(cloned *Element, bound []*Element, changes map[string]selectionMotion, arrivals []string) error {
 	defer s.syncHover()
 	previousInput, hadInput := s.enabled(s.focus)
 	previous, hadPointer := s.enabled(s.pressed)
@@ -443,7 +541,7 @@ func (s *Surface) Mount(root *Element) error {
 	s.pruneArrivals()
 	if hadInput && previousInput.element.buffer != nil {
 		current, ok := s.enabled(s.focus)
-		if !ok || current.element.readOnly || current.element.buffer != previousInput.element.buffer {
+		if !ok || !current.element.acceptsComposition() || current.element.buffer != previousInput.element.buffer {
 			previousInput.element.buffer.CancelComposition()
 		}
 	}
@@ -483,6 +581,10 @@ func (s *Surface) Mount(root *Element) error {
 	for _, item := range s.entries {
 		if item.element.revealChild != "" {
 			reveal = append(reveal, item.element.revealChild)
+		}
+		if link := item.element.richFocus; link != nil && link.request && s.requestedFocus == "" &&
+			!item.element.readOnly && !item.disabled && s.inScope(item) {
+			s.requestedFocus = item.element.id
 		}
 	}
 	for _, id := range reveal {
@@ -587,7 +689,7 @@ func (s *Surface) measureNatural(e *Element, width float64) (float64, float64) {
 		return 0, 0
 	}
 	w, h := e.width, e.height
-	if e.menuStyled && e.kind == ScrollKind && s.theme.MenuStyle != nil {
+	if e.menuStyled && e.kind == ScrollKind && e.optionRows == nil && s.theme.MenuStyle != nil {
 		total := 0.
 		count := 0
 		for _, child := range e.children {
@@ -625,15 +727,16 @@ func (s *Surface) measureNatural(e *Element, width float64) (float64, float64) {
 		return s.measureGrid(e, width)
 	}
 	if e.kind == RowKind {
-		sizes := s.rowSizes(e, contentRect(e, Rect{W: width, H: 1000000}).W)
+		var local [8]rowSize
+		sizes := local[:]
+		if len(e.children) > len(sizes) {
+			sizes = make([]rowSize, len(e.children))
+		}
+		sizes = sizes[:s.rowSizes(e, contentRect(e, Rect{W: width, H: 1000000}).W, sizes)]
 		cw, ch := 0., 0.
-		for _, child := range e.children {
-			r, ok := sizes[child]
-			if !ok {
-				continue
-			}
-			cw += r.W
-			ch = max(ch, r.H)
+		for _, r := range sizes {
+			cw += r.w
+			ch = max(ch, r.h)
 		}
 		if w == 0 {
 			w = cw + float64(max(0, len(sizes)-1))*e.gap + horizontalPadding(e)
@@ -680,6 +783,18 @@ func (s *Surface) measureNatural(e *Element, width float64) (float64, float64) {
 			h = w / e.ratio
 		}
 	case TextKind:
+		if w > 0 && h > 0 {
+			return w, h
+		}
+		if !e.wrap && e.maxLines == 0 && !strings.Contains(e.text, "\n") {
+			if w == 0 {
+				w = s.textWidth(e.text)
+			}
+			if h == 0 {
+				h = s.lineHeight()
+			}
+			return w, h
+		}
 		limit := width
 		if e.width > 0 {
 			limit = min(limit, e.width)
@@ -850,26 +965,33 @@ func (s *Surface) layout(e *Element, r, clip Rect, disabled bool, modal, parent 
 	if e.kind != ColumnKind && e.kind != RowKind && e.kind != CardKind && e.kind != ModalKind && e.kind != PopupKind {
 		return
 	}
-	var rowSizes map[*Element]Rect
-	if e.kind == RowKind {
-		rowSizes = s.rowSizes(e, inner.W)
-	}
+	var local [8]rowSize
+	var sizes []rowSize
 	var fixed, grow float64
 	count := 0
-	for _, c := range e.children {
-		if c.hidden || overlay(c) || isAbsolute(c) || (c.toast != nil && !c.toast.active) {
-			continue
+	if e.kind == RowKind {
+		sizes = local[:]
+		if len(e.children) > len(sizes) {
+			sizes = make([]rowSize, len(e.children))
 		}
-		w, h := s.measure(c, inner.W)
-		if e.kind == RowKind {
-			fixed += w
-		} else {
+		sizes = sizes[:s.rowSizes(e, inner.W, sizes)]
+		for _, size := range sizes {
+			fixed += size.original
+			grow += e.children[size.index].grow
+		}
+		count = len(sizes)
+	} else {
+		for _, c := range e.children {
+			if c.hidden || overlay(c) || isAbsolute(c) || (c.toast != nil && !c.toast.active) {
+				continue
+			}
+			_, h := s.measure(c, inner.W)
 			if c.boxLayout == nil || !c.boxLayout.FlexBasisZero {
 				fixed += h
 			}
+			grow += c.grow
+			count++
 		}
-		grow += c.grow
-		count++
 	}
 	space := inner.H
 	if e.kind == RowKind {
@@ -892,18 +1014,19 @@ func (s *Surface) layout(e *Element, r, clip Rect, disabled bool, modal, parent 
 		if c.hidden || overlay(c) || isAbsolute(c) || (c.toast != nil && !c.toast.active) {
 			continue
 		}
-		w, h := s.measure(c, inner.W)
-		bonus := 0.
-		if grow > 0 {
-			bonus = extra * c.grow / grow
-		}
+		var w, h float64
 		if e.kind == RowKind {
-			size := rowSizes[c]
-			w, h = size.W, size.H
+			w, h = sizes[0].w, sizes[0].h
+			sizes = sizes[1:]
 			if c.height == 0 {
 				h = min(h, inner.H)
 			}
 		} else {
+			w, h = s.measure(c, inner.W)
+			bonus := 0.
+			if grow > 0 {
+				bonus = extra * c.grow / grow
+			}
 			if c.boxLayout != nil && c.boxLayout.FlexBasisZero {
 				h = bonus
 			} else {
@@ -997,6 +1120,17 @@ func (s *Surface) Bounds(id string) (Rect, bool) {
 	return s.entries[i].bounds, true
 }
 func (s *Surface) Focused() string { return s.focus }
+
+// FocusWithin reports whether the active surface's keyboard focus is on
+// the mounted element or one of its descendants.
+func (s *Surface) FocusWithin(id string) bool {
+	if s.closed || s.inactive || id == "" {
+		return false
+	}
+	_, ok := s.index[s.focus]
+	return ok && s.within(s.focus, id)
+}
+
 func (s *Surface) changeFocus(id string) {
 	// Bound traversal so malformed cyclic descriptions cannot hang input.
 	for remaining := len(s.entries); remaining > 0; remaining-- {
@@ -1020,7 +1154,7 @@ func (s *Surface) changeFocus(id string) {
 			e.buffer.CancelComposition()
 		}
 		if e.onBlur != nil {
-			e.onBlur()
+			e.onBlur(!e.readOnly && !s.entries[i].disabled)
 		}
 	}
 	s.focus = id
@@ -1028,6 +1162,9 @@ func (s *Surface) changeFocus(id string) {
 }
 func (s *Surface) Focus(id string) bool {
 	defer s.syncHover()
+	if _, ok := s.index[id]; !ok {
+		s.revealOption(id)
+	}
 	if i, ok := s.index[id]; ok && s.focusEligible(id) && interactive(s.entries[i].element) {
 		s.reveal(id)
 		s.changeFocus(id)
@@ -1496,12 +1633,17 @@ func (s *Surface) Key(ev KeyEvent) error {
 		return nil
 	}
 	ev.RTL = e.rtl
-	if v.onKey != nil && (!v.readOnly || v.codeConfig != nil) {
+	// The code editor can handle navigation in its own read-only mode. If
+	// read-only came from a parent, its editable callback must not run.
+	if v.onKey != nil && (!v.readOnly || v.codeConfig != nil && v.codeConfig.ReadOnly) {
 		handled := false
 		if err := guarded(func() { handled = v.onKey(ev) }); err != nil {
 			return err
 		}
 		if handled {
+			if v.richFocus != nil && s.focus == v.id && ev.Key != "Enter" {
+				s.reveal(v.id)
+			}
 			return nil
 		}
 	}
@@ -1585,14 +1727,14 @@ func (s *Surface) TextInput(text string) error {
 }
 func (s *Surface) SetComposition(text string) {
 	e, ok := s.enabled(s.focus)
-	if ok && !e.element.readOnly && e.element.buffer != nil {
+	if ok && e.element.acceptsComposition() {
 		e.element.buffer.SetComposition(text)
 		s.touch()
 	}
 }
 func (s *Surface) CommitComposition() error {
 	e, ok := s.enabled(s.focus)
-	if !ok || e.element.readOnly || e.element.buffer == nil {
+	if !ok || !e.element.acceptsComposition() {
 		return nil
 	}
 	s.touch()

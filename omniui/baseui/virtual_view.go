@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"strconv"
+	"strings"
 )
 
 // VirtualListState is UI-goroutine owned. Selection follows the application's
@@ -122,7 +123,11 @@ func virtualView(id string, state *VirtualListState, o VirtualListOptions, colum
 			state.Scroll.Y = top + h - o.Height
 		}
 	}
-	children := make([]*Element, 0, end-start+2)
+	capacity := end - start + 2
+	if item != nil {
+		capacity += end - start
+	}
+	children := make([]*Element, 0, capacity)
 	if start > 0 {
 		children = append(children, Column(id+"/before").Height(topOf(start)))
 	}
@@ -136,25 +141,40 @@ func virtualView(id string, state *VirtualListState, o VirtualListOptions, colum
 				continue
 			}
 			k := key(i)
-			if k == "" || seen[k] {
-				panic("baseui: empty or duplicate virtual item key")
+			if o.Key != nil {
+				if k == "" || seen[k] {
+					panic("baseui: empty or duplicate virtual item key")
+				}
+				seen[k] = true
 			}
-			seen[k] = true
-			prefix := id + "/item/" + k
 			if prior != nil {
-				old := prior.virtualText
+				old := prior.virtualList
 				if i >= old.start && i < old.end {
 					at := i - old.start
+					// Custom rows alternate with gap elements.
+					if item != nil {
+						at *= 2
+					}
 					if old.start > 0 {
 						at++
 					}
 					row := prior.children[at]
-					if row.id == prefix+"/select" && row.selected == (state.Selected == k) && row.disabled == disabled(i) {
+					if item != nil {
+						cell := row.children[0]
+						if (o.Key == nil || cell.id == id+"/item/"+k) && cell.children[0].selected == (state.Selected == k) && cell.disabled == disabled(i) {
+							children = append(children, row)
+							if i+1 < o.Count {
+								children = append(children, prior.children[at+1])
+							}
+							continue
+						}
+					} else if (o.Key == nil || row.id == id+"/item/"+k+"/select") && row.selected == (state.Selected == k) && row.disabled == disabled(i) {
 						children = append(children, row)
 						continue
 					}
 				}
 			}
+			prefix := id + "/item/" + k
 			choose := Button(prefix+"/select", label(i), func() { selectItem(i) }).Variant(Ghost).Height(32).Role("option")
 			choose.selected = state.Selected == k
 			choose.alignStart = true
@@ -219,7 +239,7 @@ func virtualView(id string, state *VirtualListState, o VirtualListOptions, colum
 			}
 			cells = append(cells, Column(prefix, choose, content).Gap(0).Height(heightOf(row)).Grow(1).Disabled(disabled(i)))
 		}
-		if item == nil {
+		if item == nil || len(cells) == 0 {
 			continue
 		}
 		children = append(children, Row(fmt.Sprintf("%s/row/%d", id, row), cells...).Gap(gap).Height(heightOf(row)))
@@ -232,8 +252,8 @@ func virtualView(id string, state *VirtualListState, o VirtualListOptions, colum
 	}
 	root := ScrollArea(id, &state.Scroll, children...).Gap(0).Height(o.Height).Role("listbox")
 	root.skipTab = o.Count > 0
-	if item == nil {
-		root.virtualText = &virtualTextSnapshot{state, o, start, end}
+	if columns == 1 && width == 0 && measured == nil {
+		root.virtualList = &virtualListSnapshot{state: state, options: o, start: start, end: end, item: item, selected: state.Selected}
 	}
 	if width > 0 {
 		root.Width(width)
@@ -241,10 +261,54 @@ func virtualView(id string, state *VirtualListState, o VirtualListOptions, colum
 	return root
 }
 
-type virtualTextSnapshot struct {
+type virtualListSnapshot struct {
 	state      *VirtualListState
 	options    VirtualListOptions
 	start, end int
+	item       func(string, int) *Element
+	selected   string
+}
+
+// ScrollVirtualList scrolls a mounted fixed-height VirtualList or
+// VirtualTextList. The row builder is called only for entering or changed
+// rows. Mount a fresh view when the data, options or callbacks change.
+func (s *Surface) ScrollVirtualList(id string, y float64) (err error) {
+	at, ok := s.index[id]
+	if s.closed || !ok || !finite(y) {
+		return errors.New("baseui: invalid virtual scroll")
+	}
+	root := s.entries[at].element
+	v := root.virtualList
+	if v == nil {
+		return errors.New("baseui: expected mounted fixed-height virtual list")
+	}
+	if s.entries[at].disabled || root.readOnly {
+		return nil
+	}
+	if v.item == nil {
+		return s.ScrollVirtualTextList(id, y)
+	}
+	o := v.options
+	y = max(0, min(y, max(0, float64(o.Count)*o.RowHeight-o.Height)))
+	first := max(0, int(math.Floor(y/o.RowHeight))-o.Overscan)
+	end := min(o.Count, int(math.Ceil((y+o.Height)/o.RowHeight))+o.Overscan)
+	old := v.state.Scroll.Y
+	v.state.Scroll.Y = y
+	if first == v.start && end == v.end && v.selected == v.state.Selected {
+		s.relayout()
+		s.syncHover()
+		return nil
+	}
+	var next *Element
+	if err = guarded(func() { next = virtualView(id, v.state, o, 1, 0, 0, v.item, root, nil) }); err != nil {
+		v.state.Scroll.Y = old
+		return err
+	}
+	prior := s.root
+	if err = s.mount(prior, root, next); err != nil && prior == s.root {
+		v.state.Scroll.Y = old
+	}
+	return err
 }
 
 // ScrollVirtualTextList updates a mounted VirtualTextList in logical pixels.
@@ -255,9 +319,12 @@ func (s *Surface) ScrollVirtualTextList(id string, y float64) (err error) {
 		return errors.New("baseui: invalid virtual text scroll")
 	}
 	root := s.entries[at].element
-	v := root.virtualText
-	if v == nil {
+	v := root.virtualList
+	if v == nil || v.item != nil {
 		return errors.New("baseui: expected mounted virtual text list")
+	}
+	if s.entries[at].disabled || root.readOnly {
+		return nil
 	}
 	old := v.state.Scroll.Y
 	v.state.Scroll.Y = y
@@ -282,6 +349,20 @@ func (s *Surface) ScrollVirtualTextList(id string, y float64) (err error) {
 		if ids[e.id] || (e.kind == PopupKind && !e.hidden && !ids[e.anchor] && e.anchor != id && s.within(e.anchor, id)) {
 			return true
 		}
+		if e.optionRows != nil {
+			for nextID := range ids {
+				if _, ok := e.optionRows.lookup(nextID); ok {
+					return true
+				}
+			}
+		}
+		if e.scrollDecor != nil && e.scrollDecor.gutter != nil {
+			for nextID := range ids {
+				if strings.HasPrefix(nextID, e.id+"/gutter/") {
+					return true
+				}
+			}
+		}
 		for _, c := range e.children {
 			if conflict(c) {
 				return true
@@ -303,7 +384,7 @@ func (s *Surface) ScrollVirtualTextList(id string, y float64) (err error) {
 		}
 		child.applyStyle(s.theme)
 	}
-	root.children, root.virtualText = next.children, next.virtualText
+	root.children, root.virtualList = next.children, next.virtualList
 	s.relayout()
 	s.updateLayerFocus()
 	if !s.focusEligible(s.focus) {

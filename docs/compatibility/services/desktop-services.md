@@ -95,9 +95,22 @@ Public usage and API limits are documented in `omniwindow/DESKTOP.md`.
 | Reference capability | New public entry point | Accepted scope |
 | --- | --- | --- |
 | Dialog open/save/message | `OpenDialog`, `SaveDialog`, `MessageDialog` | macOS owned native sheets; copied options, filters, cancellation, parent/shutdown cleanup |
-| Tray create/set/destroy and menu events | `NewTray`, `Tray.Update`, `State`, `PopUpMenu`, `Close` | macOS status item, PNG/template icon, nested menu snapshots, callbacks and lifetime |
+| Tray create/set/destroy and menu events | `NewTray`, `Tray.Update`, `State`, `PopUpMenu`, `Close`, `MenuSnapshot`, `ActivateMenuItem` | macOS status item, PNG/template icon, nested snapshots, `OnMenuWillOpen` and menu actions |
 | Screen/Theme change notifications | `WatchSystemEvents` | native display notifications, effective-appearance KVO, accessibility display preferences |
 | Power/session notifications | `WatchSystemEvents` | workspace sleep/wake, display sleep/wake, session active/inactive; no inhibition |
+
+On macOS, `TrayOptions.OnMenuWillOpen` runs on the UI goroutine when AppKit
+prepares the menu. Return an updated slice from ready state. A nil result
+keeps the installed menu and a non-nil empty slice clears it. Invalid menu
+data leaves the previous menu and actions intact. Avoid I/O or synchronous
+calls to the worker-facing tray methods from this callback.
+
+From a worker, `MenuSnapshot(ctx)` returns a detached copy of the installed
+menu without triggering a refresh. `ActivateMenuItem(ctx, id)` invokes only
+enabled, visible leaves under enabled, visible ancestors. An unavailable
+action returns `host.ErrTrayItemUnavailable` and closed trays report
+`host.ErrTrayClosed`. Cancellation of `PopUpMenu` dismisses active tracking.
+It cannot retract an action already performed.
 
 Native acceptance on macOS arm64, `CGO_ENABLED=0`:
 
@@ -115,7 +128,8 @@ The probe successfully verified:
   registration and leaves the main probe window alive.
 - Status item creation, positive bounds, native checkbox/disabled menu state,
   menu action dispatch, full update, explicit removal and rejected state access
-  after closure. Disabled actions are rejected even through synthetic invocation.
+  after closure. The dynamic menu probe also checks replacement, snapshot
+  ownership, invalid update rollback, cancellation and action dispatch.
 - Real effective-appearance KVO from application dark/system changes, plus
   **synthetic** display and workspace wake notifications and detached snapshots.
   Closing the subscription removes its native observers.

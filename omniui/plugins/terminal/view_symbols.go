@@ -1,14 +1,21 @@
 package terminal
 
 import (
-	ui "github.com/herlanai/omnigo/omniui/baseui"
 	"image/color"
 	"math"
+
+	ui "github.com/herlanai/omnigo/omniui/baseui"
 )
+
+// Left, right, up and down, centered on the exact cell boundaries.
+var boxArms = map[rune]uint8{'─': 3, '━': 3, '│': 12, '┃': 12, '┌': 10, '┐': 9, '└': 6, '┘': 5, '├': 14, '┤': 13, '┬': 11, '┴': 7, '┼': 15}
 
 // Geometry is tied to the cell rather than the selected font's private-use
 // glyph coverage. This covers common Powerline separators and box/block cells.
 func paintTerminalSymbol(p *ui.Painter, b ui.Rect, r rune, c color.NRGBA) bool {
+	if r < 0x2500 {
+		return false
+	}
 	if r == 0xe0a0 {
 		left, right := b.X+b.W*.28, b.X+b.W*.77
 		top, bottom := b.Y+b.H*.22, b.Y+b.H*.79
@@ -63,8 +70,7 @@ func paintTerminalSymbol(p *ui.Painter, b ui.Rect, r rune, c color.NRGBA) bool {
 		p.Fill(ui.Rect{X: b.X + b.W/2, Y: b.Y, W: b.W / 2, H: b.H}, c, 0)
 		return true
 	}
-	// left/right/up/down arms, centered on the exact cell boundaries.
-	arms := map[rune]uint8{'─': 3, '━': 3, '│': 12, '┃': 12, '┌': 10, '┐': 9, '└': 6, '┘': 5, '├': 14, '┤': 13, '┬': 11, '┴': 7, '┼': 15}[r]
+	arms := boxArms[r]
 	if arms == 0 {
 		return false
 	}

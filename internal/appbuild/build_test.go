@@ -102,3 +102,44 @@ func TestWebViewTargetTags(t *testing.T) {
 		}
 	}
 }
+
+func TestDesktopBuildProfiles(t *testing.T) {
+	for _, tc := range []struct {
+		settings, want string
+		invalid        bool
+	}{
+		{"", "", false},
+		{`,"strip":true`, "-ldflags -s -w ", false},
+		{`,"goOnly":true`, "-tags omnigo_goonly ", false},
+		{`,"goOnly":true,"strip":true,"toolchain":"go"`, "-ldflags -s -w -tags omnigo_goonly ", false},
+		{`,"goOnly":true,"webview":true`, "", true},
+		{`,"goOnly":true,"toolchain":"web"`, "", true},
+		{`,"goOnly":true,"toolchain":"studio"`, "", true},
+	} {
+		config := filepath.Join(t.TempDir(), "omnigo.json")
+		data := `{"package":".","output":"out","goos":"darwin","goarch":"arm64","before":[["prepare"]]` + tc.settings + "}"
+		if err := os.WriteFile(config, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+		calls := 0
+		_, err := Build(t.Context(), config, io.Discard, func(_ context.Context, _ string, argv, env []string, _ io.Writer) error {
+			calls++
+			if tc.invalid {
+				t.Fatalf("ran %q before validating %s", argv, data)
+			}
+			if argv[0] == "prepare" {
+				return nil
+			}
+			if got := strings.Join(argv[5:], " "); got != tc.want+"." {
+				t.Errorf("%s: got %q", data, got)
+			}
+			if strings.Contains(tc.settings, `"strip":true`) && argv[6] != "-s -w" {
+				t.Errorf("ldflags must be a single argument: %q", argv)
+			}
+			return os.WriteFile(argv[4], []byte("app"), 0700)
+		})
+		if (err != nil) != tc.invalid || (!tc.invalid && calls != 2) {
+			t.Fatalf("%s: calls=%d err=%v", data, calls, err)
+		}
+	}
+}

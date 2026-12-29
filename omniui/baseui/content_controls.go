@@ -209,6 +209,11 @@ type FindBarOptions struct {
 }
 
 func FindBar(id string, state *FindBarState, o FindBarOptions) *Element {
+	row, _ := findBar(id, state, o)
+	return row
+}
+
+func findBar(id string, state *FindBarState, o FindBarOptions) (*Element, *Element) {
 	if state == nil || o.Matches < 0 {
 		panic("baseui: invalid find bar")
 	}
@@ -260,5 +265,5 @@ func FindBar(id string, state *FindBarState, o FindBarOptions) *Element {
 	if o.Matches > 0 {
 		current = state.Current + 1
 	}
-	return Row(id, input, Text(id+"/count", fmt.Sprintf("%d / %d", current, o.Matches)).Role("status"), Button(id+"/previous", "Previous", func() { move(-1) }).Disabled(o.Matches == 0), Button(id+"/next", "Next", func() { move(1) }).Disabled(o.Matches == 0), Button(id+"/done", "Done", close)).Hidden(!state.Open).Role("search")
+	return Row(id, input, Text(id+"/count", fmt.Sprintf("%d / %d", current, o.Matches)).Role("status"), Button(id+"/previous", "Previous", func() { move(-1) }).Disabled(o.Matches == 0), Button(id+"/next", "Next", func() { move(1) }).Disabled(o.Matches == 0), Button(id+"/done", "Done", close)).Hidden(!state.Open).Role("search"), input
 }

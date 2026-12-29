@@ -1,0 +1,4 @@
+--- FAIL: BenchmarkOptionsMount/100000/combo=false
+    option_list_test.go:32: baseui: tree budget exceeded
+--- FAIL: BenchmarkOptionsMount
+FAIL

@@ -47,6 +47,10 @@ func (s *Surface) scrollViewport(item entry) Rect {
 func (s *Surface) layoutScroll(e *Element, r, clip Rect, disabled bool, modal string) {
 	item := s.entries[s.index[e.id]]
 	viewport := s.scrollViewport(item)
+	if e.optionRows != nil {
+		s.layoutOptions(e, viewport, clip, disabled, modal)
+		return
+	}
 	var contentW, contentH float64
 	count := 0
 	for _, c := range e.children {
@@ -100,6 +104,9 @@ func (s *Surface) layoutScroll(e *Element, r, clip Rect, disabled bool, modal st
 		s.layout(c, Rect{viewport.X - state.X, childY, w, h}, intersect(childViewport, clip), disabled, modal, e.id)
 		y += h + e.gap
 	}
+	if d := e.scrollDecor; d != nil && d.gutter != nil {
+		d.gutter(gutterLayout{s, e, viewport, intersect(viewport, clip), disabled, modal})
+	}
 }
 
 // ScrollTo updates one mounted viewport and immediately refreshes geometry.
@@ -118,6 +125,9 @@ func (s *Surface) ScrollTo(id string, x, y float64) error {
 	item := s.entries[i]
 	if item.disabled || item.element.readOnly {
 		return nil
+	}
+	if item.element.virtualList != nil {
+		return s.ScrollVirtualList(id, y)
 	}
 	state := item.element.scroll
 	state.X = max(0, min(state.maxX, x))
@@ -314,6 +324,7 @@ func (s *Surface) focusEligible(id string) bool {
 func (s *Surface) reveal(id string) {
 	i, ok := s.index[id]
 	if !ok {
+		s.revealOption(id)
 		return
 	}
 	if s.entries[i].element.codeConfig != nil {
@@ -323,6 +334,9 @@ func (s *Surface) reveal(id string) {
 		ancestor := s.entries[s.index[parent]]
 		if state := ancestor.element.scroll; state != nil && !ancestor.disabled {
 			target := s.entries[s.index[id]].bounds
+			if link := s.entries[s.index[id]].element.richFocus; link != nil {
+				target = link.bounds(target)
+			}
 			v := s.scrollViewport(ancestor)
 			if target.H > v.H && target.Y <= v.Y && target.Y+target.H >= v.Y+v.H {
 				// A large canvas already intersects the viewport; focusing must not jump its scroll position.

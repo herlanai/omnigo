@@ -111,3 +111,16 @@ OMNIGO_TEST_CLANGD="$(xcrun --find clangd)" go test -count=1 -v ./omniui/plugins
 The default tests use an in-memory peer. The second command also runs
 the real clangd integration test on a Mac with the developer tools installed.
 The protocol reference is the [LSP 3.17 specification](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/).
+
+### Completion ranges
+
+The client exposes the main replacement as `Completion.Item.Range` in rune
+offsets. It accepts an explicit text edit, an insert/replace pair or a
+completion list's default edit range. An explicit edit wins. For a valid
+pair the client uses the replacement range, checking that the insertion is
+a prefix and both ranges contain the request position. With a default range,
+`textEditText` can supply a replacement including an empty string. Otherwise
+the label supplies the text. The client honors per-item and default
+`insertTextFormat` and disables unsupported snippets. Keep the items returned
+by `BindCompletions` unchanged. The provider validates the original transaction
+and the current caret before applying any edits.

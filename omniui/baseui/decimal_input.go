@@ -92,6 +92,10 @@ func decimalString(n *big.Int, scale int) string {
 // DecimalInput provides exact stepping, validated editing and keyboard commit /
 // cancellation. Callers remount after events, as with other baseui controls.
 func DecimalInput(id, label string, state *DecimalInputState, o DecimalInputOptions) *Element {
+	return DecimalInputParts(id, label, state, o).Root
+}
+
+func DecimalInputParts(id, label string, state *DecimalInputState, o DecimalInputOptions) StepperParts {
 	if state == nil {
 		panic("baseui: nil decimal state")
 	}
@@ -155,6 +159,12 @@ func DecimalInput(id, label string, state *DecimalInputState, o DecimalInputOpti
 		set(n, true)
 	}
 	input := Input(id+"/input", label, state.Text).Grow(1)
+	input.onBlur = func(editable bool) {
+		if editable && state.Text == input.buffer {
+			state.Text.Set(state.Value)
+			state.Error = ""
+		}
+	}
 	input.onChange = func(text string) {
 		n, valid := decimalUnits(text, scale)
 		if strings.TrimSpace(text) == "" {
@@ -193,5 +203,5 @@ func DecimalInput(id, label string, state *DecimalInputState, o DecimalInputOpti
 	plus := Button(id+"/increase", "+", func() { step(1) }).Variant(Outline).Width(32).Size(ControlSmall).Label(label + " increase").Disabled(hi != nil && value.Cmp(hi) >= 0)
 	root := Row(id, input, minus, plus).Gap(4).Label(label).Role("group")
 	root.centerItems = true
-	return root
+	return StepperParts{Root: root, Input: input, Decrease: minus, Increase: plus}
 }

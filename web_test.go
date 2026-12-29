@@ -1,3 +1,5 @@
+//go:build !omnigo_goonly
+
 package omnigo
 
 import (

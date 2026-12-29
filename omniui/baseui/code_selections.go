@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/herlanai/omnigo/internal/text/rope"
 )
 
 // CodeEdit replaces a half-open rune range in the original document.
@@ -217,6 +219,9 @@ func (s *CodeEditorState) ApplyEdits(expected TextSnapshot, edits []CodeEdit) er
 }
 
 func sortedCodeEdits(edits []CodeEdit) []CodeEdit {
+	if slices.IsSortedFunc(edits, func(a, b CodeEdit) int { return cmp.Compare(a.Start, b.Start) }) {
+		return edits
+	}
 	list := slices.Clone(edits)
 	slices.SortStableFunc(list, func(a, b CodeEdit) int { return cmp.Compare(a.Start, b.Start) })
 	return list
@@ -309,16 +314,23 @@ func (b *TextBuffer) commitCodeEdits(edits []CodeEdit, deltas []int, collapse []
 		return false
 	}
 	original := b.document
-	// Descending ranges keep every byte offset relative to the original
-	// snapshot. Only changed rope paths are copied, even for distant carets.
 	next := original
-	for i := len(edits) - 1; i >= 0; i-- {
-		e := edits[i]
-		next = next.Replace(original.FromRune(e.Start), original.FromRune(e.End), e.Text)
+	var flat string
+	if len(edits) >= 16 && len(edits) > original.Len()/rope.ChunkBytes {
+		// Dense batches touch most chunks. Rebuild in document order once
+		// instead of copying the same chunks and their ancestors per caret.
+		next, flat = b.denseEdits(edits)
+	} else {
+		// Sparse batches keep untouched branches and work backwards to
+		// keep every position relative to the original snapshot.
+		for i := len(edits) - 1; i >= 0; i-- {
+			e := edits[i]
+			next = next.Replace(original.FromRune(e.Start), original.FromRune(e.End), e.Text)
+		}
 	}
 	if !next.Same(original) {
 		b.pushUndo()
-		b.document, b.flat = next, ""
+		b.document, b.flat = next, flat
 		b.lastEdit = textReplacement{}
 		if len(edits) == 1 {
 			b.lastEdit = textReplacement{before: original, start: original.FromRune(edits[0].Start), end: original.FromRune(edits[0].End), direct: true}
@@ -346,6 +358,42 @@ func (b *TextBuffer) commitCodeEdits(edits []CodeEdit, deltas []int, collapse []
 		b.setRanges(mergeSelections(list))
 	}
 	return !next.Same(original)
+}
+
+func (b *TextBuffer) denseEdits(edits []CodeEdit) (TextSnapshot, string) {
+	source := b.String()
+	ascii := b.document.Summary().Runes == len(source)
+	pos, units := 0, 0
+	advance := func(to int) int {
+		if ascii {
+			return to
+		}
+		for units < to {
+			_, n := utf8.DecodeRuneInString(source[pos:])
+			pos += n
+			units++
+		}
+		return pos
+	}
+	var out strings.Builder
+	last := 0
+	for _, e := range edits {
+		a, z := advance(e.Start), advance(e.End)
+		if source[a:z] == e.Text {
+			continue
+		}
+		if out.Len() == 0 && last == 0 {
+			out.Grow(len(source))
+		}
+		out.WriteString(source[last:a])
+		out.WriteString(e.Text)
+		last = z
+	}
+	if last == 0 && out.Len() == 0 {
+		return b.document, source
+	}
+	out.WriteString(source[last:])
+	return rope.FromString(out.String())
 }
 
 func (b *TextBuffer) clipboardText() string {

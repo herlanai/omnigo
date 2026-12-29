@@ -36,10 +36,11 @@ func TestMyersMatchesAgainstLCS(t *testing.T) {
 	}
 	for _, a := range sequences {
 		for _, b := range sequences {
-			pairs, ok := myersMatches(a, b)
+			runs, ok := myersRuns(a, b)
 			if !ok {
 				t.Fatal("unexpected budget failure")
 			}
+			pairs := expandRuns(runs)
 			lastA, lastB := -1, -1
 			for _, p := range pairs {
 				if p.Old <= lastA || p.New <= lastB || a[p.Old] != b[p.New] {
@@ -63,6 +64,54 @@ func TestMyersMatchesAgainstLCS(t *testing.T) {
 			if len(pairs) != table[0][0] {
 				t.Fatal("nonminimal edit path", a, b, pairs)
 			}
+			sparse, ok := sparseRuns(a, b)
+			if ok != (table[0][0] > 0) || len(expandRuns(sparse)) != table[0][0] {
+				t.Fatal("nonminimal sparse path", a, b, sparse)
+			}
 		}
+	}
+}
+
+func expandRuns(runs []matchRun) []Row {
+	var pairs []Row
+	for _, run := range runs {
+		for i := 0; i < run.length; i++ {
+			pairs = append(pairs, Row{run.old + i, run.next + i})
+		}
+	}
+	return pairs
+}
+
+func TestSparseRunsBeyondMyersBudget(t *testing.T) {
+	a, b := make([]string, 12000), make([]string, 12000)
+	for i := range a {
+		a[i] = fmt.Sprintf("line %d\r\n", i)
+		b[i] = a[i]
+		if i%4 == 0 {
+			b[i] = "new\n"
+		}
+	}
+	old, next := strings.Join(a, ""), strings.Join(b, "")
+	result := Compare(old, next)
+	if result.Coarse || len(result.Hunks) != 3000 {
+		t.Fatal(result.Coarse, len(result.Hunks))
+	}
+	for i, h := range result.Hunks {
+		if h != (Hunk{4 * i, 4*i + 1, 4 * i, 4*i + 1}) {
+			t.Fatal(i, h)
+		}
+	}
+	reconstruct(t, old, next)
+	// Exercise the maximum edit distance and unequal sequence lengths.
+	x, y := []string{"a", "b"}, append(make([]string, 512), "a", "b")
+	if r, ok := myersRuns(x, y); !ok || len(r) != 1 || r[0] != (matchRun{0, 512, 2}) {
+		t.Fatal(r, ok)
+	}
+	if _, ok := myersRuns(x, append(y, "c")); ok {
+		t.Fatal("edit budget exceeded")
+	}
+	repeated := make([]string, 1000)
+	if _, ok := sparseRuns(repeated, repeated); ok {
+		t.Fatal("pair budget exceeded")
 	}
 }

@@ -4,10 +4,12 @@ package host
 
 import (
 	"fmt"
-	"github.com/ebitengine/purego/objc"
-	"github.com/herlanai/omnigo/omniwindow"
+	"log"
 	"sync"
 	"unsafe"
+
+	"github.com/ebitengine/purego/objc"
+	"github.com/herlanai/omnigo/omniwindow"
 )
 
 var trayTargets = map[objc.ID]*macTray{}
@@ -22,38 +24,49 @@ type macTray struct {
 	options            omniwindow.TrayOptions
 	actions            map[int64]string
 	roles              map[int64]omniwindow.MenuRole
-	closed             bool
+	closed, refreshing bool
 }
 
 func newNativeTray(o omniwindow.TrayOptions) (trayDriver, error) {
 	trayClass.once.Do(func() {
-		trayClass.class, trayClass.err = objc.RegisterClass("OmniGoStatusItemActions", objc.GetClass("NSObject"), nil, nil, []objc.MethodDef{{Cmd: sel("invoke:"), Fn: func(target objc.ID, _ objc.SEL, sender objc.ID) {
-			guard(func() {
-				t := trayTargets[target]
-				if t == nil || t.closed {
-					return
-				}
-				event := omniwindow.TrayEvent{Kind: "menu"}
-				if sender == t.item.Send(sel("button")) {
-					event.Kind = "click"
-					native := objc.ID(objc.GetClass("NSApplication")).Send(sel("sharedApplication")).Send(sel("currentEvent"))
-					event.Button = int(native.Send(sel("buttonNumber")))
-					event.ClickCount = int(native.Send(sel("clickCount")))
-				} else {
-					id, ok := t.actions[int64(sender.Send(sel("tag")))]
-					if !ok {
+		trayClass.class, trayClass.err = objc.RegisterClass("OmniGoStatusItemActions", objc.GetClass("NSObject"), nil, nil, []objc.MethodDef{
+			{Cmd: sel("menuNeedsUpdate:"), Fn: func(target objc.ID, _ objc.SEL, menu objc.ID) {
+				guard(func() {
+					if t := trayTargets[target]; t != nil && t.menu == menu {
+						if err := t.refreshMenu(); err != nil {
+							log.Printf("host: keeping prior tray menu: %v", err)
+						}
+					}
+				})
+			}},
+			{Cmd: sel("invoke:"), Fn: func(target objc.ID, _ objc.SEL, sender objc.ID) {
+				guard(func() {
+					t := trayTargets[target]
+					if t == nil || t.closed {
 						return
 					}
-					event.ItemID = id
-					if role := t.roles[int64(sender.Send(sel("tag")))]; role != "" {
-						objc.ID(objc.GetClass("NSApplication")).Send(sel("sharedApplication")).Send(sel("sendAction:to:from:"), sel(string(role)+":"), objc.ID(0), sender)
+					event := omniwindow.TrayEvent{Kind: "menu"}
+					if sender == t.item.Send(sel("button")) {
+						event.Kind = "click"
+						native := objc.ID(objc.GetClass("NSApplication")).Send(sel("sharedApplication")).Send(sel("currentEvent"))
+						event.Button = int(native.Send(sel("buttonNumber")))
+						event.ClickCount = int(native.Send(sel("clickCount")))
+					} else {
+						id, ok := t.actions[int64(sender.Send(sel("tag")))]
+						if !ok {
+							return
+						}
+						event.ItemID = id
+						if role := t.roles[int64(sender.Send(sel("tag")))]; role != "" {
+							objc.ID(objc.GetClass("NSApplication")).Send(sel("sharedApplication")).Send(sel("sendAction:to:from:"), sel(string(role)+":"), objc.ID(0), sender)
+						}
 					}
-				}
-				if t.options.OnEvent != nil {
-					t.options.OnEvent(event)
-				}
-			})
-		}}})
+					if t.options.OnEvent != nil {
+						t.options.OnEvent(event)
+					}
+				})
+			}},
+		})
 	})
 	if trayClass.err != nil {
 		return nil, trayClass.err
@@ -89,6 +102,41 @@ func (t *macTray) update(o omniwindow.TrayOptions) error {
 		icon.Send(sel("setTemplate:"), o.Template)
 		icon.Send(sel("setSize:"), size{W: 18, H: 18})
 	}
+	if err := t.replaceMenu(o, false); err != nil {
+		return err
+	}
+	button := t.item.Send(sel("button"))
+	button.Send(sel("setTitle:"), stringID(o.Title))
+	button.Send(sel("setToolTip:"), stringID(o.ToolTip))
+	button.Send(sel("setImage:"), icon)
+	return nil
+}
+
+func (t *macTray) refreshMenu() error {
+	fn := t.options.OnMenuWillOpen
+	if fn == nil || t.closed || t.refreshing {
+		return nil
+	}
+	t.refreshing = true
+	defer func() { t.refreshing = false }()
+	menu := t.menu
+	items := fn()
+	if items == nil || t.closed || menu != t.menu {
+		return nil
+	}
+	o := t.options
+	o.Menu = items
+	o, err := omniwindow.PrepareTray(o)
+	if err != nil {
+		return err
+	}
+	return t.replaceMenu(o, true)
+}
+
+// AppKit is about to track the existing NSMenu in menuNeedsUpdate:. Keep
+// that object's identity and preflight every fallible conversion before
+// changing either the native entries or their action table.
+func (t *macTray) replaceMenu(o omniwindow.TrayOptions, inPlace bool) error {
 	icons := map[string]objc.ID{}
 	defer func() {
 		for _, icon := range icons {
@@ -120,9 +168,14 @@ func (t *macTray) update(o omniwindow.TrayOptions) error {
 	actions := map[int64]string{}
 	roles := map[int64]omniwindow.MenuRole{}
 	tag := int64(0)
-	var build func([]omniwindow.MenuItem, bool) objc.ID
-	build = func(items []omniwindow.MenuItem, parentEnabled bool) objc.ID {
-		menu := objc.ID(objc.GetClass("NSMenu")).Send(sel("alloc")).Send(sel("initWithTitle:"), stringID(""))
+	var build func(objc.ID, []omniwindow.MenuItem, bool) objc.ID
+	build = func(menu objc.ID, items []omniwindow.MenuItem, parentEnabled bool) objc.ID {
+		if menu == 0 {
+			menu = objc.ID(objc.GetClass("NSMenu")).Send(sel("alloc")).Send(sel("initWithTitle:"), stringID(""))
+		} else {
+			clearMenuTargets(menu)
+			menu.Send(sel("removeAllItems"))
+		}
 		menu.Send(sel("setAutoenablesItems:"), false)
 		direction := int64(0)
 		if o.RightToLeft {
@@ -162,7 +215,7 @@ func (t *macTray) update(o omniwindow.TrayOptions) error {
 				item.Send(sel("setToolTip:"), stringID(entry.ToolTip))
 			}
 			if len(entry.Items) > 0 {
-				submenu := build(entry.Items, enabled)
+				submenu := build(0, entry.Items, enabled)
 				item.Send(sel("setSubmenu:"), submenu)
 				submenu.Send(sel("release"))
 			} else if enabled {
@@ -174,26 +227,63 @@ func (t *macTray) update(o omniwindow.TrayOptions) error {
 		}
 		return menu
 	}
-	var menu objc.ID
-	if len(o.Menu) > 0 {
-		menu = build(o.Menu, true)
+	if inPlace {
+		build(t.menu, o.Menu, true)
+	} else {
+		var menu objc.ID
+		if len(o.Menu) > 0 || o.OnMenuWillOpen != nil {
+			menu = build(0, o.Menu, true)
+		}
+		if t.menu != 0 {
+			t.menu.Send(sel("setDelegate:"), objc.ID(0))
+			t.menu.Send(sel("cancelTracking"))
+		}
+		t.item.Send(sel("setMenu:"), menu)
+		if t.menu != 0 {
+			clearMenuTargets(t.menu)
+			t.menu.Send(sel("release"))
+		}
+		t.menu = menu
 	}
-	if t.menu != 0 {
-		t.menu.Send(sel("cancelTracking"))
-	}
-	t.item.Send(sel("setMenu:"), menu)
-	if t.menu != 0 {
-		clearMenuTargets(t.menu)
-		t.menu.Send(sel("release"))
-	}
-	t.menu = menu
 	t.actions = actions
 	t.roles = roles
 	t.options = o
-	button := t.item.Send(sel("button"))
-	button.Send(sel("setTitle:"), stringID(o.Title))
-	button.Send(sel("setToolTip:"), stringID(o.ToolTip))
-	button.Send(sel("setImage:"), icon)
+	if !inPlace && o.OnMenuWillOpen != nil {
+		t.menu.Send(sel("setDelegate:"), t.target)
+	}
+	return nil
+}
+
+func (t *macTray) menuSnapshot() ([]omniwindow.MenuItem, error) {
+	snapshot, err := omniwindow.PrepareTray(t.options)
+	return snapshot.Menu, err
+}
+
+func (t *macTray) activateMenuItem(id string) error {
+	if id == "" || t.menu == 0 {
+		return ErrTrayItemUnavailable
+	}
+	var invoke func(objc.ID) bool
+	invoke = func(menu objc.ID) bool {
+		for i, n := int64(0), int64(menu.Send(sel("numberOfItems"))); i < n; i++ {
+			item := menu.Send(sel("itemAtIndex:"), i)
+			if item.Send(sel("isEnabled")) == 0 || item.Send(sel("isHidden")) != 0 {
+				continue
+			}
+			if sub := item.Send(sel("submenu")); sub != 0 {
+				if invoke(sub) {
+					return true
+				}
+			} else if t.actions[int64(item.Send(sel("tag")))] == id {
+				menu.Send(sel("performActionForItemAtIndex:"), i)
+				return true
+			}
+		}
+		return false
+	}
+	if !invoke(t.menu) {
+		return ErrTrayItemUnavailable
+	}
 	return nil
 }
 func clearMenuTargets(menu objc.ID) {
@@ -245,6 +335,7 @@ func (t *macTray) close() {
 	t.closed = true
 	delete(trayTargets, t.target)
 	if t.menu != 0 {
+		t.menu.Send(sel("setDelegate:"), objc.ID(0))
 		t.menu.Send(sel("cancelTracking"))
 		clearMenuTargets(t.menu)
 	}

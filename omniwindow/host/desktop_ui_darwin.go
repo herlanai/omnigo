@@ -5,6 +5,7 @@ package host
 import (
 	"context"
 	"fmt"
+
 	"github.com/ebitengine/purego/objc"
 	ui "github.com/herlanai/omnigo/omniui/baseui"
 	"github.com/herlanai/omnigo/omniwindow"
@@ -46,23 +47,65 @@ var desktopMenu, desktopDock objc.ID
 var menuActions = map[uintptr]func(){}
 var menuSerial uintptr
 
+type openTarget struct {
+	value string
+	file  bool
+}
+
+// Preserve native event boundaries. The batch has independent storage so
+// retaining or editing it cannot change the individual deliveries.
+func (c DesktopCallbacks) dispatchOpen(targets []openTarget) {
+	if c.OpenFiles != nil {
+		var paths []string
+		for _, t := range targets {
+			if t.file {
+				paths = append(paths, t.value)
+			}
+		}
+		if len(paths) != 0 {
+			guard(func() { c.OpenFiles(paths) })
+		}
+	}
+	for _, t := range targets {
+		handler := c.OpenURL
+		if t.file {
+			handler = c.OpenFile
+		}
+		if handler != nil {
+			guard(func() { handler(t.value) })
+		}
+	}
+}
+
 // AppKit sends both Finder documents and custom links through openURLs when
 // the delegate implements it. Keep decoded paths separate from encoded URLs.
 func openApplicationURLs(_ objc.ID, _ objc.SEL, _ objc.ID, urls objc.ID) {
-	for i, n := uintptr(0), uintptr(urls.Send(sel("count"))); i < n; i++ {
+	n := uintptr(urls.Send(sel("count")))
+	targets := make([]openTarget, 0, n)
+	for i := uintptr(0); i < n; i++ {
 		guard(func() {
 			u := urls.Send(sel("objectAtIndex:"), i)
-			handler, key := desktopCallbacks.OpenURL, "absoluteString"
-			if u.Send(sel("isFileURL")) != 0 {
-				handler, key = desktopCallbacks.OpenFile, "path"
+			file := u.Send(sel("isFileURL")) != 0
+			key := "absoluteString"
+			if file {
+				key = "path"
 			}
-			if handler != nil {
-				if value := u.Send(sel(key)); value != 0 {
-					handler(objc.Send[string](value, sel("UTF8String")))
-				}
+			if value := u.Send(sel(key)); value != 0 {
+				targets = append(targets, openTarget{value: objc.Send[string](value, sel("UTF8String")), file: file})
 			}
 		})
 	}
+	desktopCallbacks.dispatchOpen(targets)
+}
+
+func openApplicationFile(_ objc.ID, _ objc.SEL, _ objc.ID, path objc.ID) bool {
+	if path == 0 || (desktopCallbacks.OpenFile == nil && desktopCallbacks.OpenFiles == nil) {
+		return false
+	}
+	guard(func() {
+		desktopCallbacks.dispatchOpen([]openTarget{{value: objc.Send[string](path, sel("UTF8String")), file: true}})
+	})
+	return true
 }
 
 func ConfigureDesktop(c DesktopCallbacks) error {
@@ -83,13 +126,7 @@ func ConfigureDesktop(c DesktopCallbacks) error {
 		}},
 		{Cmd: sel("applicationDockMenu:"), Fn: func(objc.ID, objc.SEL, objc.ID) objc.ID { return desktopDock }},
 		{Cmd: sel("application:openURLs:"), Fn: openApplicationURLs},
-		{Cmd: sel("application:openFile:"), Fn: func(_ objc.ID, _ objc.SEL, _ objc.ID, path objc.ID) bool {
-			if desktopCallbacks.OpenFile == nil {
-				return false
-			}
-			guard(func() { desktopCallbacks.OpenFile(objc.Send[string](path, sel("UTF8String"))) })
-			return true
-		}},
+		{Cmd: sel("application:openFile:"), Fn: openApplicationFile},
 		{Cmd: sel("applicationShouldTerminate:"), Fn: func(objc.ID, objc.SEL, objc.ID) uint64 { guard(requestQuit); return 0 }},
 		{Cmd: sel("quit:"), Fn: func(objc.ID, objc.SEL, objc.ID) { guard(requestQuit) }},
 	})

@@ -21,6 +21,7 @@ import (
 type Painter struct {
 	surface        *Surface
 	batch          *paintBatch
+	textScratch    *cpuText
 	image          *image.RGBA
 	clip           Rect
 	decorationClip Rect
@@ -30,6 +31,20 @@ type Painter struct {
 	scale          float64
 	focused        bool
 	pointerBlocked bool
+}
+
+// One clipped image header and one uniform per CPU frame. A nested render
+// gets its own scratch and no caller-owned pixel buffer survives the frame.
+type cpuText struct {
+	dst image.RGBA
+	src image.Uniform
+	ink color.NRGBA
+}
+
+func (t *cpuText) source(c color.NRGBA) *image.Uniform {
+	t.ink = c
+	t.src.C = &t.ink
+	return &t.src
 }
 
 // Clip returns the current logical drawing bounds for virtualized custom painting.
@@ -178,6 +193,9 @@ func (p *Painter) Fill(r Rect, c color.NRGBA, radius float64) {
 		p.shape(r, corners(radius), 0, c)
 		return
 	}
+	if radius == 0 && c.A == 255 && p.fillOpaqueRect(r, c) {
+		return
+	}
 	skip := p.interior(r, radius)
 	skip.fill = c
 	p.rasterSpans(r, func(x, y float64) float64 { return roundedDistance(r, radius, x, y) }, func(float64, float64) color.NRGBA { return c }, skip)
@@ -269,11 +287,19 @@ func (p *Painter) CenteredText(bounds Rect, text string, c color.NRGBA) {
 }
 
 func (p *Painter) Text(x, y float64, text string, c color.NRGBA) {
+	if text == "" {
+		return
+	}
 	scale := p.scale
 	if scale == 0 {
 		scale = 1
 	}
-	clip := image.Rect(int(math.Ceil(p.clip.X*scale)), int(math.Ceil(p.clip.Y*scale)), int(math.Floor((p.clip.X+p.clip.W)*scale)), int(math.Floor((p.clip.Y+p.clip.H)*scale))).Intersect(p.image.Bounds())
+	// Don't canonicalize inverted edges. A fractional clip may contain
+	// no whole pixels, in which case swapping the edges would leak ink.
+	clip := image.Rectangle{
+		Min: image.Pt(int(math.Ceil(p.clip.X*scale)), int(math.Ceil(p.clip.Y*scale))),
+		Max: image.Pt(int(math.Floor((p.clip.X+p.clip.W)*scale)), int(math.Floor((p.clip.Y+p.clip.H)*scale))),
+	}.Intersect(p.image.Bounds())
 	if clip.Empty() {
 		return
 	}
@@ -282,7 +308,16 @@ func (p *Painter) Text(x, y float64, text string, c color.NRGBA) {
 		p.glyphs(dot, clip, text, c)
 		return
 	}
-	d := font.Drawer{Dst: p.image.SubImage(clip).(*image.RGBA), Src: image.NewUniform(c), Face: p.face, Dot: dot}
+	t := p.textScratch
+	if t == nil {
+		t = &cpuText{}
+	}
+	t.dst = image.RGBA{Pix: p.image.Pix[p.image.PixOffset(clip.Min.X, clip.Min.Y):], Stride: p.image.Stride, Rect: clip}
+	if c.A == 255 {
+		t.drawOpaque(p.face, dot, text, c)
+		return
+	}
+	d := font.Drawer{Dst: &t.dst, Src: t.source(c), Face: p.face, Dot: dot}
 	d.DrawString(text)
 }
 
@@ -348,6 +383,7 @@ func (s *Surface) renderScaled(scale float64, suppliedFace font.Face, img *image
 		}
 	}
 	var batch *paintBatch
+	var textScratch *cpuText
 	var prior richPaintRun
 	// Decide before painting so a high-DPI resize never repeats Canvas callbacks.
 	renderer := s.renderer
@@ -383,7 +419,8 @@ func (s *Surface) renderScaled(scale float64, suppliedFace font.Face, img *image
 		}()
 		batch.frame.Background = color.RGBAModel.Convert(s.theme.Background).(color.RGBA)
 	} else {
-		draw.Draw(img, img.Bounds(), image.NewUniform(s.theme.Background), image.Point{}, draw.Src)
+		textScratch = &cpuText{}
+		draw.Draw(img, img.Bounds(), textScratch.source(s.theme.Background), image.Point{}, draw.Src)
 	}
 	// Each Painter is borrowed only until its drawing callback returns.
 	var p Painter
@@ -404,6 +441,7 @@ func (s *Surface) renderScaled(scale float64, suppliedFace font.Face, img *image
 				return nil, err
 			}
 			active = nil
+			textScratch = &cpuText{}
 		}
 		if batch != nil && !batch.barrierSeen {
 			if batch.rich.end == i && i > 0 {
@@ -460,7 +498,7 @@ func (s *Surface) renderScaled(scale float64, suppliedFace font.Face, img *image
 				entryFace = s.rasterFace(key, scale)
 			}
 		}
-		p = Painter{surface: s, batch: active, image: img, clip: entry.clip, face: entryFace, now: s.now, theme: s.theme, scale: scale, focused: !s.inactive && s.focus == entry.element.id, pointerBlocked: entry.disabled || entry.element.readOnly || !s.inScope(entry)}
+		p = Painter{surface: s, batch: active, textScratch: textScratch, image: img, clip: entry.clip, face: entryFace, now: s.now, theme: s.theme, scale: scale, focused: !s.inactive && s.focus == entry.element.id, pointerBlocked: entry.disabled || entry.element.readOnly || !s.inScope(entry)}
 		target := s
 		if metrics := s.elementFace(entry.element); metrics != s.face {
 			if styled == nil {
@@ -641,15 +679,20 @@ func (s *Surface) drawElement(p *Painter, item entry) {
 			frame(bg)
 		}
 	case ScrollKind:
-		if e.autoHideScrollbars && !e.keepScrollbars && s.scrollDrag != e.id && !s.within(s.hover, e.id) {
+		hidden := e.autoHideScrollbars && !e.keepScrollbars && s.scrollDrag != e.id && !s.within(s.hover, e.id)
+		if hidden && (e.scrollDecor == nil || len(e.scrollDecor.marks) == 0) {
 			break
 		}
 		for _, horizontal := range []bool{false, true} {
-			if horizontal && !e.horizontal {
+			if horizontal && (!e.horizontal || hidden) {
 				continue
 			}
 			track, thumb := s.scrollbar(item, horizontal)
 			if thumb.W == 0 || thumb.H == 0 {
+				continue
+			}
+			if hidden {
+				paintScrollMarks(p, track, e.scrollDecor.marks, item.disabled)
 				continue
 			}
 			p.Fill(track, t.Muted, 3)
@@ -661,6 +704,9 @@ func (s *Surface) drawElement(p *Painter, item entry) {
 				c = blend(c, t.Background, .5)
 			}
 			p.Fill(thumb, c, 3)
+			if !horizontal && e.scrollDecor != nil {
+				paintScrollMarks(p, track, e.scrollDecor.marks, item.disabled)
+			}
 		}
 	case TextKind:
 		if e.role == "alert" {

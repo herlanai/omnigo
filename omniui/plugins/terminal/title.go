@@ -10,9 +10,15 @@ import (
 func (s *Screen) Title() string { return s.title }
 
 func (s *Screen) finishString() {
-	if s.mode == 'o' && !s.oscDiscard {
+	if s.mode == 'o' {
 		code, title, found := strings.Cut(string(s.osc), ";")
-		if found && (code == "0" || code == "2") && utf8.ValidString(title) && strings.IndexFunc(title, unicode.IsControl) < 0 {
+		if code == "8" && found {
+			s.activeLink = nil
+			if _, target, ok := strings.Cut(title, ";"); ok && !s.oscDiscard && webTarget(target) {
+				s.activeLink = &target
+			}
+		}
+		if !s.oscDiscard && found && (code == "0" || code == "2") && utf8.ValidString(title) && strings.IndexFunc(title, unicode.IsControl) < 0 {
 			s.title = title
 		}
 	}

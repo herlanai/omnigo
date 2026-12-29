@@ -37,15 +37,20 @@ Add any of the three optional fields below to the existing `bundle` object in
   "urlSchemes": ["example-notes"],
   "fileAssociations": [
     { "ext": ["note", "notebook"], "name": "Notes Document", "role": "Editor" },
-    { "ext": ["md"], "name": "Markdown", "mimeType": "text/markdown", "role": "Viewer" }
+    { "ext": ["md"], "name": "Markdown", "mimeType": "text/markdown", "role": "Viewer", "platforms": ["darwin", "linux"] }
   ],
   "resources": ["assets/templates", "defaults.json"]
 }
 ```
 
 Use a scheme without the colon and extensions without the leading dot. Schemes
-and extensions are case insensitive and must be unique. Each association needs
-at least one extension. The macOS role defaults to `Editor`. Set it to `Viewer`
+and extensions are case insensitive and must be unique on each target. Each
+association needs at least one extension. Omitting `platforms` or setting an
+empty list includes it on all three desktop targets. Otherwise specify any
+subset of `darwin`, `windows` and `linux` without repetitions. Two associations
+can share an extension if their target sets are disjoint. Packaging validates
+every declaration before filtering for the target.
+The macOS role defaults to `Editor`. Set it to `Viewer`
 for read-only formats. Registration makes the application a candidate to open
 these targets. The operating system and the user determine the default handler.
 
@@ -59,7 +64,7 @@ rejects reserved device names, trailing spaces or dots, and `$` in paths.
 
 | Package | Path of a bundled file | How the app receives an open request |
 | --- | --- | --- |
-| macOS | `Contents/Resources/assets/templates/basic.md` | `omnigo.Options.OnOpenFile` receives a decoded path. `OnOpenURL` receives the encoded non-file URL. Both run on the UI goroutine for Go and Web main windows. |
+| macOS | `Contents/Resources/assets/templates/basic.md` | `OnOpenFiles` receives the decoded paths from one native event. Then `OnOpenFile` and `OnOpenURL` receive individual paths and encoded non-file URLs in event order. |
 | Windows | `$INSTDIR\resources\assets\templates\basic.md` | The per-user install registers Open With candidates and protocol capabilities. An existing protocol handler is preserved. The selected target arrives as a process argument. |
 | Linux | `/usr/share/<lowercase-id>/resources/assets/templates/basic.md` | The desktop entry passes files with `%F` or URLs with `%U` when schemes are present. A missing MIME type defaults to `application/x-<lowercase-id>-<first-extension>`. |
 
@@ -69,6 +74,18 @@ before performing actions. On macOS keep callbacks short and move file I/O to
 a worker. On Windows and Linux inspect initial arguments and handle later
 launches through `SingleInstanceOptions.OnLaunch` if using a single instance.
 Test a cold launch and a second request while the packaged app is running.
+
+On macOS these callbacks run on the UI goroutine for Go and Web main windows.
+Use either the batch callback or the per-file callback to open documents.
+Registering both delivers each file through both callbacks. The batch slice
+is application-owned. A URL-only event has no file batch. The system may
+deliver a group of requests as separate events.
+
+For a native desktop application that only needs a Go main window,
+`"goOnly": true` at the top level of `omnigo.json` removes the Web host from
+the root API. The Go desktop template sets it automatically. Disable it before
+adding root Web APIs. The separate `"strip": true` setting omits debug symbols. See
+[build profiles](../internal/appbuild/README.md) for the trade-offs.
 
 ## macOS
 

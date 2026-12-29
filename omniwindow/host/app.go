@@ -84,8 +84,8 @@ type ContentWindowOptions struct {
 	Title         string
 	Width, Height int
 	View          func() *ui.Element
-	// RetainOnBindingChange lets pending BindText, BindDisabled and BindValue
-	// changes refresh the mounted tree without calling View or AfterMount.
+	// RetainOnBindingChange lets pending bindings, including width and height,
+	// refresh the mounted tree without calling View or AfterMount.
 	// Use WindowServices.Invalidate when the same action also changes structure
 	// or unbound properties. Frames without pending bindings rebuild as usual.
 	RetainOnBindingChange bool
@@ -161,10 +161,11 @@ type Options struct {
 	Window         omniwindow.WindowOptions
 	Icon           []byte
 	CreateWindow   WindowFactory
-	InitialWindow  string              // Required without a Web UI shell URL.
-	OnReady        func(*Controller)   // UI callback; start workers here, never wait on Controller methods.
-	OnOpenFile     func(path string)   // macOS file open events, on the UI goroutine.
-	OnOpenURL      func(rawURL string) // macOS non-file URL events, on the UI goroutine.
+	InitialWindow  string               // Required without a Web UI shell URL.
+	OnReady        func(*Controller)    // UI callback; start workers here, never wait on Controller methods.
+	OnOpenFiles    func(paths []string) // macOS batch before individual file and URL callbacks.
+	OnOpenFile     func(path string)    // macOS file open events, on the UI goroutine.
+	OnOpenURL      func(rawURL string)  // macOS non-file URL events, on the UI goroutine.
 	OnQuit         func()
 }
 

@@ -3,12 +3,13 @@ package terminal
 import (
 	"errors"
 	"fmt"
-	"golang.org/x/text/width"
 	"image/color"
 	"math"
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"golang.org/x/text/width"
 )
 
 // Cell stores a terminal grapheme at its leading column. Continuation marks
@@ -22,8 +23,13 @@ type Cell struct {
 	Bold, Inverse            bool
 	Italic, Underline        bool
 	SoftWrapped, WrapPadding bool
+	Concealed                bool // SGR 8. Raw text is still accessible to the application.
+	link                     *string
 }
 type Screen struct {
+	activeLink    *string
+	viewText      string
+	sharedCells   bool
 	title         string
 	osc           []byte
 	oscDiscard    bool
@@ -72,17 +78,31 @@ func (s *Screen) Cells() []Cell            { return append([]Cell(nil), s.cells.
 func (s *Screen) History() [][]Cell {
 	out := make([][]Cell, len(s.history))
 	for i, row := range s.history {
-		out[i] = append([]Cell(nil), row...)
+		out[i] = make([]Cell, s.columns)
+		n := copy(out[i], row)
+		for j := n; j < s.columns; j++ {
+			out[i][j].Rune = ' '
+		}
 	}
 	return out
 }
-func (s *Screen) Text() string {
+
+// Text returns the raw screen, including concealed text.
+func (s *Screen) Text() string { return s.text(false) }
+
+// VisibleText masks concealed graphemes with spaces of equal cell width.
+func (s *Screen) VisibleText() string { return s.text(true) }
+
+func (s *Screen) text(visible bool) string {
 	var b strings.Builder
+	b.Grow(len(s.cells) + s.rows - 1)
 	for y := 0; y < s.rows; y++ {
 		for x := 0; x < s.columns; x++ {
 			cell := s.cells[y*s.columns+x]
-			if !cell.Continuation {
-				b.WriteString(cell.Text())
+			if visible && cell.Concealed {
+				b.WriteByte(' ')
+			} else if !cell.Continuation {
+				cell.writeTo(&b)
 			}
 		}
 		if y+1 < s.rows {
@@ -91,6 +111,16 @@ func (s *Screen) Text() string {
 	}
 	return b.String()
 }
+
+func (c Cell) writeTo(b *strings.Builder) {
+	if c.Rune == 0 {
+		b.WriteByte(' ')
+	} else {
+		b.WriteRune(c.Rune)
+	}
+	b.WriteString(c.Combining)
+}
+
 func (s *Screen) Resize(columns, rows int) error {
 	if columns == s.columns && rows == s.rows {
 		return nil
@@ -116,6 +146,7 @@ func (s *Screen) Resize(columns, rows int) error {
 		s.cells, s.x, s.y, s.wrap = s.reflowMain(s.cells, s.x, s.y, s.wrap, columns, rows)
 	}
 	s.columns, s.rows = columns, rows
+	s.sharedCells, s.viewText = false, ""
 	s.scrollTop, s.scrollBottom = 0, rows-1
 	return nil
 }
@@ -138,14 +169,22 @@ func (s *Screen) scrollRegion(top, bottom, n int, up bool) {
 	}
 	if up && top == 0 && bottom == s.rows-1 && !s.alternateActive && s.HistoryLimit > 0 {
 		limit := min(s.HistoryLimit, 10000, max(1, 262144/s.columns))
+		s.historyView = nil
 		for y := 0; y < n; y++ {
-			s.historyView = nil
-			s.history = append(s.history, append([]Cell(nil), s.cells[y*s.columns:(y+1)*s.columns]...))
+			// Only untouched, unstyled trailing cells are implicit. Keep
+			// typed spaces, styles and soft-wrap boundaries verbatim.
+			row := s.cells[y*s.columns : (y+1)*s.columns]
+			for len(row) > 0 && row[len(row)-1] == (Cell{Rune: ' '}) {
+				row = row[:len(row)-1]
+			}
+			s.history = append(s.history, append([]Cell(nil), row...))
 		}
 		if len(s.history) > limit {
-			s.historyView = nil
-			copy(s.history, s.history[len(s.history)-limit:])
-			s.history = s.history[:limit]
+			// Slide over expired rows without moving the whole scrollback
+			// on each newline. Old Views own independent row references.
+			drop := len(s.history) - limit
+			clear(s.history[:drop])
+			s.history = s.history[drop:]
 		}
 	}
 	start, end := top*s.columns, (bottom+1)*s.columns
@@ -252,11 +291,13 @@ func (s *Screen) put(r rune) {
 		s.erase(i + 1)
 	}
 	v := s.style
+	v.link = s.activeLink
 	v.Rune = r
 	v.Width = size
 	s.cells[i] = v
 	if size == 2 {
 		tail := s.style
+		tail.link = s.activeLink
 		tail.Continuation = true
 		s.cells[i+1] = tail
 	}
@@ -273,6 +314,10 @@ func (s *Screen) put(r rune) {
 func (s *Screen) Feed(data []byte) error {
 	if len(data) > 4<<20 {
 		return errors.New("terminal: input chunk too large")
+	}
+	if s.sharedCells && len(data) != 0 {
+		s.cells = s.Cells()
+		s.sharedCells, s.viewText = false, ""
 	}
 	if len(s.pending) > 0 {
 		data = append(append([]byte(nil), s.pending...), data...)
@@ -312,7 +357,7 @@ func (s *Screen) Feed(data []byte) error {
 			switch b {
 			case '[':
 				s.mode = 'c'
-				s.sequence = nil
+				s.sequence = s.sequence[:0]
 			case ']':
 				s.mode = 'o'
 				s.osc, s.oscDiscard = s.osc[:0], false
@@ -327,6 +372,7 @@ func (s *Screen) Feed(data []byte) error {
 				s.wrap = false
 			case 'c':
 				s.style = Cell{}
+				s.activeLink = nil
 				s.alternate = nil
 				s.alternateActive = false
 				s.clear()
@@ -355,7 +401,7 @@ func (s *Screen) Feed(data []byte) error {
 			if b >= 0x40 && b <= 0x7e {
 				s.control(b)
 				s.mode = 0
-				s.sequence = nil
+				s.sequence = s.sequence[:0]
 			} else if len(s.sequence) < 256 {
 				s.sequence = append(s.sequence, b)
 			} else {
@@ -658,6 +704,10 @@ func (s *Screen) sgr(values []int) {
 			s.style.Inverse = true
 		case n == 27:
 			s.style.Inverse = false
+		case n == 8:
+			s.style.Concealed = true
+		case n == 28:
+			s.style.Concealed = false
 		case n == 39:
 			s.style.Foreground = color.NRGBA{}
 		case n == 49:

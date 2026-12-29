@@ -69,3 +69,47 @@ func TestCompletionStaleUnicodeUndoAndDisabled(t *testing.T) {
 		t.Fatal("readonly edit")
 	}
 }
+
+func TestCompletionItemRangesAreAtomic(t *testing.T) {
+	const original = "e\u0301\r\n你.Pr!"
+	doc := NewTextBuffer(original)
+	doc.Select(8, 8)
+	state := &CompletionState{}
+	if !state.Begin(doc, 6, 8) {
+		t.Fatal("begin")
+	}
+	before := doc.Snapshot()
+	count := 0
+	doc.OnChange = func(string) { count++ }
+	for _, r := range []CodeSelection{{-1, 3}, {1, 2}, {3, 5}, {0, 10}} {
+		if state.Apply(doc, CompletionItem{InsertText: "ignored", Range: &r}) {
+			t.Fatal("bad range", r)
+		}
+	}
+	doc.Limit = 10
+	item := CompletionItem{Range: &CodeSelection{9, 6}, InsertText: "Print()"}
+	if state.Apply(doc, item) || state.Apply(doc, CompletionItem{InsertText: "\xff"}) || count != 0 || doc.Undo() || !before.Same(doc.Snapshot()) {
+		t.Fatal("rejected completion changed text or history")
+	}
+	doc.Limit = 0
+	doc.SetComposition("字")
+	if state.Apply(doc, item) || !before.Same(doc.Snapshot()) {
+		t.Fatal("completion during composition")
+	}
+	doc.CancelComposition()
+	if !state.Apply(doc, item) || doc.String() != "e\u0301\r\n你.Print()" || count != 1 {
+		t.Fatal(doc.String(), count)
+	}
+	if a, c := doc.Selection(); a != 13 || c != 13 {
+		t.Fatal("caret", a, c)
+	}
+	if state.Apply(doc, item) || !doc.Undo() || doc.String() != original {
+		t.Fatal("undo")
+	}
+	if a, c := doc.Selection(); a != 8 || c != 8 {
+		t.Fatal("original selection", a, c)
+	}
+	if !state.Begin(doc, 6, 8) || !state.Apply(doc, CompletionItem{Range: &CodeSelection{0, 0}, InsertText: "//"}) || doc.String() != "//"+original {
+		t.Fatal("insert at zero")
+	}
+}

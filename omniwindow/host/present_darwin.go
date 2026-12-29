@@ -26,8 +26,51 @@ var windowFlag = sync.OnceValue(func() func(objc.ID, objc.SEL) bool {
 })
 
 func (w *window) visibleForPaint() bool {
+	// isVisible is true for ordered windows even while the display is asleep
+	// or the session is locked. In that state display links can be suspended
+	// and a fallback timer would otherwise paint continuously.
+	const occlusionStateVisible = 1 << 1 // NSWindowOcclusionStateVisible
 	send := windowFlag()
-	return send(w.native, sel("isVisible")) && !send(w.native, sel("isMiniaturized"))
+	return send(w.native, sel("isVisible")) && !send(w.native, sel("isMiniaturized")) &&
+		w.native.Send(sel("occlusionState"))&occlusionStateVisible != 0
+}
+
+func (w *window) suspendFrames() {
+	w.framesSuspended = true
+	w.frameDeadline = time.Time{}
+	w.cadence = frameCadence{}
+	if w.timer != nil {
+		w.timer.Stop()
+	}
+	w.stopDisplayLink()
+}
+
+// A window can change occlusion during a paint or before the initial
+// activation completes. Recheck on the UI queue, after those changes settle.
+func (w *window) frameVisibilityChanged(h *Controller, repaint func(*window)) {
+	if !w.visibleForPaint() {
+		w.suspendFrames()
+		return
+	}
+	if !w.framesSuspended || w.resumeQueued {
+		return
+	}
+	w.resumeQueued = true
+	h.control(func() {
+		w.resumeQueued = false
+		if windows[w.view] == w && w.framesSuspended && w.visibleForPaint() && w.resumeFrames() {
+			repaint(w)
+		}
+	})
+}
+
+func (w *window) resumeFrames() bool {
+	if !w.framesSuspended {
+		return false
+	}
+	w.framesSuspended = false
+	_, scheduled := w.surface.NextWakeup()
+	return scheduled || w.pendingMount
 }
 
 // Leave AppKit in charge of the NSImageView's backing layer and native child

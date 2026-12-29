@@ -38,6 +38,7 @@ func installerTestProject(t *testing.T, target string) (string, Config) {
 			{Ext: []string{"abc", "abcd"}, Name: `Messages "A" & <B>`},
 			{Ext: []string{"txt"}, MimeType: "text/plain"},
 			{Ext: []string{"text"}, MimeType: "text/plain"},
+			{Ext: []string{"maconly"}, Platforms: []string{"darwin"}},
 		},
 		Resources: []string{"assets"},
 	}}
@@ -121,6 +122,7 @@ func TestNSISDesktopIntegration(t *testing.T) {
 	if err := b.validateDeclarations(dir, c.Output); err != nil {
 		t.Fatal(err)
 	}
+	b = b.forPlatform(c.GOOS)
 	if err := b.collectResources(t.Context(), dir); err != nil {
 		t.Fatal(err)
 	}
@@ -133,7 +135,7 @@ func TestNSISDesktopIntegration(t *testing.T) {
 			t.Errorf("missing script instruction %q", want)
 		}
 	}
-	for _, bad := range []string{`RMDir /r`, `WriteRegStr HKCU "Software\Classes\.abc"`, `DeleteRegKey HKCU "Software\Classes`, `UserChoice`, dir} {
+	for _, bad := range []string{`RMDir /r`, `WriteRegStr HKCU "Software\Classes\.abc"`, `DeleteRegKey HKCU "Software\Classes`, `UserChoice`, "maconly", dir} {
 		if strings.Contains(script, bad) {
 			t.Errorf("unwanted script instruction %q", bad)
 		}

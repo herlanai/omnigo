@@ -57,7 +57,7 @@ func TestDesktopProjectsPublicBuild(t *testing.T) {
 			if err := json.Unmarshal(data, &c); err != nil {
 				t.Fatal(err)
 			}
-			if c.WebView != (kind == "webview") {
+			if c.WebView != (kind == "webview") || c.GoOnly != (kind == "go") || c.Strip {
 				t.Fatal("wrong host selection", kind)
 			}
 			expected, err := os.ReadFile(filepath.Join(framework, "LICENSE"))

@@ -1,12 +1,13 @@
 package baseui
 
 import (
+	"image/color"
+	"sync"
+
 	"golang.org/x/image/font"
 	"golang.org/x/image/font/gofont/gomonobolditalic"
 	"golang.org/x/image/font/gofont/gomonoitalic"
 	"golang.org/x/image/font/opentype"
-	"image/color"
-	"sync"
 )
 
 // StyledText paints text at a baseline without retaining a font or Painter.
@@ -83,6 +84,12 @@ func terminalFontFace(family string, bold, italic bool, size float64) font.Face 
 	return richFace(richStyle(TextSpan{Monospace: true, Bold: bold, Italic: italic}), size)
 }
 
+type terminalFaceKey struct {
+	family       string
+	size         float64
+	bold, italic bool
+}
+
 // WithMonospaceFont shares one resolved face across a terminal style run. The
 // callback may draw separately positioned/clipped cells; it must not retain q.
 func (p *Painter) WithMonospaceFont(family string, bold, italic bool, size float64, draw func(q *Painter)) {
@@ -93,8 +100,26 @@ func (p *Painter) WithMonospaceFont(family string, bold, italic bool, size float
 	if scale == 0 {
 		scale = 1
 	}
-	face := terminalFontFace(family, bold, italic, size*scale)
-	defer face.Close()
+	// A surface owns its faces and their bounded raster caches. Leave room
+	// for four styles at two scales. Never evict a face while an outer,
+	// possibly nested painting callback is using it.
+	key := terminalFaceKey{family, size * scale, bold, italic}
+	s := p.surface
+	var face font.Face
+	if s != nil {
+		face = s.terminalFaces[key]
+	}
+	if face == nil {
+		face = terminalFontFace(family, bold, italic, key.size)
+		if s == nil || s.closed || len(s.terminalFaces) >= 8 {
+			defer face.Close()
+		} else {
+			if s.terminalFaces == nil {
+				s.terminalFaces = make(map[terminalFaceKey]font.Face)
+			}
+			s.terminalFaces[key] = face
+		}
+	}
 	q := *p
 	q.face = face
 	draw(&q)

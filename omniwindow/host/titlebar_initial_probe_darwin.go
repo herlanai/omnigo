@@ -45,6 +45,20 @@ func CheckInitialWindowButtons() error {
 				if e := check(child, "child before repaint"); e != nil {
 					return e
 				}
+				// Simulate the titlebar restoring its own coordinates *after*
+				// canvas layout. A native update must correct this even when
+				// neither the surface nor the window dimensions change.
+				for i := range 3 {
+					button := child.native.Send(sel("standardWindowButton:"), uint64(i))
+					button.Send(sel("setFrameOrigin:"), point{X: 9 + float64(i)*20, Y: 6})
+				}
+				child.native.Send(sel("update"))
+				if e := check(child, "child after native update"); e != nil {
+					return e
+				}
+				if e := check(w, "parent after child update"); e != nil {
+					return e
+				}
 				child.native.Send(sel("setContentSize:"), size{W: 800, H: 500})
 				if e := check(child, "child resize"); e != nil {
 					return e

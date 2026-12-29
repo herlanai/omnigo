@@ -428,8 +428,15 @@ func inputTextInset(e *Element) float64 {
 	if e.inputInset != nil {
 		return *e.inputInset
 	}
-	if e.codeConfig != nil && e.codeConfig.Appearance != nil && e.codeConfig.Appearance.GutterWidth > 0 {
-		return e.codeConfig.Appearance.GutterWidth
+	if e.codeConfig != nil {
+		width := 52.0
+		if a := e.codeConfig.Appearance; a != nil && a.GutterWidth > 0 {
+			width = a.GutterWidth
+		}
+		if e.codeConfig.Gutter != nil {
+			width += lineGutterWidth
+		}
+		return width
 	}
 	if e.codeRows != nil {
 		return 52

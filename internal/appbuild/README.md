@@ -21,6 +21,13 @@ embedded by the application before compilation.
 
 Desktop WebView templates set `"webview": true`. The builder passes the corresponding `omnigo_webview2` or `omnigo_webkitgtk` tag on Windows or Linux. Go control applications leave the option unset.
 
+Two independent top-level options are available for desktop builds.
+
+- `"goOnly": true` passes `-tags omnigo_goonly`. Use a Go main window and the Go toolchain profile. This excludes the root Web main window, assets, generated TypeScript, HTTP handlers, events and streams. Code using those APIs will fail to compile. The native lifecycle, services, single-instance control, open callbacks and Go registrations remain available. Four optional Inter faces are expanded on first use. An application can still bring in HTTP through its own dependencies. The builder rejects a combination with `webview` or a `web` or `studio` toolchain before executing preparation commands.
+- `"strip": true` passes `-ldflags "-s -w"`. Leave it off when retaining symbols and DWARF information for debugging.
+
+Omitted settings are false. New `omni init --template go` projects set `goOnly` to true and retain debugging information. Existing projects are unchanged. These options affect desktop compilation in `omni build`, `omni dev` and `omni package`. Use the same build tag when running tests for an application that opts in.
+
 Go compilation always uses CGO_ENABLED=0 and trimpath. The executable is staged
 next to its destination, checked for a nonempty regular file, then published by
 rename. Compiler failure or cancellation preserves the previous executable and

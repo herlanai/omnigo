@@ -288,7 +288,10 @@ func Connect(ctx context.Context, conn io.ReadWriteCloser, rootURI string) (*Cli
 			"general":   map[string]any{"positionEncodings": []string{"utf-16"}},
 			"workspace": map[string]any{"workspaceEdit": map[string]any{"documentChanges": true}},
 			"textDocument": map[string]any{
-				"completion":         map[string]any{"completionItem": map[string]bool{"snippetSupport": false}},
+				"completion": map[string]any{
+					"completionItem": map[string]bool{"snippetSupport": false, "insertReplaceSupport": true},
+					"completionList": map[string][]string{"itemDefaults": {"editRange", "insertTextFormat"}},
+				},
 				"publishDiagnostics": map[string]bool{"versionSupport": true},
 			},
 		},
