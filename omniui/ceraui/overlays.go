@@ -1,6 +1,7 @@
 package ceraui
 
 import (
+	"image"
 	"strconv"
 	"strings"
 
@@ -20,15 +21,13 @@ func (t Theme) Dialog(id, title string, open bool, close func(), children ...*ui
 	return t.popupSurface(ui.Modal(id, title, open, close, body...).Backdrop(rgba(0x00000077)).BackdropFilter(blurBackdrop).Padding(24).Gap(18).Width(420))
 }
 
-// Three sliding box filters approximate the reference's four-DIP Gaussian.
-// Oversized viewports keep the dimmer without exceeding the snapshot budget.
+// Three sliding boxes approximate a four-DIP Gaussian. Scale the kernel in
+// sample space as well as the image so large windows keep the same softness.
 func blurBackdrop(p *ui.Painter, r ui.Rect) {
-	if pixels := p.Snapshot(r); pixels != nil {
-		for _, radius := range [...]int{3, 3, 4} {
-			pixels = optics.Blur(pixels, radius)
-		}
-		p.Image(r, pixels, 0)
-	}
+	p.FilterBackdrop(r, func(pixels *image.NRGBA, step int) *image.NRGBA {
+		radius := 4 / step
+		return optics.BlurPasses(pixels, radius-1, radius-1, radius)
+	})
 }
 
 func (t Theme) popupSurface(e *ui.Element) *ui.Element {

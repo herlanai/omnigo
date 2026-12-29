@@ -55,6 +55,8 @@ func settingsView(theme c.Theme, save func(string)) func() *ui.Element {
 
 ## 对接应用
 
+- `DataTable` 固定表头，默认总高度最多 220 个逻辑像素。自定义视口请设置 `DataTableState.MaxHeight`（包括表头，高于 46 且不超过 16384），直接覆盖元素的 `Height` 不会改变预加载范围。表格按 39 像素行高创建可见行，并在上下各预加载两行。请在每次 `View` 中复用同一个 `DataTableState`。手动使用 Surface 时，滚动、排序或数据更新后要重新构建表格并调用 `Mount`。行 ID 中的数字代表当前显示顺序，离开预加载范围的行不在挂载树中。
+- 表格排序只维护行索引，保留原数据顺序。默认 `Revision == 0` 时，每次构建会核对当前排序列的值，支持直接修改行数据。大表可将 `Revision` 初始设为 1，在替换、增删、修改或重排行时递增，避免滚动时逐行核对。切换列、方向、区域语言或数值排序模式会自动重建索引。
 - 上传面板通过 `UploadOptions.OnBrowse` 请求选择文件。应用将元数据传给 `UploadState.Select`，并在 `OnUpload` 中负责传输。后台任务监听 `UploadRequest.Context`，通过 UI 线程更新 `Progress` 和 `Finish`。释放时调用 `Clear` 取消进行中的请求。
 - 画廊的[上传示例](../../examples/ceraui-gallery/studio.go)只模拟选择和进度，不访问磁盘文件或上传到网络。窗口失焦时暂停刷新，重新激活后按经过的时间更新。应用中的真实上传任务可独立于窗口帧时钟运行。
 - 媒体控件提供播放状态、进度、音量、倍速等操作。应用提供解码后的 `VideoOptions.FrameAt` 和全屏回调，或将 `MediaState.StereoPCM` 返回的回调交给音频输出设备。画廊使用生成的视频帧与静音示例，详见[数据与媒体示例](../../examples/ceraui-gallery/data.go)。

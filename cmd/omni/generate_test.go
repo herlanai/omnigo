@@ -1,10 +1,15 @@
 package main
 
 import (
+	"bytes"
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
+	"time"
+
+	"github.com/herlanai/omnigo/internal/scaffold"
 )
 
 func TestGenerateCommand(t *testing.T) {
@@ -42,5 +47,53 @@ func TestGenerateDoesNotAcceptStaleFile(t *testing.T) {
 	data, _ := os.ReadFile(path)
 	if string(data) != "old" {
 		t.Fatal("old file changed")
+	}
+}
+
+func TestGenerateBrowserProject(t *testing.T) {
+	framework, err := filepath.Abs("../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	project := filepath.Join(t.TempDir(), "browser")
+	if err := scaffold.Create(project, "example.com/browser", framework); err != nil {
+		t.Fatal(err)
+	}
+	// Run the real host in its own module with only Go on PATH and no built SPA.
+	t.Chdir(project)
+	t.Setenv("GOWORK", "off")
+	t.Setenv("CGO_ENABLED", "0")
+	t.Setenv("GOPROXY", "off")
+	t.Setenv("PATH", filepath.Join(runtime.GOROOT(), "bin"))
+	const out = "ui/src/lib/generated.ts"
+	seed, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(out); err != nil {
+		t.Fatal(err)
+	}
+	run := func() {
+		t.Helper()
+		var output bytes.Buffer
+		if err := generate([]string{"-package", "./app", "-out", out}, &output); err != nil {
+			t.Fatalf("generate: %v\n%s", err, output.String())
+		}
+	}
+	run()
+	got, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(seed, got) || !bytes.Contains(got, []byte(`"app.greet"`)) {
+		t.Fatalf("browser contract out of sync\nseed:\n%s\ngenerated:\n%s", seed, got)
+	}
+	stamp := time.Unix(1_000_000_000, 0)
+	if err := os.Chtimes(out, stamp, stamp); err != nil {
+		t.Fatal(err)
+	}
+	run()
+	if info, err := os.Stat(out); err != nil || !info.ModTime().Equal(stamp) {
+		t.Fatalf("identical contract rewritten or missing: %v", err)
 	}
 }

@@ -3,6 +3,7 @@ package ceraui
 import (
 	"cmp"
 	"fmt"
+	"math"
 	"net/url"
 	"slices"
 	"strconv"
@@ -340,53 +341,129 @@ type DataTableState struct {
 	Locale       string
 	OnSortChange func(DataSort)
 	Scroll       ui.ScrollState
+
+	// MaxHeight includes the fixed header and determines the visible row
+	// range. Set this instead of overriding the returned element's height.
+	// The default is 220 logical pixels.
+	MaxHeight float64
+
+	// Revision optionally identifies the current data. When nonzero, change
+	// it whenever rows change or move. Zero checks sort keys on every build.
+	Revision uint64
+	order    *dataTableOrder
+}
+
+// Keep indices, not rows, so unsorted cells always read current data and
+// replacing a dataset does not keep the previous maps alive.
+type dataTableOrder struct {
+	sort     DataSort
+	locale   string
+	numeric  bool
+	revision uint64
+	index    []int
+	keys     []string
+}
+
+func (o *dataTableOrder) matches(state *DataTableState, col DataColumn, rows []map[string]string) bool {
+	if o == nil || o.sort != state.Sort || o.locale != state.Locale || o.numeric != col.Numeric ||
+		o.revision != state.Revision || len(o.index) != len(rows) {
+		return false
+	}
+	for i, key := range o.keys {
+		if rows[i][col.Key] != key {
+			return false
+		}
+	}
+	return true
+}
+
+func (state *DataTableState) rowOrder(columns []DataColumn, rows []map[string]string) []int {
+	if state.Sort.Key != "" && len(rows) > 1 {
+		for _, col := range columns {
+			if col.Key == state.Sort.Key && !col.NoSort {
+				if !state.order.matches(state, col, rows) {
+					state.order = state.sortRows(col, rows)
+				}
+				return state.order.index
+			}
+		}
+	}
+	state.order = nil
+	return nil
+}
+
+func (state *DataTableState) sortRows(col DataColumn, rows []map[string]string) *dataTableOrder {
+	order := &dataTableOrder{
+		sort: state.Sort, locale: state.Locale, numeric: col.Numeric, revision: state.Revision,
+		index: make([]int, len(rows)),
+	}
+	keys := make([]string, len(rows))
+	type number struct {
+		value float64
+		valid bool
+	}
+	var numbers []number
+	if col.Numeric {
+		numbers = make([]number, len(rows))
+	}
+	for i, row := range rows {
+		order.index[i], keys[i] = i, row[col.Key]
+		if col.Numeric {
+			n, err := strconv.ParseFloat(keys[i], 64)
+			numbers[i] = number{n, err == nil}
+		}
+	}
+	var compare *collate.Collator
+	slices.SortStableFunc(order.index, func(a, b int) int {
+		if order.sort.Descending {
+			a, b = b, a
+		}
+		if col.Numeric {
+			x, y := numbers[a], numbers[b]
+			switch {
+			case x.valid && y.valid:
+				return cmp.Compare(x.value, y.value)
+			case x.valid:
+				return -1
+			case y.valid:
+				return 1
+			}
+		}
+		if compare == nil {
+			compare = collate.New(language.Make(order.locale), collate.Numeric, collate.Loose)
+		}
+		return compare.CompareString(keys[a], keys[b])
+	})
+	if state.Revision == 0 {
+		order.keys = keys
+	}
+	return order
 }
 
 // DataTable takes strings keyed by DataColumn.Key. Numeric columns sort by
 // parsed number, with nonnumbers after numbers in ascending order. Other
 // columns use locale-aware, case-insensitive natural ordering. Sorting never
-// reorders the caller's source.
+// reorders the caller's source. Rebuild with the same state on scroll to
+// populate the new viewport.
 func (t Theme) DataTable(id, caption string, state *DataTableState, columns []DataColumn, source []map[string]string) *ui.Element {
 	if state == nil {
 		panic("ceraui: missing data table state")
 	}
-	rows := slices.Clone(source)
+	const (
+		headerHeight = 46.
+		rowHeight    = 39.
+		overscan     = 2
+	)
+	index := state.rowOrder(columns, source)
 	order := state.Sort
-	for _, col := range columns {
-		if col.Key != order.Key || col.NoSort || order.Key == "" {
-			continue
-		}
-		compare := collate.New(language.Make(state.Locale), collate.Numeric, collate.Loose)
-		slices.SortStableFunc(rows, func(a, b map[string]string) int {
-			x, y := a[col.Key], b[col.Key]
-			if order.Descending {
-				x, y = y, x
-			}
-			if col.Numeric {
-				u, ux := strconv.ParseFloat(x, 64)
-				v, vy := strconv.ParseFloat(y, 64)
-				switch {
-				case ux == nil && vy == nil:
-					return cmp.Compare(u, v)
-				case ux == nil:
-					return -1
-				case vy == nil:
-					return 1
-				}
-			}
-			return compare.CompareString(x, y)
-		})
-		break
-	}
 	pal := t.Palette()
 	cells := func(row int, items map[string]string) *ui.Element {
-		prefix := fmt.Sprintf("%s/row/%d", id, row)
-		height := 39.
-		if row < 0 {
-			prefix = id + "/head"
-			height = 46
+		prefix, height := id+"/head", headerHeight
+		if row >= 0 {
+			prefix = id + "/row/" + strconv.Itoa(row)
+			height = rowHeight
 		}
-		var cells []*ui.Element
+		cells := make([]*ui.Element, 0, len(columns))
 		for i, col := range columns {
 			key := prefix + "/" + strconv.Itoa(i)
 			name := items[col.Key]
@@ -414,7 +491,8 @@ func (t Theme) DataTable(id, caption string, state *DataTableState, columns []Da
 					}
 				}).Width(12).Height(16))
 			}
-			layout := ui.BoxLayout{PaddingSet: true, PaddingLeft: 13, PaddingRight: 13, AlignItems: ui.BoxCenter}
+			// Keep column edges aligned as different rows enter the viewport.
+			layout := ui.BoxLayout{PaddingSet: true, PaddingLeft: 13, PaddingRight: 13, AlignItems: ui.BoxCenter, FlexBasisZero: true}
 			if col.AlignEnd {
 				layout.Justify = ui.BoxEnd
 			}
@@ -448,9 +526,34 @@ func (t Theme) DataTable(id, caption string, state *DataTableState, columns []Da
 			}
 		})
 	}
-	all := []*ui.Element{cells(-1, nil)}
-	for i, row := range rows {
-		all = append(all, cells(i, row))
+	body := rowHeight * float64(len(source))
+	height := state.MaxHeight
+	if !(height > headerHeight && height <= 16384) {
+		height = 220
 	}
-	return ui.ScrollArea(id, &state.Scroll, all...).Gap(0).Height(min(220, 46+39*float64(len(rows)))).OverlayScrollbars(true).AutoHideScrollbars(true).Role("table").Label(caption)
+	viewport := min(height-headerHeight, body)
+	// Clamp before choosing rows, since ScrollArea applies its own clamp
+	// only during layout, after a dataset may already have shrunk.
+	y := min(state.Scroll.Y, body-viewport)
+	if y < 0 || math.IsNaN(y) {
+		y = 0
+	}
+	first := max(0, int(y/rowHeight)-overscan)
+	end := min(len(source), int(math.Ceil((y+viewport)/rowHeight))+overscan)
+	all := make([]*ui.Element, 0, end-first+3)
+	all = append(all, cells(-1, nil).StickyTop())
+	if first > 0 {
+		all = append(all, ui.Column(id+"/before").Height(float64(first)*rowHeight))
+	}
+	for i := first; i < end; i++ {
+		row := i
+		if index != nil {
+			row = index[i]
+		}
+		all = append(all, cells(i, source[row]))
+	}
+	if end < len(source) {
+		all = append(all, ui.Column(id+"/after").Height(float64(len(source)-end)*rowHeight))
+	}
+	return ui.ScrollArea(id, &state.Scroll, all...).Gap(0).Height(headerHeight + viewport).OverlayScrollbars(true).AutoHideScrollbars(true).Role("table").Label(caption)
 }

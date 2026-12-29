@@ -53,6 +53,7 @@ func openShell(app objc.ID, options omniwindow.WindowOptions, quit func(), host 
 			}
 		}},
 		{Cmd: sel("quit:"), Fn: func(objc.ID, objc.SEL, objc.ID) { quit() }},
+		{Cmd: sel("application:openURLs:"), Fn: openApplicationURLs},
 		{Cmd: sel("applicationShouldTerminate:"), Fn: func(objc.ID, objc.SEL, objc.ID) uint64 { quit(); return 0 }},
 		{Cmd: sel("webView:decidePolicyForNavigationAction:decisionHandler:"), Fn: func(_ objc.ID, _ objc.SEL, _ objc.ID, action objc.ID, decision unsafe.Pointer) {
 			policy := uint64(0)

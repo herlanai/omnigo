@@ -9,10 +9,15 @@ import (
 	xdraw "golang.org/x/image/draw"
 )
 
+const (
+	snapshotSide = 4096
+	snapshotArea = 4194304
+)
+
 // Snapshot copies already painted pixels into a logical-resolution image.
 // It is bounded and independent of this transient Painter's lifetime.
 func (p *Painter) Snapshot(r Rect) *image.NRGBA {
-	if !finite(r.X) || !finite(r.Y) || !finite(r.W) || !finite(r.H) || r.W <= 0 || r.H <= 0 || r.W > 4096 || r.H > 4096 || r.W*r.H > 4194304 {
+	if !finite(r.X) || !finite(r.Y) || !finite(r.W) || !finite(r.H) || r.W <= 0 || r.H <= 0 || r.W > snapshotSide || r.H > snapshotSide || r.W*r.H > snapshotArea {
 		return nil
 	}
 	if p.batch != nil {
@@ -39,6 +44,121 @@ func (p *Painter) Snapshot(r Rect) *image.NRGBA {
 		}
 	}
 	return out
+}
+
+// FilterBackdrop filters already painted pixels within the current clip.
+// The callback receives a private image and its sampling step in DIP (1, 2
+// or 4). It may modify the image and must return an image of the same size,
+// or nil to skip the effect. Large areas use a bounded reduced image.
+func (p *Painter) FilterBackdrop(r Rect, filter func(*image.NRGBA, int) *image.NRGBA) {
+	if filter == nil || !finite(r.X) || !finite(r.Y) || !finite(r.W) || !finite(r.H) || r.W <= 0 || r.H <= 0 {
+		return
+	}
+	r = intersect(r, p.clip)
+	if r.W <= 0 || r.H <= 0 {
+		return
+	}
+	step := 1
+	w, h := int(math.Ceil(r.W)), int(math.Ceil(r.H))
+	for w > snapshotSide || h > snapshotSide || w*h > snapshotArea {
+		step *= 2
+		w, h = (w+1)/2, (h+1)/2
+	}
+	if step == 1 {
+		if out := filter(p.Snapshot(r), 1); out != nil && out.Rect.Dx() == w && out.Rect.Dy() == h {
+			p.Image(r, out, 0)
+		}
+		return
+	}
+	area := p.wholePixels(r)
+	if area.Empty() {
+		return
+	}
+	if p.batch != nil {
+		p.batch.barrier()
+		p.batch.snapshots++
+	}
+	// Scale directly between the framebuffer and the reduced image, so
+	// neither the filter nor interpolation needs a full-size scratch image.
+	out := filter(reduceBackdrop(p.image, area, w, h), step)
+	if out == nil || out.Rect.Dx() != w || out.Rect.Dy() != h {
+		return
+	}
+	if out.Opaque() {
+		if area.Size() == out.Rect.Size().Mul(2) {
+			expandBackdrop2x(p.image, area, out)
+			return
+		}
+		opaque := &image.RGBA{Pix: out.Pix, Stride: out.Stride, Rect: out.Rect}
+		xdraw.ApproxBiLinear.Scale(p.image, area, opaque, opaque.Rect, xdraw.Src, nil)
+		return
+	}
+	xdraw.ApproxBiLinear.Scale(p.image, area, out, out.Rect, xdraw.Over, nil)
+}
+
+// At 2x, the two samples flanking each texel centre have weights 1/4
+// and 3/4. Interpolate four opaque channels in parallel in 16-bit lanes,
+// rounding only after both axes. Clamp the outer half-texels to the edge.
+func expandBackdrop2x(dst *image.RGBA, area image.Rectangle, src *image.NRGBA) {
+	unpack := func(p []byte) uint64 {
+		v := binary.LittleEndian.Uint32(p)
+		return uint64(v&0x00ff00ff) | uint64(v&0xff00ff00)<<24
+	}
+	store := func(p []byte, v uint64) {
+		v = (v + 0x0008000800080008) >> 4
+		binary.LittleEndian.PutUint32(p, uint32(v)&0x00ff00ff|uint32(v>>24)&0xff00ff00)
+	}
+	w, h := src.Rect.Dx(), src.Rect.Dy()
+	for y := range h * 2 {
+		near := y / 2
+		far := max(0, min(h-1, near+2*(y%2)-1))
+		a, b := src.Pix[near*src.Stride:], src.Pix[far*src.Stride:]
+		row := dst.Pix[dst.PixOffset(area.Min.X, area.Min.Y+y):][:w*8]
+		prev := 3*unpack(a) + unpack(b)
+		store(row, 4*prev)
+		for x := 1; x < w; x++ {
+			next := 3*unpack(a[x*4:]) + unpack(b[x*4:])
+			store(row[x*8-4:], 3*prev+next)
+			store(row[x*8:], prev+3*next)
+			prev = next
+		}
+		store(row[w*8-4:], 4*prev)
+	}
+}
+
+// Area-average in premultiplied space before unpremultiplying each block.
+// Include every covered pixel even at high DPI or with odd-sized edges.
+func reduceBackdrop(src *image.RGBA, area image.Rectangle, w, h int) *image.NRGBA {
+	dst := image.NewNRGBA(image.Rect(0, 0, w, h))
+	for y := 0; y < h; y++ {
+		y0 := area.Min.Y + min(area.Dy()-1, (y*area.Dy()+h/2)/h)
+		y1 := max(y0+1, area.Min.Y+((y+1)*area.Dy()+h/2)/h)
+		row := dst.Pix[y*dst.Stride:][:w*4]
+		for x := 0; x < w; x++ {
+			x0 := area.Min.X + min(area.Dx()-1, (x*area.Dx()+w/2)/w)
+			x1 := max(x0+1, area.Min.X+((x+1)*area.Dx()+w/2)/w)
+			var r, g, b, a int
+			for sy := y0; sy < y1; sy++ {
+				samples := src.Pix[src.PixOffset(x0, sy):][:(x1-x0)*4]
+				for len(samples) >= 4 {
+					r += int(samples[0])
+					g += int(samples[1])
+					b += int(samples[2])
+					a += int(samples[3])
+					samples = samples[4:]
+				}
+			}
+			if a != 0 {
+				n := (x1 - x0) * (y1 - y0)
+				pixel := row[x*4:][:4]
+				pixel[0] = uint8((255*r + a/2) / a)
+				pixel[1] = uint8((255*g + a/2) / a)
+				pixel[2] = uint8((255*b + a/2) / a)
+				pixel[3] = uint8((a + n/2) / n)
+			}
+		}
+	}
+	return dst
 }
 
 // Image paints an application-owned bitmap with clipping and rounded edges.

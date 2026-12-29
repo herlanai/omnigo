@@ -14,14 +14,18 @@ import (
 )
 
 type BundleConfig struct {
-	Name           string   `json:"name"`
-	ID             string   `json:"id"`
-	Version        string   `json:"version"`
-	Icon           string   `json:"icon"`
-	Licenses       []string `json:"licenses"`
-	Destination    string   `json:"destination"`
-	LinuxIcon      string   `json:"linuxIcon,omitempty"`
-	WebView2Loader string   `json:"webView2Loader,omitempty"`
+	Name             string            `json:"name"`
+	ID               string            `json:"id"`
+	Version          string            `json:"version"`
+	Icon             string            `json:"icon"`
+	Licenses         []string          `json:"licenses"`
+	Destination      string            `json:"destination"`
+	LinuxIcon        string            `json:"linuxIcon,omitempty"`
+	WebView2Loader   string            `json:"webView2Loader,omitempty"`
+	URLSchemes       []string          `json:"urlSchemes,omitempty"`
+	FileAssociations []FileAssociation `json:"fileAssociations,omitempty"`
+	Resources        []string          `json:"resources,omitempty"`
+	resourceFiles    []bundleResource
 }
 
 func plistString(s string) string {
@@ -99,12 +103,19 @@ func packageApplicationMac(ctx context.Context, dir, stage, release, binary stri
 			return err
 		}
 	}
-	plist := `<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"><plist version="1.0"><dict>`
-	for _, pair := range [][2]string{{"CFBundleName", b.Name}, {"CFBundleDisplayName", b.Name}, {"CFBundleIdentifier", b.ID}, {"CFBundleShortVersionString", b.Version}, {"CFBundleVersion", b.Version}, {"CFBundleExecutable", "app"}, {"CFBundleIconFile", "AppIcon.icns"}, {"CFBundlePackageType", "APPL"}} {
-		plist += "<key>" + pair[0] + "</key><string>" + plistString(pair[1]) + "</string>"
+	for _, resource := range b.resourceFiles {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		dst := filepath.Join(contents, "Resources", filepath.FromSlash(resource.name))
+		if err := os.MkdirAll(filepath.Dir(dst), 0755); err != nil {
+			return err
+		}
+		if err := copyRegular(resource.source, dst, 0644); err != nil {
+			return err
+		}
 	}
-	plist += `<key>NSHighResolutionCapable</key><true/></dict></plist>`
-	if err = os.WriteFile(filepath.Join(contents, "Info.plist"), []byte(plist), 0644); err != nil {
+	if err = os.WriteFile(filepath.Join(contents, "Info.plist"), []byte(bundlePlist(b)), 0644); err != nil {
 		return err
 	}
 	run := func(args ...string) error { return Execute(ctx, dir, args, os.Environ(), output) }
@@ -170,4 +181,52 @@ func signMacArtifact(run func(...string) error, opts PackageOptions, path, archi
 		return err
 	}
 	return run("codesign", "--verify", "--strict", path)
+}
+
+func bundlePlist(b *BundleConfig) string {
+	var p bytes.Buffer
+	p.WriteString(`<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"><plist version="1.0"><dict>`)
+	field := func(key, value string) {
+		fmt.Fprintf(&p, "<key>%s</key><string>%s</string>", key, plistString(value))
+	}
+	list := func(key string, values []string) {
+		fmt.Fprintf(&p, "<key>%s</key><array>", key)
+		for _, v := range values {
+			fmt.Fprintf(&p, "<string>%s</string>", plistString(v))
+		}
+		p.WriteString("</array>")
+	}
+	field("CFBundleName", b.Name)
+	field("CFBundleDisplayName", b.Name)
+	field("CFBundleIdentifier", b.ID)
+	field("CFBundleShortVersionString", b.Version)
+	field("CFBundleVersion", b.Version)
+	field("CFBundleExecutable", "app")
+	field("CFBundleIconFile", "AppIcon.icns")
+	field("CFBundlePackageType", "APPL")
+	p.WriteString("<key>NSHighResolutionCapable</key><true/>")
+	if len(b.URLSchemes) != 0 {
+		p.WriteString("<key>CFBundleURLTypes</key><array><dict>")
+		field("CFBundleURLName", b.ID)
+		field("CFBundleTypeRole", "Editor")
+		list("CFBundleURLSchemes", b.URLSchemes)
+		p.WriteString("</dict></array>")
+	}
+	if len(b.FileAssociations) != 0 {
+		p.WriteString("<key>CFBundleDocumentTypes</key><array>")
+		for _, a := range b.FileAssociations {
+			p.WriteString("<dict>")
+			field("CFBundleTypeName", a.Name)
+			field("CFBundleTypeRole", a.Role)
+			field("LSHandlerRank", "Alternate")
+			list("CFBundleTypeExtensions", a.Ext)
+			if a.MimeType != "" {
+				list("CFBundleTypeMIMETypes", []string{a.MimeType})
+			}
+			p.WriteString("</dict>")
+		}
+		p.WriteString("</array>")
+	}
+	p.WriteString("</dict></plist>")
+	return p.String()
 }

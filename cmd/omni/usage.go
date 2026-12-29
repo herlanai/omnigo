@@ -19,7 +19,7 @@ Commands:
   dev        Rebuild and restart a local application on source changes
   package    Create macOS app/DMG, Windows NSIS installer or Linux Debian package
   build      Build an application executable from omnigo.json
-  generate   Generate unary RPC TypeScript contracts from an application
+  generate   Generate TypeScript contracts for RPCs, events and streams
   init       Create a Go desktop, WebView desktop or browser application
   doctor     Inspect development tools and platform capabilities
   keygen     Generate an Ed25519 update-signing key pair
@@ -32,6 +32,7 @@ Examples:
   omni init --template go --framework /path/to/omnigo ./my-app
   omni init --template go --framework-version v0.1.17 ./pinned-app
   omni help init
+  omni generate -package ./app -out ui/src/lib/generated.ts
   omni doctor --check --json
   omni i18n check --json ./my-app
 

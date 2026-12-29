@@ -697,6 +697,18 @@ func runNative(ctx context.Context, options Options) error {
 		}
 		return nil
 	}
+	if options.OnOpenFile != nil || options.OnOpenURL != nil {
+		callbacks := desktopCallbacks
+		callbacks.OpenFile, callbacks.OpenURL = options.OnOpenFile, options.OnOpenURL
+		callbacks.Quit = options.OnQuit
+		if err := ConfigureDesktop(callbacks); err != nil {
+			return err
+		}
+		defer func() {
+			app.Send(sel("setDelegate:"), objc.ID(0))
+			desktopCallbacks = DesktopCallbacks{}
+		}()
+	}
 	if options.Window.URL != "" {
 		closeShell, err := openShell(app, options.Window, options.OnQuit, h)
 		if err != nil {

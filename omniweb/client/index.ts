@@ -16,9 +16,8 @@ export class OmniWebError extends Error {
   }
 }
 
-// Native WebView adapters can implement the same boundary once available.
 export interface Transport {
-  exchange(request: Request | Request[], signal: AbortSignal): Promise<unknown>;
+  exchange(request: Request | Request[], signal: AbortSignal, timeoutMs?: number): Promise<unknown>;
 }
 
 export class HTTPTransport implements Transport {
@@ -38,13 +37,15 @@ export class HTTPTransport implements Transport {
     }
   }
 
-  async exchange(request: Request | Request[], signal: AbortSignal): Promise<unknown> {
+  async exchange(request: Request | Request[], signal: AbortSignal, timeoutMs?: number): Promise<unknown> {
     const body = JSON.stringify(request);
     if (new TextEncoder().encode(body).byteLength > 1024 * 1024) {
       throw new OmniWebError("too_large", "Request exceeds 1 MiB");
     }
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    if (timeoutMs !== undefined) headers["X-OmniWeb-Timeout-Ms"] = String(Math.ceil(timeoutMs));
     const response = await this.fetcher(`${this.base}/${Array.isArray(request) ? "batch" : "call"}`, {
-      method: "POST", headers: { "Content-Type": "application/json" },
+      method: "POST", headers,
       credentials: "same-origin", redirect: "error", body, signal,
     });
     if (!response.ok) {
@@ -121,7 +122,7 @@ export class OmniWebClient<API extends Contract<API>> {
     this.pending++;
     const id = String(++this.nextID);
     try {
-      const value = await this.transport.exchange({ v: protocolVersion, id, method, params }, controller.signal);
+      const value = await this.transport.exchange({ v: protocolVersion, id, method, params }, controller.signal, timeout);
       const response = validateResponse(value, id);
       if (response.error) throw new OmniWebError(response.error.code, response.error.message);
       // Contract typing is compile-time only. Applications may validate service

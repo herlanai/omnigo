@@ -72,22 +72,35 @@ Add an explicit watch list and run `omni dev -config omnigo.json`:
 }
 ```
 
-The config itself is always watched. Source contents are streamed through a
-32 KiB buffer and hashed every 300 ms; scanning cooperates with cancellation;
-additions/deletions and same-size edits trigger rebuild. Hidden directories and
-node_modules are skipped. Do not include generated output paths, build/release
+The config itself is always watched. Every 300 ms the dev loop checks file
+identity, size and modification time, plus change time on macOS and Linux.
+It hashes new or changed files through a 32 KiB buffer. A metadata-only change
+with identical content skips the build. Adding, removing or replacing files
+is detected even when a replacement has the original size and timestamp.
+Prefer atomic saves. An in-place edit that preserves every checked metadata
+field can go undetected. The scan skips nested hidden directories and
+node_modules. Do not include generated output paths, build/release
 directories or the whole repository in the watch list. Rebuild runs the configured
 before commands, so type generation can be added as an argument array, e.g.
 `["omni", "generate", "-package", "./cmd/app", "-out", "ui/services.ts"]`.
 Exclude that generated file from watch roots. Generation runs trusted project code.
 
-A failed build leaves the old running application alive. On macOS and Linux a successful build stops
+To measure an idle scan, run
+`CGO_ENABLED=0 go test ./internal/appbuild -run '^$' -bench '^BenchmarkDevWatchIdle$' -benchmem -benchtime=400ms -count=5`.
+The benchmark warms the cache with 256 files of 64 KiB each. The `read-B/op`
+metric counts file contents read per scan. Metadata queries still run on each
+tick. The benchmark excludes compilation and application startup.
+
+A configuration or build error leaves the running application alive. If a new
+watch list fails its first build, edits to either the old or new sources trigger
+a retry. After a successful build the binary, arguments and watch list all come
+from the same configuration. Edits during a build are picked up on the next
+scan. On macOS and Linux a successful build stops
 its process group (TERM, then KILL after at most two seconds), waits for exit and
 starts the new binary. SIGINT performs the same cleanup. Natural child exit ends
-the dev session and nonzero exits are reported. Watch paths and application args
-are read at session start; restart dev after changing those settings. Build fields
-are re-read on every build. This is rebuild/restart, not Vite HMR or browser-state
-preservation. Detached child sessions and preparation-command descendants are not
+the dev session and nonzero exits are reported. Frontend edits run the configured
+preparation commands and restart the process. Use the separate Vite development
+server for HMR. Detached child sessions and preparation-command descendants are not
 managed by this process-group implementation. On Windows, dev runs a private
 copy and stops its Job Object on restart or shutdown. Dev requires a host-native
 target. Build may still cross-compile.

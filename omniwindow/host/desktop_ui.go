@@ -10,6 +10,7 @@ type NativeMenuItem struct {
 }
 type DesktopCallbacks struct {
 	OpenFile func(string)
+	OpenURL  func(string)
 	CanQuit  func() bool
 	Quit     func()
 }

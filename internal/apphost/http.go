@@ -39,7 +39,10 @@ func ServeWindow(ctx context.Context, native func(context.Context, host.Options)
 	}
 	defer listener.Close()
 	origin := "http://" + listener.Addr().String()
-	bridge, err := omniweb.NewHTTP(web.Router, omniweb.HTTPOptions{Streams: web.Streams, Events: web.Events, Host: listener.Addr().String(), Origins: []string{origin}, Grants: web.Permissions})
+	bridge, err := omniweb.NewHTTP(web.Router, omniweb.HTTPOptions{
+		Streams: web.Streams, Events: web.Events, Host: listener.Addr().String(),
+		Origins: []string{origin}, Grants: web.Permissions, MaxCallDuration: 10 * time.Minute,
+	})
 	if err != nil {
 		return err
 	}

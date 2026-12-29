@@ -42,7 +42,12 @@ type Options struct {
 	Name string
 	// OnReady runs once on the UI goroutine after native host readiness.
 	OnReady func(*Application)
-	Streams *omniweb.Streams
+	// OnOpenFile and OnOpenURL receive macOS open events on the UI goroutine,
+	// including launches from Finder. Validate inputs before using them.
+	// Windows and Linux installers pass open targets as process arguments.
+	OnOpenFile func(path string)
+	OnOpenURL  func(rawURL string)
+	Streams    *omniweb.Streams
 	// Events is application-owned; active HTTP subscriptions end on shutdown.
 	Events         *omniweb.Events
 	SingleInstance *SingleInstanceOptions

@@ -63,6 +63,8 @@ image, err := surface.Render()
 
 自定义 `WithSurfacePainter` 可配合 `AnimateSurface(true)` 读取按压弹簧的 `Pressure`、指针的横坐标 `PointerX` 和横排当前选项的移动矩形 `Indicator`。开关和复选标记的 `Selection` 与内置绘制共用过渡进度。所有几何值使用 DIP。通过 `SurfaceTransition(key)` 可在状态键变化时重新启动 `Arrival`。复合控件可使用 `HoverWithin` 和 `PressWithin` 统一绘制。自定义动画使用 `ObserveFrame` 接收窗口时钟和暂停标记，并以无副作用的 `AnimateWhile` 决定是否继续请求动画帧。滚轮回调 `OnWheel` 返回 false 后，事件可继续交给外层滚动区。若控件将完全覆盖自身内部，可在绘制表面前调用 `Painter.RaisedShadow`，投影会受祖先视口剪裁。
 
+在模态窗口的 `BackdropFilter` 回调中可用 `Painter.FilterBackdrop(r, filter)`。它对裁剪后的区域采样，给 `filter` 传入独立的 `*image.NRGBA` 和每个样本的逻辑像素跨度（1、2 或 4）。回调可以原地处理并返回同尺寸图片，返回 `nil` 跳过绘制。任一边超过 4096 或超过 4,194,304 个样本时使用降采样，回绘时进行双线性插值。低分辨率结果适用于背景模糊，细线和文字会损失细节。直接调用 `Painter.Snapshot` 仍保留原有尺寸和面积限制。
+
 InputGroup 共用外框及 focus-within，内部输入不重复绘制边框，并保留错误和文本域高度。`Separator(id, true)` 提供竖向分隔线；`Button(...).Variant(Link)` 提供透明链接样式和悬停下划线，保留按钮交互与禁用语义。此次全目录复查记录见 [审计](../../docs/compatibility/controls/README.md)。
 
 `theme/tokens.json` 仅保存设计数据，由 Go 读取：14 DIP 正文、36 DIP 基础控件高度、16 DIP 基础圆角（按钮/单行输入为胶囊，文本域为 12 DIP）、4 DIP 间距单位，以及参照 golet Forma 的中性明暗语义颜色。错误文字使用更深的浅色主题红色以维持对比度。控件共用边框、焦点、禁用、选中、危险和表单错误表现。没有逐组件独立 CSS。

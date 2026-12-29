@@ -8,6 +8,8 @@ import (
 	"mime"
 	"net/http"
 	"net/url"
+	"strconv"
+	"time"
 
 	"github.com/herlanai/omnigo/internal/runtime/rpc"
 )
@@ -24,6 +26,10 @@ type HTTPOptions struct {
 	MaxRequestBytes  int64
 	MaxResponseBytes int
 	MaxBatch         int
+	// MaxCallDuration bounds the entire validated unary or batch request.
+	// A positive duration gives calls their own socket write deadline and
+	// lets clients shorten the handler budget. Zero keeps the host policy.
+	MaxCallDuration time.Duration
 }
 
 type HTTP struct {
@@ -34,6 +40,9 @@ type HTTP struct {
 }
 
 func NewHTTP(router *Router, o HTTPOptions) (*HTTP, error) {
+	if o.MaxCallDuration < 0 {
+		return nil, errors.New("omniweb: negative call duration")
+	}
 	if router == nil || o.Host == "" || len(o.Origins) == 0 {
 		return nil, errors.New("omniweb: router, host and origins required")
 	}
@@ -145,15 +154,38 @@ func (h *HTTP) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		seen[request.ID] = true
 	}
+	ctx := r.Context()
+	if limit := h.options.MaxCallDuration; limit > 0 {
+		budget, ok := callBudget(r.Header, limit)
+		if !ok {
+			fail(http.StatusBadRequest, "invalid_timeout")
+			return
+		}
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, budget)
+		defer cancel()
+		deadline, _ := ctx.Deadline()
+		// Server.WriteTimeout starts before dispatch. Give a cooperative
+		// handler time to return a structured deadline error as well.
+		err := http.NewResponseController(w).SetWriteDeadline(deadline.Add(responseWriteBudget))
+		if err != nil && !errors.Is(err, http.ErrNotSupported) {
+			fail(http.StatusInternalServerError, "write_deadline")
+			return
+		}
+	}
 	responses := make([]Response, 0, len(requests))
 	for _, request := range requests {
-		responses = append(responses, execute(r.Context(), h.router, request, h.options.Grants))
+		responses = append(responses, execute(ctx, h.router, request, h.options.Grants))
 	}
 	var value any = responses
 	if !batch {
 		value = responses[0]
 	}
 	encoded, err := json.Marshal(value)
+	if h.options.MaxCallDuration > 0 {
+		// A quick method must not leave a slow reader the whole call budget.
+		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(responseWriteBudget))
+	}
 	if err != nil {
 		fail(http.StatusInternalServerError, "encoding")
 		return
@@ -163,4 +195,21 @@ func (h *HTTP) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_, _ = w.Write(encoded)
+}
+
+const responseWriteBudget = 10 * time.Second
+
+// The SDK timeout covers the entire round trip. Reserve up to a second
+// for encoding and delivery, without ever extending a host-supplied limit.
+func callBudget(header http.Header, limit time.Duration) (time.Duration, bool) {
+	values := header.Values("X-OmniWeb-Timeout-Ms")
+	if len(values) == 0 {
+		return limit, true
+	}
+	ms, err := strconv.ParseUint(values[0], 10, 32)
+	if len(values) != 1 || err != nil || ms == 0 || ms > 600_000 {
+		return 0, false
+	}
+	timeout := time.Duration(ms) * time.Millisecond
+	return min(limit, timeout-min(time.Second, timeout/20)), true
 }

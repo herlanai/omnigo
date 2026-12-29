@@ -2,6 +2,8 @@ package ceraui
 
 import (
 	"errors"
+	"fmt"
+	"image"
 	"image/color"
 	"math"
 	"testing"
@@ -273,26 +275,56 @@ func TestUploadPanelPointerAndCompactGeometry(t *testing.T) {
 	}
 }
 
-func TestDialogFiltersBackdropBeforePanel(t *testing.T) {
+func dialogBackdropScene(t testing.TB, w, h int) *ui.Surface {
+	t.Helper()
 	theme := Theme{}
-	s := controlSurface(t, theme)
+	s, err := ui.NewSurface(w, h, theme.Base())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
 	background := ui.Canvas("behind", "", func(p *ui.Painter, r ui.Rect) {
 		p.Fill(r, color.NRGBA{A: 255}, 0)
 		r.W = 30
 		p.Fill(r, color.NRGBA{R: 255, G: 255, B: 255, A: 255}, 0)
 	}).Width(560).Height(600)
-	showControls(t, s, background, theme.Dialog("dialog", "Dialog", true, func() {}))
+	if err := s.Mount(ui.Column("root", background, theme.Dialog("dialog", "Dialog", true, func() {})).Padding(28).Gap(16)); err != nil {
+		t.Fatal(err)
+	}
 	if err := s.Advance(time.Second); err != nil {
 		t.Fatal(err)
 	}
-	im, err := s.Render()
-	if err != nil {
-		t.Fatal(err)
+	return s
+}
+
+func TestDialogFiltersBackdropBeforePanel(t *testing.T) {
+	for _, size := range []image.Point{{600, 670}, {1280, 720}, {3000, 1500}, {4097, 401}, {8193, 401}} {
+		t.Run(fmt.Sprintf("%dx%d", size.X, size.Y), func(t *testing.T) {
+			im, err := dialogBackdropScene(t, size.X, size.Y).Render()
+			if err != nil {
+				t.Fatal(err)
+			}
+			// The sharp edge at x=58 must become a continuous ramp. Check
+			// the dimmer, edge softness and far side at all sampling steps.
+			left, before, after, right := im.RGBAAt(38, 120).R, im.RGBAAt(57, 120).R, im.RGBAAt(58, 120).R, im.RGBAAt(95, 120).R
+			if left != 136 || before <= after || before > 84 || after < 52 || right != 0 {
+				t.Fatal(left, before, after, right)
+			}
+		})
 	}
-	// The sharp edge at x=58 must become a continuous ramp, with the modal
-	// dimmer still applied to the uniformly white region.
-	left, before, after, right := im.RGBAAt(38, 120).R, im.RGBAAt(57, 120).R, im.RGBAAt(58, 120).R, im.RGBAAt(95, 120).R
-	if !(left < 150 && left > before && before > after && after > right) {
-		t.Fatal(left, before, after, right)
+}
+
+func BenchmarkDialogBackdrop(b *testing.B) {
+	for _, size := range []image.Point{{1280, 720}, {3000, 1500}} {
+		b.Run(fmt.Sprintf("%dx%d", size.X, size.Y), func(b *testing.B) {
+			s := dialogBackdropScene(b, size.X, size.Y)
+			out := image.NewRGBA(image.Rectangle{Max: size})
+			b.ReportAllocs()
+			for b.Loop() {
+				if err := s.RenderScaledInto(out, 1, nil); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
 	}
 }

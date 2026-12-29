@@ -51,3 +51,15 @@ test("HTTP is same-origin, redirects forbidden, response bytes bounded", async (
   await assert.rejects(transport.exchange(request, new AbortController().signal), fault("too_large"));
   assert.throws(() => new HTTPTransport({ base: "https://example.com" }), fault("configuration"));
 });
+
+test("HTTP forwards the call timeout including the default and custom budgets", async () => {
+  const budgets: string[] = [];
+  const client = new OmniWebClient<API>(new HTTPTransport({ fetch: (async (_, init) => {
+    budgets.push(new Headers(init?.headers).get("X-OmniWeb-Timeout-Ms")!);
+    const { id } = JSON.parse(String(init?.body));
+    return Response.json({ v: 1, id, result: "ok" });
+  }) as typeof fetch }));
+  await client.call("demo.echo", { text: "test" });
+  await client.call("demo.echo", { text: "test" }, { timeoutMs: 90_000 });
+  assert.deepEqual(budgets, ["30000", "90000"]);
+});

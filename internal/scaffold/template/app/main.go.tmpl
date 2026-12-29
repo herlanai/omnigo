@@ -26,11 +26,16 @@ func main() {
     if name == "" { name = "OmniWeb" }
     return Reply{Message: "你好，" + name + "。来自 Go 的问候。"}, nil
   }); err != nil { log.Fatal(err) }
+  generated, err := omniweb.GenerateTypeScriptIfRequested(router, nil, nil)
+  if err != nil { log.Fatal(err) }
+  if generated { return }
 
   const address = "127.0.0.1:7331"
   origins := []string{"http://" + address}
   if *dev { origins = append(origins, "http://127.0.0.1:5173") }
-  bridge, err := omniweb.NewHTTP(router, omniweb.HTTPOptions{Host: address, Origins: origins})
+  bridge, err := omniweb.NewHTTP(router, omniweb.HTTPOptions{
+    Host: address, Origins: origins, MaxCallDuration: 10*time.Minute,
+  })
   if err != nil { log.Fatal(err) }
   mux := http.NewServeMux()
   mux.Handle(omniweb.Prefix, bridge)

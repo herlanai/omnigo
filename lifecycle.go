@@ -68,7 +68,10 @@ func (a *Application) run(ctx context.Context, native func(context.Context, host
 		}()
 	}
 	err = a.lifecycle.Run(runCtx, driverFunc(func(ctx context.Context) error {
-		options := host.Options{Icon: a.options.Icon, CreateWindow: a.options.CreateWindow, InitialWindow: a.options.InitialWindow, OnReady: func(h *host.Controller) {
+		options := host.Options{Icon: a.options.Icon, CreateWindow: a.options.CreateWindow, InitialWindow: a.options.InitialWindow,
+			OnOpenFile: a.options.OnOpenFile, OnOpenURL: a.options.OnOpenURL,
+		}
+		options.OnReady = func(h *host.Controller) {
 			a.host.Store(h)
 			a.readyOnce.Do(func() {
 				close(a.ready)
@@ -84,7 +87,7 @@ func (a *Application) run(ctx context.Context, native func(context.Context, host
 			if lease != nil {
 				ready <- h
 			}
-		}}
+		}
 		if a.window == nil {
 			return native(ctx, options)
 		}

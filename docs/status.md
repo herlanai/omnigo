@@ -71,11 +71,11 @@ Android 已接入系统 WebView 和 EditText。两个移动平台的 GL 验收�
 | --- | --- | --- |
 | `omni init --template go`（默认） | Go 内容窗口、独立状态、图标、omnigo.json | macOS 默认 arm64，Windows/Linux 使用本机架构，无需 Node |
 | `omni init --template webview` | 嵌入静态 HTML 的桌面工作区、图标、omnigo.json | Windows/Linux 自动选择 Web 后端标签，另需运行库。示例本地交互，无 RPC，无需 Node |
-| `omni init --template browser` | TanStack/React/TypeScript、标准 SDK、Go HTTP 服务 | Node 24+、npm；浏览器应用，不创建桌面窗口 |
+| `omni init --template browser` | TanStack/React/TypeScript、标准 SDK、Go HTTP 服务 | 前端构建需要 Node 24+ 和 npm。运行 `omni generate -package ./app -out ui/src/lib/generated.ts` 只需 Go |
 | `omni doctor` | 自动读取配置的 toolchain；也可显式选择 go/web/studio | 检查工具/库存在，不启动原生窗口；无配置默认 go |
-| `omni dev` | 重建与进程重启，Windows 使用 Job Object | Windows 11 ARM 虚拟机已验证重建时替换输出，未集成前端 HMR |
+| `omni dev` | 按文件元数据跳过未变内容，成功重建时同步更新启动参数和监视路径 | Windows 使用 Job Object。仍为轮询和进程重启，未集成前端 HMR |
 | `omni build` | CGO_ENABLED=0、准备步骤、暂存后发布可执行文件 | 跨编译不代表目标平台可运行 |
-| `omni package` | macOS .app 和 DMG、Windows NSIS、Linux Debian 包 | [签名和公证](distribution.md) 按需启用。未使用发行凭据实测，CEF 另行打包 |
+| `omni package` | macOS .app 和 DMG、Windows NSIS、Linux Debian 包，支持[文件关联、URL 协议和额外资源](distribution.md#open-documents-url-schemes-and-resources) | macOS 通过 `OnOpenFile` 和 `OnOpenURL` 接收事件，Windows 和 Linux 通过启动参数接收。签名和公证按需启用，CEF 另行打包 |
 | 更新器 | 签名验证、增量补丁、单文件/.app 安装、恢复/回滚、重启确认 | 应用负责更新入口和业务健康检查，见[更新器](../omniui/plugins/updater) |
 
 完整起步流程见 [应用开发](getting-started.md)。本地开发使用 `--framework`，

@@ -161,8 +161,10 @@ type Options struct {
 	Window         omniwindow.WindowOptions
 	Icon           []byte
 	CreateWindow   WindowFactory
-	InitialWindow  string            // Required without a Web UI shell URL.
-	OnReady        func(*Controller) // UI callback; start workers here, never wait on Controller methods.
+	InitialWindow  string              // Required without a Web UI shell URL.
+	OnReady        func(*Controller)   // UI callback; start workers here, never wait on Controller methods.
+	OnOpenFile     func(path string)   // macOS file open events, on the UI goroutine.
+	OnOpenURL      func(rawURL string) // macOS non-file URL events, on the UI goroutine.
 	OnQuit         func()
 }
 

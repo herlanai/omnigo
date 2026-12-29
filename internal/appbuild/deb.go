@@ -5,6 +5,7 @@ import (
 	"compress/gzip"
 	"context"
 	"debug/elf"
+	"encoding/xml"
 	"errors"
 	"fmt"
 	"image/png"
@@ -123,6 +124,54 @@ func writeDeb(ctx context.Context, path, control string, files []debEntry) (resu
 	return member("data.tar.gz", files)
 }
 
+// Register candidates in the desktop and shared MIME databases. Do not edit
+// mimeapps.list (the user's preferred handlers). Low-weight extension globs
+// allow existing system definitions to win for common file types.
+func debAssociations(b *BundleConfig, id string) (arguments, mimeTypes, definitions string) {
+	var types []string
+	for _, scheme := range b.URLSchemes {
+		types = append(types, "x-scheme-handler/"+scheme)
+	}
+	var xmlBody strings.Builder
+	if len(b.FileAssociations) > 0 {
+		xmlBody.WriteString(xml.Header + `<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">` + "\n")
+		extensions := make(map[string][]string)
+		names := make(map[string]string)
+		for _, association := range b.FileAssociations {
+			mime := association.MimeType
+			if mime == "" {
+				mime = "application/x-" + id + "-" + association.Ext[0]
+				names[mime] = association.Name
+			}
+			if _, ok := extensions[mime]; !ok {
+				types = append(types, mime)
+			}
+			extensions[mime] = append(extensions[mime], association.Ext...)
+		}
+		for _, mime := range types[len(b.URLSchemes):] {
+			fmt.Fprintf(&xmlBody, "  <mime-type type=\"%s\">\n", mime)
+			if label, ok := names[mime]; ok {
+				xmlBody.WriteString("    <comment>")
+				_ = xml.EscapeText(&xmlBody, []byte(label))
+				xmlBody.WriteString("</comment>\n")
+			}
+			for _, ext := range extensions[mime] {
+				fmt.Fprintf(&xmlBody, "    <glob pattern=\"*.%s\" weight=\"25\"/>\n", ext)
+			}
+			xmlBody.WriteString("  </mime-type>\n")
+		}
+		xmlBody.WriteString("</mime-info>\n")
+	}
+	if len(types) == 0 {
+		return "", "", ""
+	}
+	arguments = " %F"
+	if len(b.URLSchemes) > 0 {
+		arguments = " %U"
+	}
+	return arguments, "MimeType=" + strings.Join(types, ";") + ";\n", xmlBody.String()
+}
+
 func packageDeb(ctx context.Context, dir, release, binary string, c Config) error {
 	exe, err := elf.Open(binary)
 	if err != nil {
@@ -139,9 +188,20 @@ func packageDeb(ctx context.Context, dir, release, binary string, c Config) erro
 	if c.WebView {
 		deps = "libgtk-4-1, libwebkitgtk-6.0-4"
 	}
-	control := fmt.Sprintf("Package: %s\nVersion: %s\nArchitecture: %s\nMaintainer: %s\nDepends: %s\nDescription: %s\n", id, b.Version, c.GOARCH, id, deps, b.Name)
-	desktop := "[Desktop Entry]\nType=Application\nName=" + b.Name + "\nExec=/usr/bin/" + id + "\nTerminal=false\n"
+	args, types, definitions := debAssociations(b, id)
 	files := []debEntry{{name: "usr/bin/" + id, source: binary, mode: 0755}}
+	if types != "" {
+		deps += ", desktop-file-utils"
+	}
+	if definitions != "" {
+		deps += ", shared-mime-info"
+		files = append(files, debEntry{name: "usr/share/mime/packages/" + id + ".xml", text: definitions, mode: 0644})
+	}
+	control := fmt.Sprintf("Package: %s\nVersion: %s\nArchitecture: %s\nMaintainer: %s\nDepends: %s\nDescription: %s\n", id, b.Version, c.GOARCH, id, deps, b.Name)
+	desktop := "[Desktop Entry]\nType=Application\nName=" + b.Name + "\nExec=/usr/bin/" + id + args + "\nTerminal=false\n" + types
+	for _, resource := range b.resourceFiles {
+		files = append(files, debEntry{name: "usr/share/" + id + "/resources/" + resource.name, source: resource.source, mode: 0644})
+	}
 	if b.LinuxIcon != "" {
 		path := resolve(dir, b.LinuxIcon)
 		icon, err := os.Open(path)

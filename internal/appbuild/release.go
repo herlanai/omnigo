@@ -60,6 +60,9 @@ func packageProject(ctx context.Context, dir string, c Config, opts PackageOptio
 	if !regexp.MustCompile(`^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$`).MatchString(b.ID) || !regexp.MustCompile(`^[0-9]+(\.[0-9]+){0,2}$`).MatchString(b.Version) {
 		return "", errors.New("appbuild: invalid bundle id or numeric version")
 	}
+	if err := b.validateDeclarations(dir, c.Output); err != nil {
+		return "", err
+	}
 	destination := resolve(dir, b.Destination)
 	if _, err := os.Lstat(destination); err == nil {
 		return "", errors.New("appbuild: release destination exists; choose a new destination")
@@ -113,6 +116,9 @@ func packageProject(ctx context.Context, dir string, c Config, opts PackageOptio
 		if err := opts.VerifyBinary(binary); err != nil {
 			return "", fmt.Errorf("appbuild: verify binary: %w", err)
 		}
+	}
+	if err := b.collectResources(ctx, dir); err != nil {
+		return "", fmt.Errorf("appbuild: collect resources: %w", err)
 	}
 	switch c.GOOS {
 	case "darwin":

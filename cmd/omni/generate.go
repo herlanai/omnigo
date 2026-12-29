@@ -57,7 +57,7 @@ func generateWith(args []string, output io.Writer, run func(string, string) erro
 	}
 	data, err := os.ReadFile(generated)
 	if err != nil {
-		return fmt.Errorf("application did not write contracts; call omnigo.Run or app.RunMain: %w", err)
+		return fmt.Errorf("application did not write contracts; call omnigo.Run, app.RunMain or omniweb.GenerateTypeScriptIfRequested: %w", err)
 	}
 	previous, readErr := os.ReadFile(absolute)
 	if readErr != nil && !os.IsNotExist(readErr) {

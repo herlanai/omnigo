@@ -27,6 +27,49 @@ version and license list in omnigo.json. Give every build a fresh
 A successful executable build and any effects of trusted `before` commands
 remain. Avoid concurrent writers to a release directory.
 
+## Open documents, URL schemes and resources
+
+Add any of the three optional fields below to the existing `bundle` object in
+`omnigo.json`. This example includes a directory and a single file.
+
+```json
+{
+  "urlSchemes": ["example-notes"],
+  "fileAssociations": [
+    { "ext": ["note", "notebook"], "name": "Notes Document", "role": "Editor" },
+    { "ext": ["md"], "name": "Markdown", "mimeType": "text/markdown", "role": "Viewer" }
+  ],
+  "resources": ["assets/templates", "defaults.json"]
+}
+```
+
+Use a scheme without the colon and extensions without the leading dot. Schemes
+and extensions are case insensitive and must be unique. Each association needs
+at least one extension. The macOS role defaults to `Editor`. Set it to `Viewer`
+for read-only formats. Registration makes the application a candidate to open
+these targets. The operating system and the user determine the default handler.
+
+Resources are data files. The packager walks the specified directories after
+the build, retaining paths relative to the configuration directory. List only
+files you intend to ship, including any hidden files under those directories.
+It rejects links, absolute paths, parent traversal, duplicate paths, the reserved
+top-level names `licenses` and `AppIcon.icns`, and roots containing the build
+output or release destination. Empty directories are omitted. Windows also
+rejects reserved device names, trailing spaces or dots, and `$` in paths.
+
+| Package | Path of a bundled file | How the app receives an open request |
+| --- | --- | --- |
+| macOS | `Contents/Resources/assets/templates/basic.md` | `omnigo.Options.OnOpenFile` receives a decoded path. `OnOpenURL` receives the encoded non-file URL. Both run on the UI goroutine for Go and Web main windows. |
+| Windows | `$INSTDIR\resources\assets\templates\basic.md` | The per-user install registers Open With candidates and protocol capabilities. An existing protocol handler is preserved. The selected target arrives as a process argument. |
+| Linux | `/usr/share/<lowercase-id>/resources/assets/templates/basic.md` | The desktop entry passes files with `%F` or URLs with `%U` when schemes are present. A missing MIME type defaults to `application/x-<lowercase-id>-<first-extension>`. |
+
+Resolve bundled data from the installation path, independently of the working
+directory. Treat open requests as external input. Check the format and scheme
+before performing actions. On macOS keep callbacks short and move file I/O to
+a worker. On Windows and Linux inspect initial arguments and handle later
+launches through `SingleInstanceOptions.OnLaunch` if using a single instance.
+Test a cold launch and a second request while the packaged app is running.
+
 ## macOS
 
 On a Mac, the default creates an ad-hoc signed .app with the ICNS icon and a

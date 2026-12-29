@@ -46,6 +46,25 @@ var desktopMenu, desktopDock objc.ID
 var menuActions = map[uintptr]func(){}
 var menuSerial uintptr
 
+// AppKit sends both Finder documents and custom links through openURLs when
+// the delegate implements it. Keep decoded paths separate from encoded URLs.
+func openApplicationURLs(_ objc.ID, _ objc.SEL, _ objc.ID, urls objc.ID) {
+	for i, n := uintptr(0), uintptr(urls.Send(sel("count"))); i < n; i++ {
+		guard(func() {
+			u := urls.Send(sel("objectAtIndex:"), i)
+			handler, key := desktopCallbacks.OpenURL, "absoluteString"
+			if u.Send(sel("isFileURL")) != 0 {
+				handler, key = desktopCallbacks.OpenFile, "path"
+			}
+			if handler != nil {
+				if value := u.Send(sel(key)); value != 0 {
+					handler(objc.Send[string](value, sel("UTF8String")))
+				}
+			}
+		})
+	}
+}
+
 func ConfigureDesktop(c DesktopCallbacks) error {
 	if !OnUIThread() {
 		return fmt.Errorf("host: desktop configuration requires UI thread")
@@ -63,6 +82,7 @@ func ConfigureDesktop(c DesktopCallbacks) error {
 			})
 		}},
 		{Cmd: sel("applicationDockMenu:"), Fn: func(objc.ID, objc.SEL, objc.ID) objc.ID { return desktopDock }},
+		{Cmd: sel("application:openURLs:"), Fn: openApplicationURLs},
 		{Cmd: sel("application:openFile:"), Fn: func(_ objc.ID, _ objc.SEL, _ objc.ID, path objc.ID) bool {
 			if desktopCallbacks.OpenFile == nil {
 				return false

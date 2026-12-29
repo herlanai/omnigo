@@ -19,13 +19,31 @@ npm run build:web
 npm start
 ```
 
-打开 `http://127.0.0.1:7331`。当前这是浏览器宿主，不是原生桌面窗口。目标路径必须为空或不存在；CLI 不覆盖已有项目。`--framework` 是本地替换路径，发布前不能省略。
+打开 `http://127.0.0.1:7331`。当前这是浏览器宿主，不是原生桌面窗口。目标路径必须为空或不存在；CLI 不覆盖已有项目。`--framework` 是本地替换路径。使用 `--framework-version` 固定依赖时，请选用与 CLI 配套的框架版本。
 
 开发时分别执行 `npm run dev:host` 和 `npm run dev:web`，访问 `http://127.0.0.1:5173`。Vite 将 `/omniweb/` 代理到 Go，浏览器仍使用同源请求。默认没有时钟或状态轮询。
 
 shadcn 目录别名、CSS 主题变量与 `components.json` 已配置，模板包含按相同约定编写的 Button/Input。可以在 `ui` 目录执行 `npx shadcn@latest add dialog` 添加官方组件。这不表示整个 shadcn 控件库已被内置，也不表示 Web 与原生控件已经视觉一致。
 
 配置参考：[TanStack Start SPA 模式](https://tanstack.com/start/latest/docs/framework/react/guide/spa-mode)、[shadcn TanStack Start 安装](https://ui.shadcn.com/docs/installation/tanstack)。
+
+## 浏览器项目的 TypeScript 契约
+
+模板已包含 `ui/src/lib/generated.ts`，`services.ts` 将其中的 `Services` 传给统一 SDK。修改 Go 接口后，在项目根目录运行以下命令。生成过程会执行本地 Go 入口，只对可信项目运行。无需安装 Node.js、构建静态资源或启动 HTTP 服务。
+
+```sh
+omni generate -package ./app -out ui/src/lib/generated.ts
+```
+
+旧版浏览器项目升级框架后，在所有方法注册完成、读取静态资源和创建 HTTP 服务之前加入以下代码。若使用事件或流，把对应的 `nil` 替换为宿主实际使用的注册表。
+
+```go
+generated, err := omniweb.GenerateTypeScriptIfRequested(router, nil, nil)
+if err != nil { log.Fatal(err) }
+if generated { return }
+```
+
+然后将 `ui/src/lib/services.ts` 中手写的 `Services` 声明替换为 `import type { Services } from "./generated";`。生成的文件只包含类型声明，客户端继续使用 `omniweb.ts`。
 
 ## 线协议
 
@@ -59,7 +77,9 @@ shadcn 目录别名、CSS 主题变量与 `components.json` 已配置，模板�
 
 - 默认请求上限 1 MiB、响应发送上限 4 MiB、批处理上限 64。响应上限在编码后检查，**不能阻止业务函数自己分配过大的结果**。
 - Go Router 默认最多 64 个正在执行的调用；TS 客户端默认最多 64 个在途调用。过载返回错误，不无限排队。
-- 默认客户端超时 30 秒，允许 0–600 秒之间的正数；取消通过 AbortSignal → fetch → HTTP 请求上下文传播。Go 服务与自定义 Transport 必须协作处理取消。
+- 客户端默认等待 30 秒，允许设置大于 0 且不超过 600 秒的超时。HTTPTransport 将本次调用的毫秒数放在 `X-OmniWeb-Timeout-Ms` 中。取消通过 AbortSignal、fetch 和 HTTP 请求上下文传播。Go 服务与自定义 Transport 必须协作处理取消。
+- 桌面本地 HTTP 服务和新建 browser 项目为普通与批量 RPC 设置 `HTTPOptions.MaxCallDuration`，上限为 10 分钟。受信任的宿主配置决定上限，客户端只能缩短它。服务端从客户端预算中预留 5%（最多 1 秒）用于编码和回传，默认调用约有 29 秒处理时间。没有该请求头的旧客户端使用宿主上限。一个批次共用截止时间，超时后尚未执行的方法返回 `deadline`。处理器应检查上下文，已发生的业务修改不会自动回滚或重试。
+- 支持 `http.ResponseController` 的连接为普通与批量 RPC 单独设置写期限，处理结束后最多再等待 10 秒写出响应，不改变静态资源、事件或流的超时策略。外部宿主的 `MaxCallDuration` 零值保留原有 HTTP 策略。原生 WKWebView 和 WebView2 消息桥使用独立的 30 秒限制。
 - 宿主精确匹配 Host 与 Origin，拒绝缺失/不可信来源、错误媒体类型与压缩请求体；不提供通配 CORS。Vite 代理仅用于开发，不放宽生产来源。
 - 权限只从宿主初始化配置传入；请求不接受 grants 字段。权限属于进程内服务策略，不是任意 Go 代码的 OS 沙箱。
 - 默认生成程序只绑定 loopback。Origin 校验用于浏览器来源隔离，**不等同于用户身份认证**；本机任意进程可主动构造 HTTP 请求。远程部署需另行实现身份认证和逐用户授权。
@@ -98,7 +118,7 @@ _, err = publish(Progress{Completed: 3})
 前端使用生成的 `Events` 类型订阅。独立 Web 宿主可通过 `omniweb.GenerateTypeScriptWithEvents(router, events)` 生成相同契约。通过 `events.Register` 注册的动态主题在契约中使用 `unknown`。
 
 ```ts
-import type { Events } from "./services";
+import type { Events } from "./generated";
 import { OmniWebEvents } from "./omniweb";
 
 const events = new OmniWebEvents<Events>();
@@ -127,7 +147,7 @@ err := omniweb.BindStream(streams, "records.list", "records.read",
 应用需要为可信调用方配置 `records.read`。生成的契约描述请求、每条数据和最终返回值，仍由统一 SDK 执行协议校验、取消和消费确认。
 
 ```ts
-import type { Streams } from "./services";
+import type { Streams } from "./generated";
 import { OmniWebStreams } from "./omniweb";
 
 const client = new OmniWebStreams<Streams>();

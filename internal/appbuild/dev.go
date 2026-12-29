@@ -2,14 +2,11 @@ package appbuild
 
 import (
 	"context"
-	"crypto/sha256"
 	"fmt"
 	"io"
-	"io/fs"
-	"os"
 	"path/filepath"
 	"runtime"
-	"sort"
+	"slices"
 	"strings"
 	"time"
 )
@@ -25,135 +22,123 @@ type devChild struct {
 	stop func()
 }
 
-// runDev serializes rebuilds. A failed rebuild keeps the previous child alive.
-// Changes arriving during a build remain queued for a subsequent build.
-func runDev(ctx context.Context, changes <-chan struct{}, build func() (string, error), start func(string) (devChild, error), output io.Writer) error {
-	var child devChild
-	defer func() {
-		if child.stop != nil {
-			child.stop()
-		}
-	}()
-	rebuild := func() error {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		binary, err := build()
-		if err != nil {
-			if ctx.Err() != nil {
-				return ctx.Err()
-			}
-			fmt.Fprintf(output, "Build failed: %v\n", err)
-			return nil
-		}
-		if child.stop != nil {
-			child.stop()
-			child = devChild{}
-		}
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		child, err = start(binary)
-		return err
+type devSession struct {
+	config      string
+	configWatch devWatch
+	active      *devInputs
+	retry       *devInputs
+	child       devChild
+	output      io.Writer
+	run         Runner
+	launch      func(context.Context, string, string, []string, io.Writer) (devChild, error)
+}
+
+type devInputs struct {
+	paths []string
+	watch devWatch
+}
+
+func (in *devInputs) changed(ctx context.Context) (bool, error) {
+	if in == nil {
+		return false, nil
 	}
-	if err := rebuild(); err != nil {
-		return err
-	}
-	for {
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case err := <-child.done:
-			if err != nil {
-				return fmt.Errorf("application exited: %w", err)
-			}
-			return nil
-		case _, ok := <-changes:
-			if !ok {
-				return nil
-			}
-			if err := rebuild(); err != nil {
-				return err
-			}
-		}
+	return in.watch.scan(ctx, in.paths)
+}
+
+func (s *devSession) stop() {
+	if s.child.stop != nil {
+		s.child.stop()
+		s.child = devChild{}
 	}
 }
 
-func fingerprint(paths []string) ([32]byte, error) {
-	return fingerprintContext(context.Background(), paths)
+func (s *devSession) inputs(ctx context.Context, dir string, c Config) (*devInputs, error) {
+	if c.GOOS != runtime.GOOS || c.GOARCH != runtime.GOARCH {
+		return nil, fmt.Errorf("appbuild: dev requires a host-native target")
+	}
+	if c.Dev == nil || len(c.Dev.Watch) == 0 {
+		return nil, fmt.Errorf("appbuild: dev.watch must explicitly list source paths, excluding generated outputs")
+	}
+	paths := make([]string, 0, len(c.Dev.Watch))
+	for _, path := range c.Dev.Watch {
+		if strings.TrimSpace(path) == "" {
+			return nil, fmt.Errorf("appbuild: empty dev.watch path")
+		}
+		paths = append(paths, resolve(dir, path))
+	}
+	for _, arg := range c.Dev.Args {
+		if strings.ContainsRune(arg, 0) {
+			return nil, fmt.Errorf("appbuild: invalid NUL in dev.args")
+		}
+	}
+	for _, in := range []*devInputs{s.active, s.retry} {
+		if in != nil && slices.Equal(in.paths, paths) {
+			return in, nil
+		}
+	}
+	in := &devInputs{paths: paths}
+	_, err := in.changed(ctx)
+	return in, err
 }
 
-func fingerprintContext(ctx context.Context, paths []string) ([32]byte, error) {
-	h := sha256.New()
-	files := []string{}
-	for _, root := range paths {
-		err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
-			if e := ctx.Err(); e != nil {
-				return e
-			}
-			if os.IsNotExist(err) {
-				return nil
-			}
-			if err != nil {
-				return err
-			}
-			if d.IsDir() {
-				if p != root && (strings.HasPrefix(d.Name(), ".") || d.Name() == "node_modules") {
-					return filepath.SkipDir
-				}
-				return nil
-			}
-			if d.Type().IsRegular() {
-				files = append(files, p)
-			}
-			return nil
-		})
-		if err != nil {
-			return [32]byte{}, err
-		}
+// poll serializes scans, builds and launches. Both baselines precede the
+// build, so the next tick still sees edits made while the compiler ran.
+func (s *devSession) poll(ctx context.Context) error {
+	initial := s.configWatch.files == nil
+	configChanged, err := s.configWatch.scan(ctx, []string{s.config})
+	if err != nil {
+		return err
 	}
-	sort.Strings(files)
-	buffer := make([]byte, 32<<10)
-	for _, p := range files {
-		if err := ctx.Err(); err != nil {
-			return [32]byte{}, err
-		}
-		file, err := os.Open(p)
-		if os.IsNotExist(err) {
-			continue
-		}
-		if err != nil {
-			return [32]byte{}, err
-		}
-		stat, err := file.Stat()
-		if err != nil {
-			file.Close()
-			return [32]byte{}, err
-		}
-		fmt.Fprintf(h, "%d:%s:%d:", len(p), p, stat.Size())
-		for {
-			if err := ctx.Err(); err != nil {
-				file.Close()
-				return [32]byte{}, err
-			}
-			n, e := file.Read(buffer)
-			h.Write(buffer[:n])
-			if e == io.EOF {
-				break
-			}
-			if e != nil {
-				file.Close()
-				return [32]byte{}, e
-			}
-		}
-		if err := file.Close(); err != nil {
-			return [32]byte{}, err
-		}
+	if configChanged {
+		s.retry = nil
+	}
+	sourceChanged, err := s.active.changed(ctx)
+	if err != nil {
+		return err
+	}
+	retryChanged, err := s.retry.changed(ctx)
+	if err != nil {
+		return err
+	}
+	if !initial && !configChanged && !sourceChanged && !retryChanged {
+		return nil
 	}
 
-	var sum [32]byte
-	copy(sum[:], h.Sum(nil))
-	return sum, nil
+	dir, next, err := loadConfig(s.config)
+	var candidate *devInputs
+	if err == nil {
+		candidate, err = s.inputs(ctx, dir, next)
+	}
+	if err != nil {
+		if initial || ctx.Err() != nil {
+			return err
+		}
+		fmt.Fprintf(s.output, "Build failed: %v\n", err)
+		return nil
+	}
+	binary, err := build(ctx, dir, next, s.output, s.run)
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if err != nil {
+		// A fix may arrive only in a newly added root. Keep watching the
+		// running application's inputs until its replacement is ready.
+		if candidate != s.active {
+			s.retry = candidate
+		}
+		fmt.Fprintf(s.output, "Build failed: %v\n", err)
+		return nil
+	}
+	s.stop()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	s.child, err = s.launch(ctx, dir, binary, next.Dev.Args, s.output)
+	if err != nil {
+		return err
+	}
+	s.active, s.retry = candidate, nil
+	return nil
 }
 
 func Dev(ctx context.Context, config string, output io.Writer) error {
@@ -161,72 +146,23 @@ func Dev(ctx context.Context, config string, output io.Writer) error {
 	if err != nil {
 		return err
 	}
-	dir, c, err := loadConfig(absolute)
-	if err != nil {
-		return err
-	}
-	if c.GOOS != runtime.GOOS || c.GOARCH != runtime.GOARCH {
-		return fmt.Errorf("appbuild: dev requires a host-native target")
-	}
-	if c.Dev == nil || len(c.Dev.Watch) == 0 {
-		return fmt.Errorf("appbuild: dev.watch must explicitly list source paths, excluding generated outputs")
-	}
-	paths := []string{absolute}
-	for _, p := range c.Dev.Watch {
-		if !filepath.IsAbs(p) {
-			p = filepath.Join(dir, p)
+	session := devSession{config: absolute, output: output, launch: launchDev}
+	defer session.stop()
+	ticker := time.NewTicker(300 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		if err := session.poll(ctx); err != nil {
+			return err
 		}
-		paths = append(paths, p)
-	}
-	baseline, err := fingerprintContext(ctx, paths)
-	if err != nil {
-		return err
-	}
-	changes := make(chan struct{}, 1)
-	watchErr := make(chan error, 1)
-	lifetime, cancel := context.WithCancel(ctx)
-	defer cancel()
-	finished := make(chan struct{})
-	defer func() { cancel(); <-finished }()
-	go func() {
-		defer close(finished)
-		ticker := time.NewTicker(300 * time.Millisecond)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-lifetime.Done():
-				return
-			case <-ticker.C:
-				next, e := fingerprintContext(lifetime, paths)
-				if e != nil {
-					watchErr <- e
-					cancel()
-					return
-				}
-				if next != baseline {
-					baseline = next
-					select {
-					case changes <- struct{}{}:
-					default:
-					}
-				}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case err := <-session.child.done:
+			if err != nil {
+				return fmt.Errorf("application exited: %w", err)
 			}
+			return nil
+		case <-ticker.C:
 		}
-	}()
-	err = runDev(lifetime, changes, func() (string, error) {
-		_, next, err := loadConfig(absolute)
-		if err != nil {
-			return "", err
-		}
-		if next.GOOS != runtime.GOOS || next.GOARCH != runtime.GOARCH {
-			return "", fmt.Errorf("appbuild: dev requires a host-native target")
-		}
-		return build(lifetime, dir, next, output, nil)
-	}, func(binary string) (devChild, error) { return launchDev(lifetime, dir, binary, c.Dev.Args, output) }, output)
-	select {
-	case e := <-watchErr:
-		return e
-	default:
-		return err
 	}
 }
