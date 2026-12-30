@@ -217,4 +217,4 @@ it is not used to implement agent execution. `NewDeepSeek(DeepSeekOptions)` now
 returns omnix's provider directly rather than OmniGo's former custom adapter.
 
 Only importing this optional plugin links omnix; importing the OmniGo root
-package does not. This plugin uses [omnix v0.1.9](https://github.com/herlanai/omnix/tree/v0.1.9) under the [MIT license](licenses/omnix-LICENSE).
+package does not. This plugin uses [omnix v0.1.10](https://github.com/herlanai/omnix/tree/v0.1.10) under the [MIT license](licenses/omnix-LICENSE).
