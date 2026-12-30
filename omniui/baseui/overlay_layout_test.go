@@ -5,6 +5,44 @@ import (
 	"testing"
 )
 
+func TestInsetDrawerDragAndCancel(t *testing.T) {
+	s := surface(t)
+	state := DrawerState{Open: true}
+	view := func(width float64) *Element {
+		return Column("root", Drawer("panel", "Filters", &state, nil).
+			OverlayLayout(OverlayLayout{Sheet: true, Side: Bottom, Inset: 10}).
+			Width(width).Height(160))
+	}
+	check := func(want Rect) {
+		t.Helper()
+		if r, ok := s.Bounds("panel"); !ok || r != want {
+			t.Fatalf("drawer bounds %+v, want %+v", r, want)
+		}
+	}
+	mount(t, s, view(880))
+	check(Rect{10, 310, 620, 160})
+	mount(t, s, view(340))
+	check(Rect{150, 310, 340, 160})
+	handle, _ := s.Bounds("panel/handle")
+	send := func(kind string, dy float64) {
+		t.Helper()
+		if err := s.Pointer(PointerEvent{Kind: kind, X: handle.X + 10, Y: handle.Y + 8 + dy}); err != nil {
+			t.Fatal(err)
+		}
+		mount(t, s, view(340))
+	}
+	send("down", 0)
+	send("move", 40)
+	check(Rect{150, 350, 340, 160})
+	send("cancel", 40)
+	check(Rect{150, 310, 340, 160})
+	send("down", 0)
+	send("up", 140)
+	if _, ok := s.Bounds("panel"); ok || state.Open {
+		t.Fatal("drawer failed to dismiss after threshold drag")
+	}
+}
+
 func TestOverlayLayoutAlignmentAndDock(t *testing.T) {
 	s, err := NewSurface(600, 450, NewTheme(false))
 	if err != nil {

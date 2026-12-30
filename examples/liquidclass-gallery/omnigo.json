@@ -1,0 +1,19 @@
+{
+  "package": ".",
+  "output": "../../build/liquidclass-bin/liquidclass",
+  "goos": "darwin",
+  "goarch": "arm64",
+  "bundle": {
+    "name": "LiquidClass",
+    "id": "com.herlanai.omnigo.liquidclass",
+    "version": "0.1.1",
+    "icon": "../../build/liquidclass-bin/AppIcon.icns",
+    "licenses": [
+      "../../LICENSE",
+      "../../omniui/plugins/liquidclass/LICENSE-LiquidUIKit",
+      "../../omniui/baseui/fonts/inter/OFL.txt",
+      "../../build/liquidclass-bin/ThirdParty.txt"
+    ],
+    "destination": "../../build/liquidclass-0.1.1"
+  }
+}

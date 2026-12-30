@@ -17,8 +17,8 @@ import (
 
 	"github.com/herlanai/omnigo"
 	ui "github.com/herlanai/omnigo/omniui/baseui"
-	"github.com/herlanai/omnigo/omniui/baseui/glass"
 	"github.com/herlanai/omnigo/omniui/icon/lucide"
+	glass "github.com/herlanai/omnigo/omniui/plugins/liquidclass"
 )
 
 const width, height = 914, 568
@@ -59,7 +59,7 @@ func newGallery(dark bool) *gallery {
 }
 
 func (g *gallery) theme() ui.Theme {
-	t := ui.ThemePreset(g.dark, ui.StyleMaia, ui.AccentBlue, false)
+	t := glass.Theme(g.dark)
 	if g.dark {
 		t.Background = color.NRGBA{R: 16, G: 23, B: 47, A: 255}
 	} else {
@@ -104,7 +104,7 @@ func (g *gallery) view() *ui.Element {
 				g.scroll.Y = 0
 				g.turnPage = true
 			}
-		}),
+		}).Width(214),
 		glass.IconButton("theme", "Switch appearance", lucide.Must(icon), func() { g.dark = !g.dark }).Variant(ui.Outline).CornerRadius(20),
 		glass.DropdownMenu("menu", glass.IconButton("more", "More actions", lucide.Must("ellipsis"), nil).Variant(ui.Outline).CornerRadius(20), &g.menu, []ui.MenuItem{
 			{ID: "review", Label: "Review session", Action: func() { g.dialog = true }},
@@ -154,19 +154,19 @@ func (g *gallery) session() *ui.Element {
 		glass.InputWithOptions("name", "Session name", g.name, glass.InputOptions{Placeholder: "Session name", Validate: invalid, OnChange: func(string) { g.save.Reset(); g.slide.Reset() }}),
 		glass.DateReel("date", "Start", &g.reel, glass.DateReelOptions{Mode: glass.DateAndTime, MinYear: 2020, MaxYear: 2100, OnChange: func(time.Time) { g.slide.Reset() }}),
 		centerRow("duration/row", ui.Label("duration/label", "Duration").Grow(1),
-			glass.Tabs("duration", "Duration", g.duration, []ui.Option{{ID: "15", Label: "15 min"}, {ID: "25", Label: "25 min"}, {ID: "45", Label: "45 min"}}, func(v string) { g.duration = v; g.slide.Reset() })),
+			glass.Tabs("duration", "Duration", g.duration, []ui.Option{{ID: "15", Label: "15 min"}, {ID: "25", Label: "25 min"}, {ID: "45", Label: "45 min"}}, func(v string) { g.duration = v; g.slide.Reset() }).Width(215)),
 		glass.SlideToConfirm("confirm", "Slide to schedule", &g.slide, glass.ActionOptions{SuccessLabel: "Scheduled", Start: func(finish func(error)) {
 			g.notify("Session scheduled", g.name.String()+" · "+g.reel.Value.Format("02 Jan, 15:04"))
 			finish(nil)
 		}}).Disabled(!enabled).Width(0),
-	).Grow(1).Padding(24).Gap(22)
+	).Grow(1).Padding(21).Gap(17)
 	settings := glass.Card("settings",
 		heading("settings/head", "audio-lines", "Soundscape", glass.Badge("live", map[bool]string{true: "Active", false: "Paused"}[g.enabled]).Height(26)),
 		centerRow("focus/row", glass.Switch("focus", "Focus mode", g.enabled, func(v bool) { g.enabled = v }).Grow(1),
 			glass.Checkbox("sound", "Play audio", g.sound, func(v bool) { g.sound = v })),
 		glass.Select("preset", "Soundscape", &g.preset, []ui.Option{{ID: "ocean", Label: "Ocean waves"}, {ID: "rain", Label: "Soft rain"}, {ID: "forest", Label: "Forest canopy"}}, func(string) { g.save.Reset() }).Disabled(!g.sound),
 		ui.Column("level", centerRow("level/head", symbol("level/icon", "volume-2"), ui.Label("level/title", "Intensity").Grow(1), ui.Label("level/value", fmt.Sprintf("%.0f%%", g.intensity))),
-			glass.RangeSlider("intensity", "Intensity", g.intensity, glass.RangeOptions{OnChange: func(v float64) { g.intensity = v; g.save.Reset() }}).Disabled(!g.enabled || !g.sound)).Gap(6),
+			glass.ValueSlider("intensity", "Intensity", g.intensity, glass.RangeOptions{OnChange: func(v float64) { g.intensity = v; g.save.Reset() }}).Disabled(!g.enabled || !g.sound)).Gap(6),
 		glass.ButtonGroup("preset/group", "Listening presets", []ui.ToolbarItem{
 			{ID: "quiet", Label: "Quiet", Action: func() { g.intensity = 25; g.save.Reset() }},
 			{ID: "balanced", Label: "Balanced", Action: func() { g.intensity = 50; g.save.Reset() }},
@@ -184,7 +184,7 @@ func (g *gallery) session() *ui.Element {
 				g.notify("Preset saved", name+" is in your library")
 			}
 		}}).Disabled(!enabled).Width(0).Height(48).Grow(1), glass.Button("review", "Review", func() { g.dialog = true }).Height(48).Variant(ui.Primary)),
-	).Grow(1).Padding(24).Gap(29)
+	).Grow(1).Padding(21).Gap(24)
 	return ui.Row("panels", schedule, settings).Gap(22).Padding(4)
 }
 

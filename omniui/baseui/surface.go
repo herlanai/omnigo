@@ -1536,7 +1536,11 @@ func (s *Surface) drag(x, y float64, extend bool) error {
 		return nil
 	}
 	v := e.element
-	portion := max(0, min(1, (x-e.bounds.X-10)/max(1, e.bounds.W-20)))
+	inset := 10.
+	if v.sliderThumbWidth > 0 {
+		inset = min(e.bounds.W, v.sliderThumbWidth) / 2
+	}
+	portion := max(0, min(1, (x-e.bounds.X-inset)/max(1, e.bounds.W-2*inset)))
 	if e.rtl {
 		portion = 1 - portion
 	}

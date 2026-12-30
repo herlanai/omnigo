@@ -7,6 +7,7 @@ import (
 	"github.com/herlanai/omnigo/examples/studio/games"
 	"github.com/herlanai/omnigo/examples/studio/games/offroad"
 	ui "github.com/herlanai/omnigo/omniui/baseui"
+	"github.com/herlanai/omnigo/omniui/plugins/liquidclass"
 	"github.com/herlanai/omnigo/omniwindow/host"
 	"log"
 )
@@ -61,7 +62,7 @@ func Window(key string, dark bool, services host.WindowServices) (host.ContentWi
 	}
 	if key == glassControlsID {
 		d.Palette, d.AppearanceDirty = ui.AccentBlue, true
-		content.Title = "Omni Studio — Glass Controls"
+		content.Title = "Omni Studio — LiquidClass"
 		content.MinWidth, content.MinHeight = 760, 560
 	}
 	if key == "plugin/borderbeam" {
@@ -77,7 +78,11 @@ func Window(key string, dark bool, services host.WindowServices) (host.ContentWi
 		if !d.AppearanceDirty {
 			return nil
 		}
-		if err := surface.SetTheme(ui.ThemePreset(dark, d.Style, d.Palette, d.BoldMenus)); err != nil {
+		theme := ui.ThemePreset(dark, d.Style, d.Palette, d.BoldMenus)
+		if key == glassControlsID {
+			theme = liquidclass.Theme(dark)
+		}
+		if err := surface.SetTheme(theme); err != nil {
 			return err
 		}
 		d.AppearanceDirty = false

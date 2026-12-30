@@ -23,6 +23,7 @@ type Painter struct {
 	batch          *paintBatch
 	textScratch    *cpuText
 	image          *image.RGBA
+	backdrop       *image.RGBA
 	clip           Rect
 	decorationClip Rect
 	face           font.Face
@@ -428,15 +429,23 @@ func (s *Surface) renderScaled(scale float64, suppliedFace font.Face, img *image
 	// per render, including when nested renders run inside callbacks.
 	var styled *Surface
 	active := batch
+	var layer *overlayLayer
 	for i := 0; i < len(s.entries); i++ {
 		entry := s.entries[i]
 		if len(s.arrivals) > 0 {
+			if layer != nil && (overlay(entry.element) || !s.within(entry.element.id, layer.id)) {
+				layer.composite(img)
+				layer = nil
+			}
+			if layer == nil {
+				layer = s.enteringLayer(entry, img.Rect, scale)
+			}
 			entry = s.revealEntry(entry)
 		}
 		// Stacked backdrop filters otherwise upload and read back the entire
 		// framebuffer for each control. Finish the stack in the readable image
 		// after repeated snapshots, then submit the result once for presentation.
-		if active != nil && active.snapshots >= 2 {
+		if active != nil && (active.snapshots >= 2 || layer != nil) {
 			if err := active.flush(); err != nil {
 				return nil, err
 			}
@@ -499,6 +508,9 @@ func (s *Surface) renderScaled(scale float64, suppliedFace font.Face, img *image
 			}
 		}
 		p = Painter{surface: s, batch: active, textScratch: textScratch, image: img, clip: entry.clip, face: entryFace, now: s.now, theme: s.theme, scale: scale, focused: !s.inactive && s.focus == entry.element.id, pointerBlocked: entry.disabled || entry.element.readOnly || !s.inScope(entry)}
+		if layer != nil {
+			p.image, p.backdrop = layer.pixels, img
+		}
 		target := s
 		if metrics := s.elementFace(entry.element); metrics != s.face {
 			if styled == nil {
@@ -511,6 +523,9 @@ func (s *Surface) renderScaled(scale float64, suppliedFace font.Face, img *image
 		if err := guarded(func() { target.drawElement(&p, entry) }); err != nil {
 			return nil, err
 		}
+	}
+	if layer != nil {
+		layer.composite(img)
 	}
 	if batch != nil {
 		if active == nil {
@@ -554,7 +569,7 @@ func (s *Surface) drawElement(p *Painter, item entry) {
 	}
 	for ancestor := e.id; len(s.hoverCandidates) > 0 && ancestor != ""; {
 		a := s.entries[s.index[ancestor]]
-		if a.element.hoverOptions != nil && a.element.hoverOptions.tooltip {
+		if a.element.hoverOptions != nil && a.element.hoverOptions.tooltip && a.element.variant != Secondary {
 			fg, bg, border = t.Background, t.Text, t.Text
 			break
 		}
@@ -599,6 +614,22 @@ func (s *Surface) drawElement(p *Painter, item entry) {
 			Focused: s.focus == e.id, Disabled: item.disabled, ReadOnly: e.readOnly,
 			Checked: e.checked || e.mixed, Selected: e.selected, Invalid: e.invalid,
 		}) {
+			return
+		}
+		// A custom popup painter owns its silhouette and elevation, including
+		// transparent viewports that display independently shaded children.
+		if e.kind == ModalKind || e.kind == PopupKind {
+			q := *p
+			q.clip = item.paintClip
+			if fill.A == 255 {
+				q.raisedShadow(r, radius, 8, 4, 22)
+				q.raisedShadow(r, radius, 2, 1, 24)
+			} else {
+				q.Shadow(r, radius, 6, 3, color.NRGBA{0, 0, 0, 20})
+			}
+		}
+		if e.kind == CardKind && e.flat {
+			p.Fill(r, fill, radius)
 			return
 		}
 		if e.joinStart || e.joinEnd {
@@ -660,24 +691,10 @@ func (s *Surface) drawElement(p *Painter, item entry) {
 			frame(bg)
 		}
 	case CardKind, ModalKind, PopupKind:
-		if e.kind == ModalKind || e.kind == PopupKind {
-			q := *p
-			q.clip = item.paintClip
-			if bg.A == 255 && e.surfacePainter == nil {
-				q.raisedShadow(r, radius, 8, 4, 22)
-				q.raisedShadow(r, radius, 2, 1, 24)
-			} else {
-				q.Shadow(r, radius, 6, 3, color.NRGBA{0, 0, 0, 20})
-			}
-		}
 		if e.variant == Secondary {
 			bg = t.Muted
 		}
-		if e.flat {
-			p.Fill(r, bg, radius)
-		} else {
-			frame(bg)
-		}
+		frame(bg)
 	case ScrollKind:
 		hidden := e.autoHideScrollbars && !e.keepScrollbars && s.scrollDrag != e.id && !s.within(s.hover, e.id)
 		if hidden && (e.scrollDecor == nil || len(e.scrollDecor.marks) == 0) {
@@ -961,6 +978,9 @@ func (s *Surface) drawElement(p *Painter, item entry) {
 		box := Rect{r.X, r.Y + (r.H-16)/2, 16, 16}
 		corner := t.Radius * 3 / 8
 		fill, mark := t.Background, t.AccentText
+		if e.checkMarkColor != nil {
+			mark = *e.checkMarkColor
+		}
 		if e.kind == RadioKind {
 			corner = 8
 		}
@@ -1021,6 +1041,9 @@ func (s *Surface) drawElement(p *Painter, item entry) {
 		case RadioKind:
 			if position > 0 {
 				dot := t.Accent
+				if e.checkMarkColor != nil {
+					dot = *e.checkMarkColor
+				}
 				if item.disabled {
 					dot = blend(dot, t.Background, .5)
 				}
@@ -1171,6 +1194,9 @@ func (s *Surface) drawElement(p *Painter, item entry) {
 			trackRadius, thumbRadius = 0, 0
 		}
 		track := Rect{r.X + 10, r.Y + r.H/2 - trackHeight/2, max(0, r.W-20), trackHeight}
+		if e.sliderThumbWidth > 0 {
+			track.X, track.W = r.X, r.W
+		}
 		shape(SurfaceTrack, track, trackRadius, t.Muted, color.NRGBA{})
 		fraction := 0.
 		if e.max > e.min {
@@ -1188,6 +1214,11 @@ func (s *Surface) drawElement(p *Painter, item entry) {
 		}
 		shape(SurfaceValue, value, trackRadius, accent, color.NRGBA{})
 		thumb := Rect{track.X + track.W*fraction - thumbSize/2, r.Y + r.H/2 - thumbSize/2, thumbSize, thumbSize}
+		if e.sliderThumbWidth > 0 {
+			w, h := min(e.sliderThumbWidth, r.W), min(e.sliderThumbHeight, r.H)
+			thumb = Rect{r.X + (r.W-w)*fraction, r.Y + (r.H-h)/2, w, h}
+			thumbRadius = min(w, h) / 2
+		}
 		shape(SurfaceThumb, thumb, thumbRadius, color.NRGBA{255, 255, 255, 255}, accent)
 		focusRect, focusRadius = thumb, thumbRadius
 	case ProgressKind:
@@ -1272,6 +1303,18 @@ func (s *Surface) drawElement(p *Painter, item entry) {
 	// A button ring here duplicates that cue and is clipped by the scroll viewport.
 	rowFocus := e.role == "option" || strings.HasPrefix(e.role, "menuitem")
 	if !e.suppressFocusRing && e.codeConfig == nil && !rowFocus && s.focusVisible && (s.focus == e.id && !e.groupedInput || e.inputGroup && s.within(s.focus, e.id)) && !item.disabled {
+		// A composite field may draw one outline around the editor and its
+		// accessories. Other buttons in that field keep their own focus cues.
+		for parent := item.parent; parent != ""; {
+			a := s.entries[s.index[parent]]
+			if a.element.suppressFocusRing && a.element.focusTarget == e.id {
+				return
+			}
+			if overlay(a.element) {
+				break
+			}
+			parent = a.parent
+		}
 		p.clip = item.paintClip
 		focus := t.Focus
 		if e.invalid {

@@ -3,6 +3,10 @@
 > 本文保留按日期的历史过程与证据；旧条目中的“当前/尚未”仅指当批次。最新能力以 [当前状态](../../status.md) 为准，历史缺口的关闭需要后续证据。
 
 
+## LiquidClass 轻磨砂
+
+[插件](../../../omniui/plugins/liquidclass/README.md) 的[原生画廊](../../../examples/liquidclass-gallery/catalog.go) 按 Liquid UI Kit 的 Frosted 目录提供 65 个示例，另含 25 个 OmniGo 示例。[外部模块测试](../../../tests/architecture/liquidclass_test.go) 核对 baseui 公开元素构造函数的适配入口和混用方式。[画廊测试](../../../examples/liquidclass-gallery/gallery_test.go) 检查明暗挂载、导航和代表性画面。静态预览无法验证弹层首帧及过渡过程。以上示例和接口检查不计入原有 baseui 与 Golet 插件的行为覆盖统计。
+
 ## Cera UI 素瓷
 
 独立的 [Go 组件库与参考图复测记录](../../../omniui/ceraui/README.md) 涵盖 OpenVibeKit Cera UI 的 82 个目录条目。[画廊测试](../../../examples/ceraui-gallery/gallery_test.go) 检查目录、明暗挂载与渲染、计时结束状态，并可选用六张参考图对照。静态对照只涉及部分控件与状态。下方历史审计继续按原口径统计 baseui 能力。

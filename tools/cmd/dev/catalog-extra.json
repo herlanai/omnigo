@@ -29,13 +29,13 @@
     "status": "partial"
   },
   {
-    "description": "试用 34 个纯 Go 玻璃风格控件，切换彩色与纯色背景，并与默认 BaseUI 按钮比较。",
+    "description": "试用 LiquidClass 轻磨砂控件，切换材质和背景，体验原生输入、导航、弹层与动效。",
     "group": "glass",
     "id": "glass-controls",
-    "implementation": "omniui/baseui/glass",
+    "implementation": "omniui/plugins/liquidclass",
     "kind": "control",
     "status": "partial",
-    "title": "Glass 控件"
+    "title": "LiquidClass · 轻磨砂"
   },
   {
     "description": "纯 Go 文档引擎：HTTP/Cookie、DOM/JS、CSS 子集与中文字体回退、SVG/PNG/PDF、Go Locator、MCP 与 CDP 网络事件。完整网页渲染和 Puppeteer/Playwright locator 仍未对齐。",

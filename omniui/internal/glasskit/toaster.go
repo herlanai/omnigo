@@ -1,4 +1,4 @@
-package glass
+package glasskit
 
 import (
 	"fmt"
@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	ui "github.com/herlanai/omnigo/omniui/baseui"
-	"github.com/herlanai/omnigo/omniui/internal/optics"
 )
 
 // ToasterState uses ToastManager's UI clock. Add with the same ID to
@@ -21,7 +20,7 @@ type ToasterState struct {
 
 // Toaster is a passive notification viewport. It never requests focus on
 // arrival. Press the newest message to expand, or swipe a card to dismiss.
-func Toaster(id string, s *ToasterState) *ui.Element {
+func (style *Style) Toaster(id string, s *ToasterState) *ui.Element {
 	if s == nil {
 		panic("glass: nil toaster state")
 	}
@@ -41,11 +40,10 @@ func Toaster(id string, s *ToasterState) *ui.Element {
 		for i, card := range cards {
 			key := strings.TrimPrefix(card.ID(), id+"/")
 			card.CornerRadius(20).Padding(14).AnimateSurface(true).WithSurfacePainter(func(p *ui.Painter, a ui.SurfaceAppearance) bool {
-				if a.Kind != ui.CardKind {
-					return paint(p, a)
+				if a.Kind == ui.CardKind {
+					a.Kind = ui.PopupKind
 				}
-				a.Kind = ui.PopupKind
-				return paint(p, a)
+				return style.Control(p, a)
 			}, true)
 			card.OnActivate(expand).OnPointer(func(ev ui.PointerEvent, r ui.Rect) {
 				switch ev.Kind {
@@ -82,10 +80,10 @@ func Toaster(id string, s *ToasterState) *ui.Element {
 		}
 		if !s.Expanded {
 			return []*ui.Element{
-				Button(id+"/expand", fmt.Sprintf("%d notifications", n), expand).Height(28).FontSize(12).Width(154), newest,
+				style.Button(id+"/expand", fmt.Sprintf("%d notifications", n), expand).Height(28).FontSize(12).Width(154), newest,
 			}
 		}
-		header := ui.Row(id+"/header", Button(id+"/collapse", "Show less", expand), Button(id+"/clear", "Clear all", func() { s.Clear(); s.Expanded = false })).Gap(6)
+		header := ui.Row(id+"/header", style.Button(id+"/collapse", "Show less", expand), style.Button(id+"/clear", "Clear all", func() { s.Clear(); s.Expanded = false })).Gap(6)
 		for i, j := 0, n-1; i < j; i, j = i+1, j-1 {
 			cards[i], cards[j] = cards[j], cards[i]
 		}
@@ -96,7 +94,7 @@ func Toaster(id string, s *ToasterState) *ui.Element {
 			r := a.Bounds
 			for i := min(2, s.Count()-1); i > 0; i-- {
 				pad := float64(i) * 9
-				optics.Lens{Radius: 20, Bend: 7, Tint: tint(p.Theme().Surface, 130)}.Paint(p, ui.Rect{X: r.X + pad, Y: r.Y + 34 - float64(i)*4, W: r.W - 2*pad, H: r.H - 34})
+				style.Stack(p, ui.Rect{X: r.X + pad, Y: r.Y + 34 - float64(i)*4, W: r.W - 2*pad, H: r.H - 34})
 			}
 		}
 		return true

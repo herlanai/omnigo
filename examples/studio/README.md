@@ -29,7 +29,7 @@ macOS arm64 输出 `build/studio/Omni Studio.app`、`build/studio/omnigo-studio-
 
 - 86 个参考控件目录项、16 个插件，以及 8 项框架能力说明。
 - 当前 86 个局部实现控件均有 Go 演示，另有 loading 插件的 Ring/Dots/Bars。待重写项完整保留，不显示虚假的启动按钮。
-- **Glass 控件** 分类提供一套独立的原生演示。可以切换彩色或纯色背景，比较 Glass 与 BaseUI 按钮，并试用 34 个控件。
+- **LiquidClass · 轻磨砂** 使用[原生 Go 插件](../../omniui/plugins/liquidclass/README.md)。可切换彩色或纯色背景，试用输入、导航、弹层和动效。在仓库根目录运行 `go run ./examples/liquidclass-gallery` 可查看[完整画廊](../liquidclass-gallery)。
 - 名称/API 搜索、类别筛选、仅看可演示、明暗主题、实现路径、迁移状态与连接错误重试。
 - 选择控件后打开独立 Go 原生演示；同一控件与主题复用窗口，关闭后重开重置状态。不设 34 个窗口的硬上限；不同控件与主题可同时打开，关闭时释放 Surface 并取消定时器。
 - 目录数据来自现有迁移审计；`pnpm studio:catalog` 重新生成。测试检查参考目录、插件与状态没有漏项。

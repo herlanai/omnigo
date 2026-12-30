@@ -154,7 +154,8 @@ omnigo/                 Application entry points, windows, services, registratio
 - [Architecture and naming](docs/architecture.md) · Responsibilities, dependency boundaries, and API migration.
 - [Repository tools](tools/README.md) · Development commands, audits, and validation probes.
 - [Go controls](omniui/baseui/README.md) · Usage and current limitations.
-- [Glass controls](omniui/baseui/glass/README.md) · Opt-in, translucent Go controls.
+- [LiquidClass](omniui/plugins/liquidclass/README.md) · Native Go controls in Liquid UI Kit's Frosted style. Try 65 catalog entries and 25 OmniGo examples in the [gallery](examples/liquidclass-gallery).
+- [Glass controls](omniui/baseui/glass/README.md) · The original translucent Go controls with refractive lenses.
 - [Cera UI](omniui/ceraui/README.md) · 82 ceramic-style Go components, five glazes and a [native gallery](examples/ceraui-gallery).
 - [Plugin directory](omniui/plugins/README.md) · Optional plugins and implementation status.
 - [Performance](docs/performance.md) · Measurement methodology and benchmark evidence.

@@ -35,7 +35,18 @@ func (p *Painter) Snapshot(r Rect) *image.NRGBA {
 			if lx < p.clip.X || ly < p.clip.Y || lx >= p.clip.X+p.clip.W || ly >= p.clip.Y+p.clip.H {
 				continue
 			}
-			pixel := p.image.RGBAAt(int(lx*scale), int(ly*scale))
+			px, py := int(lx*scale), int(ly*scale)
+			pixel := p.image.RGBAAt(px, py)
+			// A translucent overlay samples the stationary scene, without
+			// copying that scene into its moving shadow or transparent corners.
+			if p.backdrop != nil && pixel.A < 255 {
+				back := p.backdrop.RGBAAt(px, py)
+				remain := uint32(255 - pixel.A)
+				pixel.R += uint8((uint32(back.R)*remain + 127) / 255)
+				pixel.G += uint8((uint32(back.G)*remain + 127) / 255)
+				pixel.B += uint8((uint32(back.B)*remain + 127) / 255)
+				pixel.A += uint8((uint32(back.A)*remain + 127) / 255)
+			}
 			if pixel.A == 255 {
 				out.SetNRGBA(x, y, color.NRGBA(pixel))
 			} else if pixel.A != 0 {

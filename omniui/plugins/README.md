@@ -18,6 +18,7 @@
 | [gameaudio](../../docs/game-lab.md) | PCM 音乐与音效、声像与距离衰减、macOS 播放 | 其他系统设备、HRTF |
 | [gamegpu](game/gpu) | Metal 网格实例化和 2D 精灵批量绘制 | 直接呈现、其他 GPU 后端 |
 | glass | 真实 CPU 背景采样、模糊/折射、透明度回退 | 融合面板、GPU、原生材质、滚动边缘 |
+| [liquidclass](liquidclass/README.md) | Frosted 轻磨砂 Go 控件、明暗主题、[90 项原生画廊](../../examples/liquidclass-gallery) | 仅采样同画布背景，音视频解码由应用提供 |
 | loading | Ring、Dots、Bars、Clock、Ripple、Orbit、Pulse | 其余样式及参考关键帧 |
 | permissionflow | macOS 两类权限查询及屏幕录制请求 | 其他权限、引导面板、Windows |
 | scene3d | 静态 glTF/GLB、CPU 光照与特效、相机、导航网格、骨骼状态机、可选球与旋转盒刚体 | glTF 动画导入、完整 PBR |

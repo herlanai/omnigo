@@ -51,6 +51,22 @@ func (e *Element) SwitchThumb(diameter float64, draggable bool) *Element {
 	return e
 }
 
+// SliderThumb sizes the handle and uses half its width as the end inset
+// for both dragging and drawing. The rail spans the full control width.
+func (e *Element) SliderThumb(width, height float64) *Element {
+	if e.kind != SliderKind || !finite(width) || !finite(height) || width <= 0 || height <= 0 {
+		panic("baseui: invalid slider thumb")
+	}
+	e.sliderThumbWidth, e.sliderThumbHeight = width, height
+	return e
+}
+
+// CheckMarkColor overrides the check or radio dot without changing the label.
+func (e *Element) CheckMarkColor(c color.NRGBA) *Element {
+	e.checkMarkColor = &c
+	return e
+}
+
 // WithFont selects a cached proportional face for custom drawing. As for
 // Element.FontSize, size is quantized to half a DIP. Do not retain q.
 func (p *Painter) WithFont(size float64, weight int, draw func(q *Painter)) {

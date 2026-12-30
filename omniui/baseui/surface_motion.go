@@ -134,7 +134,7 @@ func (s *Surface) arriving(e *Element) bool {
 func (s *Surface) pruneArrivals() {
 	for id, start := range s.arrivals {
 		i, ok := s.index[id]
-		if !ok || s.entries[i].disabled || !s.entries[i].element.animateSurface || s.entries[i].element.readOnly || s.now-start >= arrivalDuration {
+		if !ok || s.entries[i].disabled || !s.entries[i].element.animateSurface || s.entries[i].element.readOnly || s.now-start >= arrivalTime(s.entries[i].element) {
 			delete(s.arrivals, id)
 		}
 	}
@@ -145,36 +145,18 @@ func (s *Surface) arrival(id string) float64 {
 	if !ok {
 		return 1
 	}
-	u := min(1., float64(s.now-start)/float64(arrivalDuration))
+	u := min(1., float64(s.now-start)/float64(arrivalTime(s.entries[s.index[id]].element)))
 	return 1 - (1-u)*(1-u)*(1-u)
 }
 
-// Intersect the entire subtree with the opening pane. The logical bounds,
+// Disclosures reveal their contents within the current layout. The logical bounds,
 // focus order, layout, and input targets remain stable throughout.
 func (s *Surface) revealEntry(item entry) entry {
 	for a := item; ; {
 		e := a.element
-		if _, ok := s.arrivals[e.id]; ok && (overlay(e) || e.reveal || e.toast != nil) {
+		if _, ok := s.arrivals[e.id]; ok && e.reveal {
 			r := a.bounds
-			rest := 1 - s.arrival(e.id)
-			if e.kind == PopupKind {
-				anchor := s.entries[s.index[e.anchor]].bounds
-				dh, dw := r.H*.87*rest, r.W*.24*rest
-				if anchor.Y >= r.Y+r.H {
-					r.Y += dh
-				}
-				if anchor.X > r.X {
-					r.X += dw
-				}
-				r.W -= dw
-				r.H -= dh
-			} else if e.reveal {
-				r.H *= 1 - rest
-			} else {
-				offset := min(32., r.H*.6) * rest
-				r.Y += offset
-				r.H -= offset
-			}
+			r.H *= s.arrival(e.id)
 			if item.element == e {
 				item.bounds = r
 			}

@@ -56,8 +56,8 @@ func Avatar(id, name string, source image.Image) *Element {
 		crop := float64(min(b.Dx(), b.Dy()))
 		ox, oy := (float64(b.Dx())-crop)/2, (float64(b.Dy())-crop)/2
 		area := intersect(r, p.clip)
-		for y := max(0, int(math.Floor(area.Y*scale))); y < min(p.image.Bounds().Dy(), int(math.Ceil((area.Y+area.H)*scale))); y++ {
-			for x := max(0, int(math.Floor(area.X*scale))); x < min(p.image.Bounds().Dx(), int(math.Ceil((area.X+area.W)*scale))); x++ {
+		for y := max(p.image.Rect.Min.Y, int(math.Floor(area.Y*scale))); y < min(p.image.Rect.Max.Y, int(math.Ceil((area.Y+area.H)*scale))); y++ {
+			for x := max(p.image.Rect.Min.X, int(math.Floor(area.X*scale))); x < min(p.image.Rect.Max.X, int(math.Ceil((area.X+area.W)*scale))); x++ {
 				px, py := (float64(x)+.5)/scale, (float64(y)+.5)/scale
 				coverage := max(0, min(1, .5-roundedDistance(r, side/2, px, py)*scale))
 				coverage *= max(0, min(float64(x+1), (p.clip.X+p.clip.W)*scale)-max(float64(x), p.clip.X*scale)) * max(0, min(float64(y+1), (p.clip.Y+p.clip.H)*scale)-max(float64(y), p.clip.Y*scale))

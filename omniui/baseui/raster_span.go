@@ -56,7 +56,8 @@ func (p *Painter) wholePixels(r Rect) image.Rectangle {
 		scale = 1
 	}
 	r = intersect(r, p.clip)
-	r = intersect(r, Rect{W: float64(p.image.Bounds().Dx()) / scale, H: float64(p.image.Bounds().Dy()) / scale})
+	b := p.image.Bounds()
+	r = intersect(r, Rect{X: float64(b.Min.X) / scale, Y: float64(b.Min.Y) / scale, W: float64(b.Dx()) / scale, H: float64(b.Dy()) / scale})
 	if r.W <= 0 || r.H <= 0 {
 		return image.Rectangle{}
 	}

@@ -1,4 +1,4 @@
-package glass
+package glasskit
 
 import (
 	"fmt"
@@ -7,7 +7,6 @@ import (
 	"time"
 
 	ui "github.com/herlanai/omnigo/omniui/baseui"
-	"github.com/herlanai/omnigo/omniui/internal/optics"
 )
 
 type ReelMode uint8
@@ -64,7 +63,7 @@ func (s *DateReelState) change(i, n int, o DateReelOptions) {
 
 // DateReel provides numeric date/time segments. Drag or flick vertically,
 // scroll, type digits, or use arrows and Home/End. A drag only commits on up.
-func DateReel(id, label string, s *DateReelState, o DateReelOptions) *ui.Element {
+func (style *Style) DateReel(id, label string, s *DateReelState, o DateReelOptions) *ui.Element {
 	if s == nil {
 		panic("glass: nil date reel state")
 	}
@@ -242,9 +241,5 @@ func DateReel(id, label string, s *DateReelState, o DateReelOptions) *ui.Element
 		})
 		wheels = append(wheels, d.offset.bind(cell))
 	}
-	return ui.Row(id, wheels...).Role("group").Label(label).Padding(4).Gap(2).PaintSurface(func(p *ui.Painter, r ui.Rect) {
-		optics.Lens{Radius: 23, Bend: 13, Tint: tint(p.Theme().Surface, 58), Blur: 3}.Paint(p, r)
-		r = ui.Rect{X: r.X + 5, Y: r.Y + r.H/2 - 19, W: r.W - 10, H: 38}
-		optics.Lens{Radius: 17, Bend: 7, Elevation: 1.4, Tint: controlTint(p.Theme())}.Paint(p, r)
-	})
+	return ui.Row(id, wheels...).Role("group").Label(label).Padding(4).Gap(2).PaintSurface(style.Reel)
 }

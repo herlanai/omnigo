@@ -107,6 +107,9 @@ func RangeSlider(id, label string, state *RangeSliderState, o RangeSliderOptions
 		children = append(children, e)
 	}
 	root := Row(id, children...).Gap(0).Height(32).Role("group").Label(label)
+	// The two hit regions use the same ascending x-axis as the track.
+	// Reversing just the children would swap the endpoints in RTL layouts.
+	root.direction = LeftToRight
 	root.paint = func(p *Painter, r Rect) {
 		y := r.Y + r.H/2
 		x1 := r.X + (low-o.Min)/span*r.W

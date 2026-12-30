@@ -14,6 +14,7 @@ import (
 	"github.com/herlanai/omnigo/examples/studio/internal/catalog"
 	"github.com/herlanai/omnigo/examples/studio/internal/demos"
 	ui "github.com/herlanai/omnigo/omniui/baseui"
+	"github.com/herlanai/omnigo/omniui/plugins/liquidclass"
 )
 
 func main() {
@@ -24,7 +25,7 @@ func main() {
 	style := flag.Int("style", 0, "style: 0 Maia, 1 Nova, 2 Lyra")
 	accent := flag.Int("accent", 0, "accent: 0 Neutral, 1 Blue, 2 Violet")
 	boldMenus := flag.Bool("bold-menus", false, "use accent for selected menu rows")
-	glassPage := flag.String("glass-page", "workspace", "Glass page: workspace, inputs, navigation")
+	glassPage := flag.String("glass-page", "workspace", "Glass page: workspace, inputs, navigation, motion")
 	beamPreset := flag.Int("beam-preset", 0, "Borderbeam preset: 0 Medium, 1 Small, 2 Line, 3 Pulse Inner, 4 Pulse Outside")
 	exclude := flag.String("exclude", "", "comma-separated demo IDs to omit")
 	scale := flag.Float64("scale", 1, "physical pixels per logical pixel")
@@ -90,7 +91,11 @@ func main() {
 			if id == "plugin/borderbeam" {
 				width, height = 960, 820
 			}
-			s, err := ui.NewSurface(width, height, ui.ThemePreset(dark, d.Style, d.Palette, d.BoldMenus))
+			theme := ui.ThemePreset(dark, d.Style, d.Palette, d.BoldMenus)
+			if id == "glass-controls" {
+				theme = liquidclass.Theme(dark)
+			}
+			s, err := ui.NewSurface(width, height, theme)
 			if err != nil {
 				panic(err)
 			}

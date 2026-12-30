@@ -139,6 +139,8 @@ type Element struct {
 	fontSize, controlPadding              float64
 	checkWidth, checkHeight               float64
 	switchThumb                           float64
+	sliderThumbWidth, sliderThumbHeight   float64
+	checkMarkColor                        *color.NRGBA
 	switchDraggable                       bool
 	minHeight                             float64
 	fontWeight                            int
@@ -545,7 +547,8 @@ func (e *Element) InputTextInset(v float64) *Element {
 
 // FocusRing controls the default keyboard-focus outline. Custom controls that
 // draw their own focus cue (such as a terminal cursor) can disable the outline
-// without changing focus, keyboard input or accessibility behavior.
+// without changing focus, keyboard input or accessibility behavior. A container
+// with FocusTarget also controls the outline of that specific descendant.
 func (e *Element) FocusRing(visible bool) *Element { e.suppressFocusRing = !visible; return e }
 
 // FocusTarget forwards this container's focus to an enabled descendant. This

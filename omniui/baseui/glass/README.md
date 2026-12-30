@@ -1,5 +1,7 @@
 # OmniUI Glass 控件
 
+需要 Liquid UI Kit 的 **Frosted · 轻磨砂** 风格时，使用独立的 [LiquidClass 插件](../../plugins/liquidclass/README.md) 和[原生画廊](../../../examples/liquidclass-gallery)。下文描述原有 `baseui/glass` 包的 API 和透镜效果。两个包通过 [glasskit](../../internal/glasskit) 共享异步按钮、日期滚轮、搜索和通知等行为，各自绘制材质。
+
 `glass` 是可单独导入的 Go 控件包。半透明材质最初借鉴了 [Glisse](https://github.com/0kzh/glisse)。本轮参考 [Liquid Glass UI](https://github.com/bilalgursen/liquid-glass) 的透镜和交互效果，用 Go 实现背景折射、边缘色散、方向高光和弹性反馈。可以在一个布局里同时使用 `glass` 和 `baseui`。
 
 ```go
@@ -25,7 +27,7 @@ view := func() *ui.Element {
 
 ## 组件与行为
 
-按 [Liquid Glass UI 组件表](https://github.com/bilalgursen/liquid-glass#the-set) 核对。表中列出 20 个组件和一个转场函数的 Go 入口及行为边界。可运行 [Glass Gallery](../../../examples/glass-gallery/main.go)，也可在 Studio 的 Glass Studio → Motion 页面交互。
+按 [Liquid Glass UI 组件表](https://github.com/bilalgursen/liquid-glass#the-set) 核对。表中列出 20 个组件和一个转场函数的 Go 入口及行为边界。[Glass Gallery](../../../examples/glass-gallery/main.go) 和 Studio 中的轻磨砂演示现已改用 LiquidClass。
 
 | 参考项 | Go 入口 | 已实现的主要行为 |
 | --- | --- | --- |
@@ -116,13 +118,15 @@ CGO_ENABLED=0 go run ./examples/glass-gallery
 CGO_ENABLED=0 go run ./examples/glass-gallery -png build/glass-gallery
 ```
 
-第一条命令打开可交互的 macOS 窗口。第二条命令离屏导出 2× DPI 的明暗预览。
+第一条命令打开可交互的 macOS 窗口。第二条命令离屏导出 2× DPI 的明暗预览。两者展示的都是 LiquidClass 材质。验证本包的原有透镜效果可运行 `CGO_ENABLED=0 go test ./omniui/baseui/glass`。
 
 执行 `sh examples/glass-gallery/package.sh` 可在 macOS arm64 上构建本机签名的应用和 DMG，产物位于 `build/glass-suite/`。示例里的预设保存在窗口内存中，排期只触发演示通知，不会写入系统日历或启动音频。
 
 交互回归见 [suite_test.go](suite_test.go)、[画面测试](lens_test.go) 和 [Gallery 窗口测试](../../../examples/glass-gallery/main_test.go)。
 
 ### Studio 重绘基准（组件扩充前的光学优化）
+
+以下数据记录旧版 Studio 使用本包时的表现。当前工作区的同名基准使用 LiquidClass，历史数据不适用于新版材质。
 
 ```sh
 CGO_ENABLED=0 go test ./examples/studio/internal/demos -run '^$' -bench '^BenchmarkGlassWorkspace$' -benchmem -benchtime=10x -count=5

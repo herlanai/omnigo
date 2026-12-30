@@ -18,8 +18,11 @@ type OverlayLayout struct {
 }
 
 // OverlayLayout opts into explicit overlay sizing. Unconfigured popovers
-// retain their start alignment and 4 DIP gap. Existing Sheet and Drawer
-// controls retain their own edge placement.
+// retain their start alignment and 4 DIP gap. A Drawer also accepts an
+// explicit bottom Sheet layout to center an inset, width-limited panel.
+// Its default full-width placement and drag-to-dismiss behavior are preserved.
+// On a Select, Combobox or enclosing field, the listbox matches the width
+// and placement of that field. The inner editor remains the focus anchor.
 func (e *Element) OverlayLayout(layout OverlayLayout) *Element {
 	e.overlayLayout = &layout
 	return e
@@ -139,7 +142,8 @@ func (s *Surface) relayout() {
 func (s *Surface) placeOverlay(e *Element) (Rect, bool) {
 	viewport := Rect{W: float64(s.width), H: float64(s.height)}
 	opts := e.overlayLayout
-	if e.kind == ModalKind && !e.sheet && e.notifications == nil && opts != nil && opts.Sheet {
+	if e.kind == ModalKind && e.notifications == nil && opts != nil && opts.Sheet &&
+		(!e.sheet || e.drawer != nil && opts.Side == Bottom) {
 		inset := min(opts.Inset, min(viewport.W, viewport.H)/2)
 		area := viewport.inset(inset)
 		w, h := s.measure(e, area.W)
@@ -152,6 +156,9 @@ func (s *Surface) placeOverlay(e *Element) (Rect, bool) {
 			area.X = (viewport.W - area.W) / 2
 			if opts.Side == Bottom {
 				area.Y = viewport.H - inset - area.H
+				if e.drawer != nil {
+					area.Y += e.drawer.offset
+				}
 			}
 		}
 		return area, true
@@ -195,6 +202,19 @@ func (s *Surface) placeOverlay(e *Element) (Rect, bool) {
 	}
 	if e.role == "listbox" && e.menuStyled {
 		w = min(screen.W, max(w, a.bounds.W))
+		// A composite field can include a leading icon, padding, or a
+		// separate disclosure button outside its focusable text control.
+		for parent := a.parent; opts == nil && parent != ""; {
+			host := s.entries[s.index[parent]]
+			if overlay(host.element) {
+				break
+			}
+			if layout := host.element.overlayLayout; layout != nil && !layout.Sheet {
+				opts, a = layout, host
+				w = min(screen.W, host.bounds.W)
+			}
+			parent = host.parent
+		}
 	}
 	gap, align := 4., 0.
 	if opts != nil {

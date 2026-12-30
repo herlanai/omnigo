@@ -1,4 +1,4 @@
-package glass
+package glasskit
 
 import (
 	"image"
@@ -35,7 +35,7 @@ func (s *SweepState) Running() bool { return s.running }
 
 // SweepPage paints above content but below modal windows and never intercepts
 // pointer input. Call Start at the same time as changing the page.
-func SweepPage(id string, s *SweepState, content *ui.Element) *ui.Element {
+func (style *Style) SweepPage(id string, s *SweepState, content *ui.Element) *ui.Element {
 	if s == nil || content == nil {
 		panic("glass: nil sweep state or page")
 	}
@@ -43,7 +43,7 @@ func SweepPage(id string, s *SweepState, content *ui.Element) *ui.Element {
 		if !s.running || p.Theme().ReduceMotion {
 			return
 		}
-		s.draw(p, r)
+		s.draw(p, r, style.Wave)
 	}).Role("").BoxLayout(ui.BoxLayout{Absolute: true, FillWidth: true, FillHeight: true})
 	mask.AnimateWhile(s.Running).ObserveFrame(func(now time.Duration, active, reduced bool) {
 		if !s.running {
@@ -61,7 +61,7 @@ func SweepPage(id string, s *SweepState, content *ui.Element) *ui.Element {
 	return ui.Column(id, content, mask).Gap(0)
 }
 
-func (s *SweepState) draw(p *ui.Painter, r ui.Rect) {
+func (s *SweepState) draw(p *ui.Painter, r ui.Rect, colors [4]color.NRGBA) {
 	u := s.timeline.Progress()
 	u = u * u * (3 - 2*u)
 	vertical := s.From == ui.Top || s.From == ui.Bottom
@@ -73,9 +73,8 @@ func (s *SweepState) draw(p *ui.Painter, r ui.Rect) {
 	if length <= 0 {
 		return
 	}
-	colors := s.Colors
-	if colors == [4]color.NRGBA{} {
-		colors = [4]color.NRGBA{{100, 217, 255, 100}, {151, 129, 255, 204}, {255, 194, 234, 215}, {255, 247, 201, 100}}
+	if s.Colors != [4]color.NRGBA{} {
+		colors = s.Colors
 	}
 	size := min(length*.17, 120.)
 	edge := u*(length+size*2) - size
@@ -140,4 +139,11 @@ func (s *SweepState) draw(p *ui.Painter, r ui.Rect) {
 		}
 	}
 	p.Image(r, screen, 0)
+}
+
+func mix(a, b color.NRGBA, weight float64) color.NRGBA {
+	channel := func(x, y uint8) uint8 {
+		return uint8(math.Round(float64(x) + (float64(y)-float64(x))*weight))
+	}
+	return color.NRGBA{R: channel(a.R, b.R), G: channel(a.G, b.G), B: channel(a.B, b.B), A: channel(a.A, b.A)}
 }

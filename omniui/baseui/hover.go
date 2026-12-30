@@ -16,6 +16,7 @@ type hoverRuntime struct {
 
 // Tooltip is a noninteractive descriptive popup. Pointer entry waits 500ms;
 // keyboard focus opens immediately. Escape dismisses until the anchor is left.
+// Variant(Secondary) keeps normal text contrast on a light or tinted panel.
 func Tooltip(id, anchor, text string) *Element {
 	e := Popover(id, anchor, true, nil, Text(id+"/text", text)).Width(0).Padding(10).Role("tooltip")
 	e.hoverOptions = &hoverOptions{show: 500 * time.Millisecond, hide: 0, tooltip: true}

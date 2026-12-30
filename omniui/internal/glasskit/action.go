@@ -1,11 +1,10 @@
-package glass
+package glasskit
 
 import (
 	"math"
 	"time"
 
 	ui "github.com/herlanai/omnigo/omniui/baseui"
-	"github.com/herlanai/omnigo/omniui/internal/optics"
 )
 
 // ActionOptions.Start runs on the UI goroutine. For asynchronous work use
@@ -106,21 +105,18 @@ func (a *ActionState) glyph(p *ui.Painter, x, y float64, s ui.SurfaceAppearance)
 
 // ActionButton merges the arrow into its body through pending and success.
 // Keep state in the window factory. Errors leave the button ready to retry.
-func ActionButton(id, label string, state *ActionState, o ActionOptions) *ui.Element {
+func (style *Style) ActionButton(id, label string, state *ActionState, o ActionOptions) *ui.Element {
 	if state == nil {
 		panic("glass: nil action state")
 	}
 	return state.button(id, label, o, func() { state.start(o) }).WithSurfacePainter(func(p *ui.Painter, s ui.SurfaceAppearance) bool {
 		r, t := s.Bounds, p.Theme()
-		fill, fg := controlTint(t), t.Text
-		if state.err != nil {
-			fill = tint(mix(t.Surface, t.Danger, .22), 195)
-		}
+		fg := t.Text
 		if s.Disabled {
-			fill.A, fg = fill.A/2, t.MutedText
+			fg = t.MutedText
 		}
 		join := max(state.join.sample(p), s.Pressure)
-		optics.Lens{Radius: r.H / 2, Bend: 10, Blur: 1, Tint: fill, Light: .85, Lit: s.Hovered}.Droplet(p, r, join)
+		style.Action(p, s, join)
 		text := r
 		text.W -= r.H + 6
 		p.CenteredText(text, state.title(label, o), fg)
@@ -156,7 +152,7 @@ func (s *SlideState) position(p *ui.Painter) float64 {
 
 // SlideToConfirm accepts only a gesture beginning on the handle, released
 // at the end. A track click, capture loss or short drag never runs Start.
-func SlideToConfirm(id, label string, state *SlideState, o ActionOptions) *ui.Element {
+func (style *Style) SlideToConfirm(id, label string, state *SlideState, o ActionOptions) *ui.Element {
 	if state == nil {
 		panic("glass: nil slide state")
 	}
@@ -237,8 +233,7 @@ func SlideToConfirm(id, label string, state *SlideState, o ActionOptions) *ui.El
 		r, t := s.Bounds, p.Theme()
 		x := state.position(p)
 		d := min(r.W, r.H)
-		track := optics.Lens{Radius: r.H / 2, Bend: 6, Blur: 2, Tint: tint(t.Surface, 86)}
-		track.Paint(p, r)
+		style.Track(p, s)
 		travel := x * (r.W - d)
 		fg := t.Text
 		if s.Disabled {
@@ -262,7 +257,8 @@ func SlideToConfirm(id, label string, state *SlideState, o ActionOptions) *ui.El
 			p.Fill(ui.Rect{X: r.X + 3, Y: r.Y + 3, W: travel + d/2, H: d - 6}, tint(t.Accent, 88), d/2)
 		}
 		thumb := ui.Rect{X: r.X + travel + 3, Y: r.Y + 3, W: d - 6, H: d - 6}
-		optics.Lens{Radius: d / 2, Bend: 6, Tint: controlTint(t), Elevation: 2, Magnification: 1.35}.Paint(p, thumb)
+		s.Bounds, s.Radius, s.Part = thumb, d/2, ui.SurfaceThumb
+		style.Thumb(p, s)
 		state.glyph(p, thumb.X+thumb.W/2, r.Y+r.H/2, s)
 		return true
 	}, false)

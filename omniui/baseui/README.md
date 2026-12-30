@@ -57,6 +57,8 @@ image, err := surface.Render()
 - `VirtualTextList` 使用 `VirtualListOptions.Label` 作为单行内容，支持选择、禁用和键盘导航。数据和选项稳定时，`Surface.ScrollVirtualTextList(id, y)` 按逻辑像素滚动，复用仍在视口和预加载范围内的行。数据更新后重新挂载。带子控件的行继续用 `VirtualList`。
 - 宿主可使用 `AppendAccessibility` 复用快照存储。只有同一 Surface 的 `AccessibilityRevision()` 非零且保持不变时才能复用上次快照。存在可独立修改的文本缓冲时返回零。
 
+[LiquidClass 轻磨砂](../plugins/liquidclass/README.md) 为输入、导航、弹层、图表等提供 Frosted 风格。可直接使用插件构造函数，或用 `liquidclass.Frost(element)` 为已有组合设置绘制器。运行 `go run ./examples/liquidclass-gallery` 可切换明暗主题并逐项试用。
+
 [Glass](glass/README.md) 是可独立导入的 Go 控件包。圆角边缘会折射已绘制的背景，滑块和开关的玻璃滑钮会放大轨道。可与默认控件共用同一布局。
 
 [Cera UI 素瓷](../ceraui/README.md) 是独立选用的 Go 组件库。它以 baseui 元素组合 82 个组件，支持五种釉色、三种表面效果和明暗主题。运行 `go run ./examples/ceraui-gallery` 可逐项试用。

@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+ <defs>
+  <linearGradient id="base" x1="12%" y1="0%" x2="84%" y2="100%">
+   <stop stop-color="#def8ff"/><stop offset=".4" stop-color="#639cea"/><stop offset=".78" stop-color="#755ada"/><stop offset="1" stop-color="#ec8aa6"/>
+  </linearGradient>
+  <linearGradient id="frost" x1="0%" y1="0%" x2="75%" y2="100%">
+   <stop stop-color="#ffffff"/><stop offset=".5" stop-color="#deedff"/><stop offset="1" stop-color="#bbbeff"/>
+  </linearGradient>
+ </defs>
+ <rect x="88" y="100" width="848" height="848" rx="198" fill="#283469" fill-opacity=".24"/>
+ <rect x="88" y="85" width="848" height="848" rx="198" fill="url(#base)" stroke="#eefaff" stroke-width="5"/>
+ <circle cx="654" cy="377" r="150" fill="#7fe8ff" fill-opacity=".68"/>
+ <circle cx="410" cy="731" r="129" fill="#ff9699" fill-opacity=".84"/>
+ <path d="M338 321 C338 222 501 222 501 321 V576 H684 C796 576 796 744 684 744 H425 Q338 744 338 657 Z" fill="#2b3475" fill-opacity=".32"/>
+ <path d="M328 310 C328 207 491 207 491 310 V560 H682 C794 560 794 728 682 728 H415 Q328 728 328 641 Z" fill="url(#frost)" fill-opacity=".8" stroke="#ffffff" stroke-width="11"/>
+ <circle cx="608" cy="441" r="55" fill="#fff" fill-opacity=".9"/>
+</svg>

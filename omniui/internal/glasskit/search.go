@@ -1,4 +1,4 @@
-package glass
+package glasskit
 
 import (
 	"fmt"
@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	ui "github.com/herlanai/omnigo/omniui/baseui"
-	"github.com/herlanai/omnigo/omniui/internal/optics"
 )
 
 // InputOptions extends a plain Input with validation, clear and submit.
@@ -18,7 +17,7 @@ type InputOptions struct {
 	OnChange, OnSubmit func(string)
 }
 
-func clearable(id, label string, text *ui.TextBuffer, o InputOptions) (*ui.Element, *ui.Element) {
+func (style *Style) clearable(id, label string, text *ui.TextBuffer, o InputOptions) (*ui.Element, *ui.Element) {
 	if text == nil {
 		panic("glass: nil input buffer")
 	}
@@ -26,14 +25,14 @@ func clearable(id, label string, text *ui.TextBuffer, o InputOptions) (*ui.Eleme
 	if o.Validate != nil && text.Composition() == "" {
 		errText = o.Validate(text.String())
 	}
-	input := Input(id+"/input", label, text).Placeholder(o.Placeholder).Invalid(errText != "").Description(errText).Grow(1).OnTextChange(o.OnChange)
+	input := style.Input(id+"/input", label, text).Placeholder(o.Placeholder).Invalid(errText != "").Description(errText).Grow(1).OnTextChange(o.OnChange)
 	input.OnSubmit(func() {
 		if text.Composition() == "" && o.OnSubmit != nil && (o.Validate == nil || o.Validate(text.String()) == "") {
 			o.OnSubmit(text.String())
 		}
 	})
 	hasClear := text.String() != "" && text.Composition() == ""
-	clear := Button(id+"/clear", "×", func() {
+	clear := style.Button(id+"/clear", "×", func() {
 		if text.String() == "" || text.Composition() != "" {
 			return
 		}
@@ -64,11 +63,8 @@ func clearable(id, label string, text *ui.TextBuffer, o InputOptions) (*ui.Eleme
 		if hasClear {
 			join = 1 - join
 		}
-		c := tint(p.Theme().Surface, 94)
-		if a.Disabled {
-			c.A /= 2
-		}
-		optics.Lens{Radius: r.H / 2, Blur: 2, Bend: 9, Tint: c}.Droplet(p, r, join)
+		a.Bounds, a.Radius = r, r.H/2
+		style.Field(p, a, join)
 		return true
 	}, false)
 	group := ui.Column(id, row).Gap(5).Role("group").Label(label)
@@ -80,8 +76,8 @@ func clearable(id, label string, text *ui.TextBuffer, o InputOptions) (*ui.Eleme
 
 // InputWithOptions keeps the editor at id+"/input" when the clear button
 // or message appears. It uses the same text buffer and undo stack as Input.
-func InputWithOptions(id, label string, text *ui.TextBuffer, o InputOptions) *ui.Element {
-	group, _ := clearable(id, label, text, o)
+func (style *Style) InputWithOptions(id, label string, text *ui.TextBuffer, o InputOptions) *ui.Element {
+	group, _ := style.clearable(id, label, text, o)
 	return group
 }
 
@@ -145,7 +141,7 @@ type match struct {
 
 // Search offers selectable sources when empty. Type to show grouped results.
 // Up/Down move the highlight without moving focus from the native editor.
-func Search(id, label string, s *SearchState, layers []SearchLayer, choose func(layer string, item ui.Option)) *ui.Element {
+func (style *Style) Search(id, label string, s *SearchState, layers []SearchLayer, choose func(layer string, item ui.Option)) *ui.Element {
 	if s == nil {
 		panic("glass: nil search state")
 	}
@@ -165,7 +161,7 @@ func Search(id, label string, s *SearchState, layers []SearchLayer, choose func(
 		seen[layer.ID] = true
 		prefix := id + "/layer/" + layer.ID
 		if q == "" {
-			chips = append(chips, Toggle(prefix, layer.Label, s.Layer == layer.ID, func(v bool) {
+			chips = append(chips, style.Toggle(prefix, layer.Label, s.Layer == layer.ID, func(v bool) {
 				s.Layer = ""
 				if v {
 					s.Layer = layer.ID
@@ -215,7 +211,7 @@ func Search(id, label string, s *SearchState, layers []SearchLayer, choose func(
 				}
 				choices = append(choices, match{key, layer.ID, item})
 			}
-			button := Button(key, item.Label, func() {
+			button := style.Button(key, item.Label, func() {
 				if choose != nil {
 					choose(layer.ID, item)
 				}
@@ -226,7 +222,7 @@ func Search(id, label string, s *SearchState, layers []SearchLayer, choose func(
 			rows = append(rows, button)
 		}
 	}
-	editor, field := clearable(id+"/query", label, s.Query, InputOptions{Placeholder: label, OnChange: func(string) { s.Refresh(layers) }})
+	editor, field := style.clearable(id+"/query", label, s.Query, InputOptions{Placeholder: label, OnChange: func(string) { s.Refresh(layers) }})
 	field.Role("searchbox").OnKey(func(ev ui.KeyEvent) bool {
 		if s.Query.Composition() != "" {
 			return false
@@ -268,7 +264,7 @@ func Search(id, label string, s *SearchState, layers []SearchLayer, choose func(
 		if s.active != "" {
 			list.RevealChild(s.active)
 		}
-		children = append(children, Card(id+"/results", list).Padding(10))
+		children = append(children, style.Card(id+"/results", list).Padding(10))
 	}
 	return ui.Column(id, children...).Gap(8).Role("search").Label(label)
 }

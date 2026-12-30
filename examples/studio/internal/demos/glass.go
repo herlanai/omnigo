@@ -10,7 +10,7 @@ import (
 	"time"
 
 	ui "github.com/herlanai/omnigo/omniui/baseui"
-	"github.com/herlanai/omnigo/omniui/baseui/glass"
+	glass "github.com/herlanai/omnigo/omniui/plugins/liquidclass"
 )
 
 const glassControlsID = "glass-controls"
@@ -77,9 +77,9 @@ func (d *Demo) glassContent() *ui.Element {
 		pages = append(pages, ui.NavigationItem{ID: item.ID, Label: item.Label, Action: func() { s.page = item.ID; d.PreviewScroll.Y = 0 }})
 	}
 	return ui.Column("glass-controls/demo",
-		d.windowHeader(ui.Text("heading", "Glass Studio").FontSize(36).FontWeight(700)),
+		d.windowHeader(ui.Text("heading", "LiquidClass").FontSize(36).FontWeight(700)),
 		ui.Row("glass-controls/nav", ui.Row("glass-controls/tab-region", glass.TabBar("pages", s.page, pages)).Grow(1),
-			glass.SegmentedControl("glass-controls/mode", "Backdrop", s.backdrop, []ui.Option{{ID: "color", Label: "Spectrum"}, {ID: "solid", Label: "Solid"}}, func(v string) { s.backdrop = v })),
+			glass.SegmentedControl("glass-controls/mode", "Backdrop", s.backdrop, []ui.Option{{ID: "color", Label: "Spectrum"}, {ID: "solid", Label: "Solid"}}, func(v string) { s.backdrop = v }).Width(210)),
 		ui.ScrollArea("glass-controls/scroll", &d.PreviewScroll, body).Grow(1),
 		glass.Toaster("glass-controls/toast", &s.notices),
 		glass.Dialog("glass-controls/dialog", "Review settings", s.open, func() { s.open = false },
@@ -98,7 +98,7 @@ func (s *glassDemo) workspace() *ui.Element {
 		ui.Field("glass-controls/notes-field", "Notes", glass.Textarea("glass-controls/notes", "Notes", s.notes).Placeholder("Add a note…").Height(72), "", ""),
 		glass.Checkbox("glass-controls/notify", "Show notifications", s.notify, func(v bool) { s.notify = v }),
 	).Grow(1)
-	material := glass.Regular
+	material := glass.Frosted
 	switch s.finish {
 	case "clear":
 		material = glass.Clear
@@ -112,7 +112,7 @@ func (s *glassDemo) workspace() *ui.Element {
 			glass.Slider("glass-controls/level", "Intensity", s.level, 0, 100, 1, func(v float64) { s.level = v }).Disabled(!s.enabled), "", ""),
 		glass.Progress("glass-controls/progress", "Intensity preview", s.level/100),
 		ui.Field("glass-controls/material-field", "Material", glass.SegmentedControl("glass-controls/finish", "Panel material", s.finish, []ui.Option{
-			{ID: "regular", Label: "Regular"}, {ID: "clear", Label: "Clear"}, {ID: "opaque", Label: "Opaque"},
+			{ID: "regular", Label: "Frosted"}, {ID: "clear", Label: "Clear"}, {ID: "opaque", Label: "Opaque"},
 		}, func(v string) { s.finish = v }), "", ""),
 		glass.Button("glass-controls/review", "Review settings", func() { s.open = true }).Variant(ui.Primary).Disabled(!s.enabled),
 		ui.Row("glass-controls/comparison",
@@ -273,7 +273,7 @@ func (s *glassDemo) motion() *ui.Element {
 				}
 				return ""
 			}}),
-			glass.RangeSlider("motion/strength", "Focus intensity", s.level, glass.RangeOptions{Color: color.NRGBA{R: 130, G: 100, B: 255, A: 255}, OnChange: func(v float64) { s.level = v }}),
+			glass.ValueSlider("motion/strength", "Focus intensity", s.level, glass.RangeOptions{Color: color.NRGBA{R: 130, G: 100, B: 255, A: 255}, OnChange: func(v float64) { s.level = v }}),
 			glass.DropdownMenu("motion/options", glass.Button("motion/more", "More options", nil), &s.motionMenu, []ui.MenuItem{{ID: "mute", Label: "Notifications", Checked: &s.notify}, {ID: "clear", Label: "Clear notifications", Action: s.notices.Clear}}),
 		).Grow(1),
 	).Gap(20).Padding(6)
